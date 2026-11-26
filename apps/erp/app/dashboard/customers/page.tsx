@@ -241,47 +241,64 @@ function CustomersPage() {
 
   const fetchCustomers = useCallback(async () => {
     setLoading(true);
-    let query = supabase
-      .from("customers")
-      .select("*, customer_profiles(id, created_at)", { count: "exact" });
+    // Spaces/punctuation match loosely ("Pvt. Ltd." finds "Pvt.  Ltd"), and
+    // commas/brackets would otherwise break PostgREST's or() syntax.
+    const term = searchTerm.trim().split(/[\s.,()*%]+/).filter(Boolean).join("%");
+    const like = `%${term}%`;
 
-    if (showDeleted) query = query.eq("is_deleted", true);
-    else query = query.eq("is_deleted", false);
+    // mode: "all" = every match, "name" = name matches only, "other" = matches
+    // on other columns (address, phone...) whose name does NOT match.
+    const build = (mode: "all" | "name" | "other") => {
+      let q = supabase
+        .from("customers")
+        .select("*, customer_profiles(id, created_at)", { count: "exact" });
+      q = showDeleted ? q.eq("is_deleted", true) : q.eq("is_deleted", false);
+      if (term) {
+        if (mode === "name") q = q.ilike("customer_name", like);
+        else {
+          q = q.or(
+            ["customer_name", "type", "contact_person", "gst_number", "address", "phone", "email", "source", "social_following"]
+              .map((c) => `${c}.ilike.${like}`).join(",")
+          );
+          if (mode === "other") q = q.not("customer_name", "ilike", like);
+        }
+      }
+      if (typeFilter && typeFilter !== "all") q = q.eq("type", typeFilter);
+      if (nameFilter) q = q.ilike("customer_name", `%${nameFilter}%`);
+      // An embedded table can be turned into a filter with !inner (has one) or
+      // by testing the embedded id for null (has none).
+      if (webFilter === "web") q = q.not("customer_profiles", "is", null);
+      else if (webFilter === "walkin") q = q.is("customer_profiles", null);
+      return q.order(sortField, { ascending: sortOrder === "asc" });
+    };
 
-    // GLOBAL SEARCH across multiple columns
-    if (searchTerm) {
-      // Spaces/punctuation match loosely ("Pvt. Ltd." finds "Pvt.  Ltd"), and
-      // commas/brackets would otherwise break PostgREST's or() syntax.
-      const term = searchTerm.trim().split(/[\s.,()*%]+/).filter(Boolean).join("%");
-      query = query.or(
-        `customer_name.ilike.%${term}%,` +
-        `type.ilike.%${term}%,` +
-        `contact_person.ilike.%${term}%,` +
-        `gst_number.ilike.%${term}%,` +
-        `address.ilike.%${term}%,` +
-        `phone.ilike.%${term}%,` +
-        `email.ilike.%${term}%,` +
-        `source.ilike.%${term}%,` +
-        `social_following.ilike.%${term}%`
-      );
+    const start = (page - 1) * PAGE_SIZE;
+    const end = page * PAGE_SIZE - 1;
+    let query: () => PromiseLike<{ data: Customer[] | null; error: unknown; count: number | null }>;
+    if (!term) {
+      query = () => build("all").range(start, end);
+    } else {
+      // A search lists customers whose NAME matches first, then those that
+      // only match on address/phone/etc. -- otherwise a common word like
+      // "Golden" (also a building name) buries the customer among addresses.
+      query = async () => {
+        const nameRes = await build("name").range(start, end);
+        if (nameRes.error) return nameRes;
+        const nameCount = nameRes.count ?? 0;
+        const got = nameRes.data?.length ?? 0;
+        const otherStart = Math.max(0, start - nameCount);
+        const need = PAGE_SIZE - got;
+        const otherRes = await build("other").range(otherStart, otherStart + Math.max(need, 1) - 1);
+        if (otherRes.error) return otherRes;
+        return {
+          data: [...(nameRes.data ?? []), ...(need > 0 ? otherRes.data ?? [] : [])] as Customer[],
+          error: null,
+          count: nameCount + (otherRes.count ?? 0),
+        };
+      };
     }
 
-    if (typeFilter && typeFilter !== "all") query = query.eq("type", typeFilter);
-    if (nameFilter) query = query.ilike("customer_name", `%${nameFilter}%`);
-
-    // An embedded table can be turned into a filter with !inner (has one) or
-    // by testing the embedded id for null (has none) -- the select string has
-    // to change, so it is rebuilt rather than chained.
-    if (webFilter === "web") {
-      query = query.not("customer_profiles", "is", null);
-    } else if (webFilter === "walkin") {
-      query = query.is("customer_profiles", null);
-    }
-
-    query = query.order(sortField, { ascending: sortOrder === "asc" });
-    query = query.range((page - 1) * PAGE_SIZE, page * PAGE_SIZE - 1);
-
-    const { data, error, count } = await withRetry(() => query);
+    const { data, error, count } = await withRetry(query);
     if (error) {
       console.error(error);
       toast.error("Unable to load customers -- check your connection and try again.");
