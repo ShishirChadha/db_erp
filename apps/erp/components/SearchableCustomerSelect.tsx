@@ -62,7 +62,7 @@ export function SearchableCustomerSelect({
         .eq("is_deleted", false);
 
       if (searchTerm) {
-        query = query.ilike("customer_name", `%${searchTerm}%`);
+        query = query.ilike("customer_name", `%${searchTerm.trim().split(/[\s.,()*%]+/).filter(Boolean).join("%")}%`);
       }
 
       const { data } = await query.order("customer_name").limit(20);

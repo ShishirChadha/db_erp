@@ -250,16 +250,19 @@ function CustomersPage() {
 
     // GLOBAL SEARCH across multiple columns
     if (searchTerm) {
+      // Spaces/punctuation match loosely ("Pvt. Ltd." finds "Pvt.  Ltd"), and
+      // commas/brackets would otherwise break PostgREST's or() syntax.
+      const term = searchTerm.trim().split(/[\s.,()*%]+/).filter(Boolean).join("%");
       query = query.or(
-        `customer_name.ilike.%${searchTerm}%,` +
-        `type.ilike.%${searchTerm}%,` +
-        `contact_person.ilike.%${searchTerm}%,` +
-        `gst_number.ilike.%${searchTerm}%,` +
-        `address.ilike.%${searchTerm}%,` +
-        `phone.ilike.%${searchTerm}%,` +
-        `email.ilike.%${searchTerm}%,` +
-        `source.ilike.%${searchTerm}%,` +
-        `social_following.ilike.%${searchTerm}%`
+        `customer_name.ilike.%${term}%,` +
+        `type.ilike.%${term}%,` +
+        `contact_person.ilike.%${term}%,` +
+        `gst_number.ilike.%${term}%,` +
+        `address.ilike.%${term}%,` +
+        `phone.ilike.%${term}%,` +
+        `email.ilike.%${term}%,` +
+        `source.ilike.%${term}%,` +
+        `social_following.ilike.%${term}%`
       );
     }
 
