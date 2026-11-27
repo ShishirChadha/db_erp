@@ -22,6 +22,7 @@ import { ArrowLeft, Star } from "lucide-react";
 import RequirePageAccess from "@/components/RequirePageAccess";
 import { StatusBadge } from "@/components/StatusBadge";
 import CustomerActivity from "@/components/CustomerActivity";
+import CustomerLedgerDialog from "@/components/CustomerLedgerDialog";
 import { Pagination } from "@/components/Pagination";
 import { withRetry } from "@/lib/db-retry";
 import { cn } from "@/lib/utils";
@@ -143,6 +144,7 @@ function CustomerDetailPane({ customer, onEdit, onDelete, onRestore, restoring, 
             </>
           ) : (
             <>
+              <CustomerLedgerDialog customerId={customer.id} customerName={customer.customer_name || "Customer"} />
               <Button variant="outline" size="sm" onClick={onEdit}>Edit</Button>
               <Button variant="destructive" size="sm" onClick={onDelete}>Delete</Button>
             </>

@@ -5,7 +5,7 @@ kind: process
 audience: [owner, manager, employee]
 module: customers-vendors
 routes: [/dashboard/customers]
-keywords: [customer, customer sales count, customer invoices, unused customer, junk customer, safe to delete, add customer, billing address, shipping address, ship to, contact persons, pan, gst treatment, place of supply, mobile mandatory, edit customer, delete customer, restore customer, bulk add, csv import, gstin, gst fetch, duplicate customer, phone number, customer type, business, individual, naya customer, customer tier, vip, wholesale]
+keywords: [customer, customer sales count, customer invoices, unused customer, junk customer, safe to delete, add customer, billing address, shipping address, ship to, contact persons, pan, gst treatment, place of supply, mobile mandatory, edit customer, delete customer, restore customer, bulk add, csv import, gstin, gst fetch, duplicate customer, phone number, customer type, business, individual, naya customer, customer ledger, statement of account, download ledger, customer tier, vip, wholesale]
 sources:
   - apps/erp/app/dashboard/customers/page.tsx
   - apps/erp/components/AddCustomerDialog.tsx
@@ -17,7 +17,9 @@ sources:
   - apps/erp/components/CustomerActivity.tsx
   - apps/erp/components/BulkAddDialog.tsx
   - apps/erp/app/api/customers/[id]/tier/route.ts
-updated: 2026-11-24
+  - apps/erp/app/api/customers/[id]/ledger/route.ts
+  - apps/erp/components/CustomerLedgerDialog.tsx
+updated: 2026-11-27
 ---
 
 ## What this is
@@ -159,6 +161,13 @@ selling-side columns only, no cost/vendor/margin):
   shows and can search by), invoice number or "Not invoiced", amount.
 - When nothing at all references the customer it shows **"No sales,
   invoices or other records: likely safe to delete"**.
+
+## Customer ledger (view / download)
+**Ledger** in a customer's detail pane opens every live sale to that customer, grouped by financial year (Apr–Mar), oldest first, with FY subtotals and a grand total. Pick one FY or all of them, then download **Excel** (every column: date, FY, invoice no./date, billed by, item, asset no., serial, HSN, qty, rate, taxable, GST %, CGST, SGST, IGST, total GST, invoice total, received, balance due, status) or **PDF** (A4 landscape, a narrower column set) to share with the customer.
+
+- One row per `sales` row (`GET /api/customers/[id]/ledger`), so un-invoiced sales appear too. HSN and the CGST/SGST/IGST split come from the linked `invoice_items` row when there is one; otherwise the split is derived from the invoice's place of supply, else the customer's state code (09/UP = CGST+SGST, anything else = IGST).
+- Selling-side columns only (no cost, vendor or margin), so every role with Customers access can use it.
+- Voided sales are left out. Search ranks name matches ahead of address/phone matches.
 
 ## Steps — edit or delete a customer
 
