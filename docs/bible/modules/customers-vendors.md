@@ -8,7 +8,7 @@ keywords: [customer, vendor, contact, tier, supplier, add customer, add vendor, 
 sources:
   - apps/erp/app/api/customers/**
   - apps/erp/app/api/vendors/**
-updated: 2026-11-13
+updated: 2026-11-27
 ---
 
 ## Customers
@@ -24,6 +24,8 @@ numbers, repair/replacement/quotation/rental counts) via
 filtered to that customer, so an unused or duplicate customer can be spotted
 before it's deleted, plus the customer's purchases per financial year. See
 **manage-customers**.
+
+- **Customer ledger**: the detail pane's **Ledger** button lists every sale by financial year with GST split and totals, downloadable as Excel or PDF to share with the customer (see manage-customers).
 
 ## Vendors — owner-only, with one employee exception
 
