@@ -19,6 +19,7 @@ sources:
   - apps/erp/app/api/customers/[id]/tier/route.ts
   - apps/erp/app/api/customers/[id]/ledger/route.ts
   - apps/erp/components/CustomerLedgerDialog.tsx
+  - apps/erp/app/api/customers/[id]/ledger/share/route.ts
 updated: 2026-11-27
 ---
 
@@ -168,6 +169,7 @@ selling-side columns only, no cost/vendor/margin):
 - **Debit** = one entry per invoice number (all its sales together); a sale with no invoice yet is its own "Sales (not invoiced)" entry. **Credit** = one entry per `sale_payments` row, dated by when it was recorded (never before its sale); Trade-in / Customer Credit rows show as "Journal" adjustments.
 - HSN and the CGST/SGST/IGST split come from the linked `invoice_items` row when there is one; otherwise the split is derived from the invoice's place of supply, else the customer's state code (09/UP = CGST+SGST, anything else = IGST).
 - Selling-side data only (no cost, vendor or margin), so every role with Customers access can use it. Voided sales are left out.
+- **Share on WhatsApp** builds the same PDF, uploads it to the private `documents` bucket and makes a 30-day `digitalbluez.com/d/<code>` link (the PI/quotation mechanism, `document_share_links.customer_id`). Then **Send to <phone>** opens WhatsApp with the customer's number and a pre-filled message (period, closing balance, link), or **Choose chat** picks any chat. Nothing is sent until you press send. A customer without a valid 10-digit mobile only gets Choose chat.
 - The letterhead is always Digitalbluez, even when some sales were billed via Techtenth or Cash.
 
 ## Steps — edit or delete a customer

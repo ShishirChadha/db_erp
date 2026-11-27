@@ -226,7 +226,7 @@ Live schema snapshot -- 149 tables. Regenerate with `npm run bible:generate`.
 
 ## activities
 
-~225 rows (estimate)
+~229 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -363,7 +363,7 @@ Live schema snapshot -- 149 tables. Regenerate with `npm run bible:generate`.
 
 ## asset_ledger
 
-~1,242 rows (estimate)
+~1,245 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -488,7 +488,7 @@ Live schema snapshot -- 149 tables. Regenerate with `npm run bible:generate`.
 
 ## assistant_usage
 
-~600 rows (estimate)
+~714 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1040,12 +1040,12 @@ Row-per-action audit trail across every module -- distinct from the unrelated ac
 
 Short WhatsApp links to a PI/quotation PDF (digitalbluez.com/d/<code>). Service role only.
 
-~0 rows (estimate)
+~1 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
 | code | text | no |  | PK |  |
-| document_id | uuid | no |  | FK -> sales_documents.id |  |
+| document_id | uuid | yes |  | FK -> sales_documents.id |  |
 | storage_path | text | no |  |  |  |
 | title | text | no |  |  |  |
 | expires_at | timestamp with time zone | no |  |  |  |
@@ -1053,6 +1053,7 @@ Short WhatsApp links to a PI/quotation PDF (digitalbluez.com/d/<code>). Service 
 | open_count | integer | no | `0` |  |  |
 | last_opened_at | timestamp with time zone | yes |  |  |  |
 | created_at | timestamp with time zone | no | `now()` |  |  |
+| customer_id | uuid | yes |  | FK -> customers.id |  |
 
 ## expense_reimbursements
 
@@ -1441,7 +1442,7 @@ Acknowledges a doc_series_gap number as one that was genuinely raised and cancel
 
 Heading-level chunks of a kb_chapters row, for search-hit highlighting/deep-linking within a chapter.
 
-~654 rows (estimate)
+~659 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1662,7 +1663,7 @@ Singleton config for the marketing content generator (brand voice, default CTA/c
 
 Findings from ops_health_reports. Owner approves/rejects on System Health; the "Apply approved health fixes" routine turns approved code findings into GitHub PRs.
 
-~57 rows (estimate)
+~62 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2028,7 +2029,7 @@ Blocks writes dated on or before locked_through_date for a module. Enforced in t
 
 ## qc_agent_sessions
 
-~6 rows (estimate)
+~10 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2381,7 +2382,7 @@ One rental deal: a customer takes N units from ordinary sellable stock for a per
 
 ## sales_document_items
 
-~273 rows (estimate)
+~321 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2670,7 +2671,7 @@ Owner-requested restart/shutdown of the self-hosted ProDesk, polled and executed
 
 ## server_metrics
 
-~39,238 rows (estimate)
+~39,264 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -3016,7 +3017,7 @@ Shift timings, grace, half/full-day worked-minute thresholds and weekly offs. A 
 
 ## user_sessions
 
-~176 rows (estimate)
+~180 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -3133,7 +3134,7 @@ Shift timings, grace, half/full-day worked-minute thresholds and weekly offs. A 
 
 Anonymous real-visitor Core Web Vitals from both apps (POST /api/vitals). Summarised by ops_web_vitals_summary() for the daily health report. 30-day retention.
 
-~6,477 rows (estimate)
+~6,578 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -3149,7 +3150,7 @@ Anonymous real-visitor Core Web Vitals from both apps (POST /api/vitals). Summar
 
 ## website_health_checks
 
-~4,204 rows (estimate)
+~4,249 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|

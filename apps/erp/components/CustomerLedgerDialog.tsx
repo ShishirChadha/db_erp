@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Download, FileSpreadsheet, Loader2, ScrollText } from "lucide-react";
+import { Copy, Download, FileSpreadsheet, Loader2, MessageCircle, ScrollText } from "lucide-react";
+import { toast } from "sonner";
 import { apiFetch } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -81,7 +82,11 @@ export default function CustomerLedgerDialog({ customerId, customerName }: { cus
   const [error, setError] = useState<string | null>(null);
   const [fy, setFy] = useState("all");
   const [view, setView] = useState<"statement" | "items">("statement");
-  const [busy, setBusy] = useState<"xlsx" | "pdf" | null>(null);
+  const [busy, setBusy] = useState<"xlsx" | "pdf" | "share" | null>(null);
+  const [share, setShare] = useState<{ link: string; whatsapp_to_customer: string | null; whatsapp_pick_chat: string } | null>(null);
+  const [shareError, setShareError] = useState<string | null>(null);
+  // A link is for one period's statement -- picking another FY needs a new one.
+  useEffect(() => { setShare(null); setShareError(null); }, [fy, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -160,10 +165,10 @@ export default function CustomerLedgerDialog({ customerId, customerName }: { cus
     } finally { setBusy(null); }
   };
 
-  const downloadPdf = async () => {
-    if (!data) return;
-    setBusy("pdf");
-    try {
+  // The statement PDF, shared by Download and Share on WhatsApp.
+  const buildPdf = async () => {
+    if (!data) return null;
+    {
       const { jsPDF } = await import("jspdf");
       const autoTable = (await import("jspdf-autotable")).default;
       const doc = new jsPDF({ unit: "pt", format: "a4" });
@@ -269,7 +274,30 @@ export default function CustomerLedgerDialog({ customerId, customerName }: { cus
         doc.text(`Page ${i} of ${pages}`, pw - M, ph - 20, { align: "right" });
         doc.setTextColor(0);
       }
-      doc.save(`${fileBase}.pdf`);
+      return doc;
+    }
+  };
+
+  const downloadPdf = async () => {
+    setBusy("pdf");
+    try { (await buildPdf())?.save(`${fileBase}.pdf`); } finally { setBusy(null); }
+  };
+
+  const shareWhatsApp = async () => {
+    setBusy("share"); setShare(null); setShareError(null);
+    try {
+      const doc = await buildPdf();
+      if (!doc) return;
+      const form = new FormData();
+      form.append("pdf", doc.output("blob"), `${fileBase}.pdf`);
+      form.append("period", periodLabel);
+      form.append("closing", drcr(statement.closing));
+      const res = await apiFetch(`/api/customers/${customerId}/ledger/share`, { method: "POST", body: form });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) setShareError(body.error || "Couldn't create the share link.");
+      else setShare(body);
+    } catch {
+      setShareError("Couldn't create the share link.");
     } finally { setBusy(null); }
   };
 
@@ -312,8 +340,27 @@ export default function CustomerLedgerDialog({ customerId, customerName }: { cus
                   <Button variant="outline" size="sm" disabled={!!busy} onClick={downloadPdf}>
                     {busy === "pdf" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Download className="mr-1.5 h-3.5 w-3.5" />} PDF
                   </Button>
+                  <Button variant="outline" size="sm" disabled={!!busy} onClick={shareWhatsApp}>
+                    {busy === "share" ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <MessageCircle className="mr-1.5 h-3.5 w-3.5" />} Share on WhatsApp
+                  </Button>
                 </div>
               </div>
+
+              {shareError && <p className="text-xs text-destructive">{shareError}</p>}
+              {share && (
+                <div className="flex flex-wrap items-center gap-2 rounded-md border border-green-600/30 bg-green-600/5 px-3 py-2 text-xs">
+                  <span className="mr-auto min-w-0 break-all">PDF link ready (valid 30 days): <a href={share.link} target="_blank" rel="noreferrer" className="underline">{share.link}</a></span>
+                  <Button variant="ghost" size="sm" onClick={() => { navigator.clipboard?.writeText(share.link).then(() => toast.success("Link copied")).catch(() => {}); }}>
+                    <Copy className="mr-1.5 h-3.5 w-3.5" /> Copy
+                  </Button>
+                  {share.whatsapp_to_customer && (
+                    <Button size="sm" asChild><a href={share.whatsapp_to_customer} target="_blank" rel="noreferrer">Send to {data.customer.phone}</a></Button>
+                  )}
+                  <Button variant={share.whatsapp_to_customer ? "outline" : "default"} size="sm" asChild>
+                    <a href={share.whatsapp_pick_chat} target="_blank" rel="noreferrer">{share.whatsapp_to_customer ? "Choose chat" : "Open WhatsApp"}</a>
+                  </Button>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
                 {([["Opening", drcr(statement.opening)], ["Debit (billed)", inr(statement.debit)], ["Credit (received)", inr(statement.credit)], ["Closing", drcr(statement.closing)]] as const).map(([k, v]) => (

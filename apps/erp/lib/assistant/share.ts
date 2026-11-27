@@ -18,6 +18,33 @@ const STOREFRONT = (process.env.NEXT_PUBLIC_STOREFRONT_URL || 'https://www.digit
 const CODE_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789'
 const newCode = () => Array.from({ length: 10 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('')
 
+// A short digitalbluez.com/d/<code> link to a PDF already in the private
+// `documents` bucket. Used for PIs/quotations and customer ledgers.
+export async function createShareLink(opts: {
+  storagePath: string; title: string; documentId?: string | null; customerId?: string | null; createdBy?: string | null
+}): Promise<string> {
+  let code = ''
+  for (let attempt = 0; attempt < 3 && !code; attempt++) {
+    const candidate = newCode()
+    const { error } = await supabaseAdmin.from('document_share_links').insert({
+      code: candidate, document_id: opts.documentId ?? null, customer_id: opts.customerId ?? null,
+      storage_path: opts.storagePath, title: opts.title,
+      expires_at: new Date(Date.now() + LINK_DAYS * 86400_000).toISOString(),
+      created_by: opts.createdBy ?? null,
+    })
+    if (!error) code = candidate
+    else if (error.code !== '23505') throw new Error(error.message)
+  }
+  if (!code) throw new Error('Could not create the PDF link.')
+  return `${STOREFRONT}/d/${code}`
+}
+
+// Indian mobile as wa.me wants it (91XXXXXXXXXX), or null.
+export function whatsappNumber(phone: string | null | undefined): string | null {
+  const digits = (phone || '').replace(/\D/g, '')
+  return digits.length === 10 ? `91${digits}` : digits.length === 12 && digits.startsWith('91') ? digits : null
+}
+
 export async function shareSalesDocument(documentId: string, createdBy: string | null = null) {
   const { data: doc } = await supabaseAdmin
     .from('sales_documents')
@@ -33,20 +60,7 @@ export async function shareSalesDocument(documentId: string, createdBy: string |
     .upload(path, rendered.buffer, { contentType: 'application/pdf', upsert: true })
   if (upErr) throw new Error(upErr.message)
   const label = doc.doc_type === 'proforma' ? 'Proforma Invoice' : 'Quotation'
-  let code = ''
-  for (let attempt = 0; attempt < 3 && !code; attempt++) {
-    const candidate = newCode()
-    const { error } = await supabaseAdmin.from('document_share_links').insert({
-      code: candidate, document_id: doc.id, storage_path: path,
-      title: `${label} ${doc.document_number}`,
-      expires_at: new Date(Date.now() + LINK_DAYS * 86400_000).toISOString(),
-      created_by: createdBy,
-    })
-    if (!error) code = candidate
-    else if (error.code !== '23505') throw new Error(error.message)
-  }
-  if (!code) throw new Error('Could not create the PDF link.')
-  const link = `${STOREFRONT}/d/${code}`
+  const link = await createShareLink({ storagePath: path, title: `${label} ${doc.document_number}`, documentId: doc.id, createdBy })
 
   const total = Number(doc.grand_total).toLocaleString('en-IN', { maximumFractionDigits: 2 })
   const message =
@@ -54,8 +68,7 @@ export async function shareSalesDocument(documentId: string, createdBy: string |
     `Please find our ${label} ${doc.document_number} for ₹${total}:\n${link}\n\n` +
     `Thank you,\nDigitalbluez`
 
-  const digits = (doc.customer_phone || '').replace(/\D/g, '')
-  const customerPhone = digits.length === 10 ? `91${digits}` : digits.length === 12 && digits.startsWith('91') ? digits : null
+  const customerPhone = whatsappNumber(doc.customer_phone)
   return {
     document_number: doc.document_number,
     pdf_url: link,
