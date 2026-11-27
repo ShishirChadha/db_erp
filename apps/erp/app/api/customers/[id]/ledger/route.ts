@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase/service'
 import { getSessionUser, hasPageAccess } from '@/lib/auth/session'
 import { financialYear } from '@db/shared'
+import { fetchEntityBranding } from '@/lib/documents/entityBranding'
 
 // Customer ledger (statement of account): one row per live sale to this
 // customer, with the invoice-line detail (HSN, rate, CGST/SGST/IGST) when the
@@ -100,5 +101,42 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     }
   })
 
-  return NextResponse.json({ customer, rows })
+  // Receipts (credit side): the append-only sale_payments ledger.
+  const saleInfo = new Map(rows.map((r) => [r.id, r]))
+  const payments: { id: string; date: string; amount: number; account: string | null; note: string | null; sale_id: string; invoice_number: string | null }[] = []
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await supabaseAdmin
+      .from('sale_payments')
+      .select('id, sale_id, amount, payment_account, note, recorded_at')
+      .in('sale_id', ids.slice(i, i + 200))
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    for (const p of data || []) {
+      const sale = saleInfo.get(p.sale_id)
+      let date = String(p.recorded_at).slice(0, 10)
+      // A payment can't predate its own sale on the statement.
+      if (sale?.date && date < sale.date) date = sale.date
+      payments.push({ id: p.id, date, amount: r2(Number(p.amount) || 0), account: p.payment_account, note: p.note, sale_id: p.sale_id, invoice_number: sale?.invoice_number || null })
+    }
+  }
+
+  // Letterhead: Digitalbluez's business profile + logo (as a data URL for jsPDF).
+  const { data: bp } = await supabaseAdmin
+    .from('business_profiles')
+    .select('legal_name, address, gstin, contact, logo_url')
+    .eq('key', 'digitalbluez')
+    .maybeSingle()
+  const branding = await fetchEntityBranding(bp)
+  const logo = branding.logo
+    ? { dataUrl: `data:image/${branding.logo.format.toLowerCase()};base64,${Buffer.from(branding.logo.bytes).toString('base64')}`, format: branding.logo.format }
+    : null
+  const contact = bp?.contact && typeof bp.contact === 'object'
+    ? Object.values(bp.contact as Record<string, unknown>).filter((v) => typeof v === 'string' && v.trim()).join(' · ')
+    : null
+
+  return NextResponse.json({
+    customer,
+    rows,
+    payments,
+    company: bp ? { name: bp.legal_name, address: bp.address, gstin: bp.gstin, contact, logo } : null,
+  })
 }

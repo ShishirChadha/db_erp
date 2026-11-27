@@ -163,11 +163,12 @@ selling-side columns only, no cost/vendor/margin):
   invoices or other records: likely safe to delete"**.
 
 ## Customer ledger (view / download)
-**Ledger** in a customer's detail pane opens every live sale to that customer, grouped by financial year (Apr–Mar), oldest first, with FY subtotals and a grand total. Pick one FY or all of them, then download **Excel** (every column: date, FY, invoice no./date, billed by, item, asset no., serial, HSN, qty, rate, taxable, GST %, CGST, SGST, IGST, total GST, invoice total, received, balance due, status) or **PDF** (A4 landscape, a narrower column set) to share with the customer.
+**Ledger** in a customer's detail pane opens a **statement of account**: Date, Particulars, Vch Type, Vch No., Debit, Credit and a running Dr/Cr balance, with opening and closing balances. Pick one FY (Apr–Mar) or all years; for one FY the opening balance carries in everything before 1 April. **Invoice details** shows the item-wise GST lines. Download **Excel** (sheet "Ledger" + sheet "Invoice Details" with every column) or **PDF** (Digitalbluez letterhead and logo from Settings → Business Profiles, the statement, then a landscape annexure of invoice details, page numbers).
 
-- One row per `sales` row (`GET /api/customers/[id]/ledger`), so un-invoiced sales appear too. HSN and the CGST/SGST/IGST split come from the linked `invoice_items` row when there is one; otherwise the split is derived from the invoice's place of supply, else the customer's state code (09/UP = CGST+SGST, anything else = IGST).
-- Selling-side columns only (no cost, vendor or margin), so every role with Customers access can use it.
-- Voided sales are left out. Search ranks name matches ahead of address/phone matches.
+- **Debit** = one entry per invoice number (all its sales together); a sale with no invoice yet is its own "Sales (not invoiced)" entry. **Credit** = one entry per `sale_payments` row, dated by when it was recorded (never before its sale); Trade-in / Customer Credit rows show as "Journal" adjustments.
+- HSN and the CGST/SGST/IGST split come from the linked `invoice_items` row when there is one; otherwise the split is derived from the invoice's place of supply, else the customer's state code (09/UP = CGST+SGST, anything else = IGST).
+- Selling-side data only (no cost, vendor or margin), so every role with Customers access can use it. Voided sales are left out.
+- The letterhead is always Digitalbluez, even when some sales were billed via Techtenth or Cash.
 
 ## Steps — edit or delete a customer
 
