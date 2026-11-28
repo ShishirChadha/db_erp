@@ -480,6 +480,11 @@ aloud; Roman letters is an option).
 again by herself, until you are quiet for the set number of seconds (default 15), say
 "bas"/"bye"/"thank you", tap **End**, or close the panel. Tapping the mic while she
 speaks interrupts her; tapping while you speak sends straight away.
+The listening chime plays when it is your turn, never on the automatic re-listens
+after nothing was heard. If the browser stops the mic almost at once (under 2 s)
+three times in a row, she backs off, then ends the conversation with "The
+microphone kept stopping", so it can't become a loop of beeps. The reason is
+listed under Settings → *What DB heard* (2026-11-28).
 
 **Ignoring other people:** each listen measures how loud the speech was (raw mic
 level). Speech quieter than the *Ignore far-away voices* level (off/low/medium/high),

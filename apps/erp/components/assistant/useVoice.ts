@@ -547,7 +547,11 @@ export function useVoice(config: VoiceConfig, onFinal: Final, onNothingHeard?: (
       stopRef.current = null
       if (cancelledRef.current) return
       const text = final.trim()
-      if (!text) { nothingRef.current?.(error && error !== 'no-speech' && error !== 'aborted' ? 'error' : 'silence'); return }
+      if (!text) {
+        // Shown in Settings -> "What DB heard", so a mic that keeps stopping has a reason on screen.
+        if (error && error !== 'no-speech') logWake('error', `listening stopped: ${error}`)
+        nothingRef.current?.(error && error !== 'no-speech' && error !== 'aborted' ? 'error' : 'silence'); return
+      }
       const scored = confidences.filter((c) => c > 0)
       const confidence = scored.length ? scored.reduce((a, c) => a + c, 0) / scored.length : 1
       // Just under the line but heard clearly (recogniser confidence) = him at

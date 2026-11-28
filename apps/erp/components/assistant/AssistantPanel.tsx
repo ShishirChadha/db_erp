@@ -456,9 +456,21 @@ function AssistantConversation({ config, wakeKey, quietWake, wakeActive, wakeNot
     voiceRef.current?.cancel()
   }, [])
 
-  const listenAgain = useCallback((delay = 250) => {
+  // silent = an automatic retry after nothing was heard: no chime, so a mic
+  // that keeps stopping can never turn into a stream of beeps (2026-11-28).
+  const silentListen = useRef(false)
+  // When the current listen began, and how many in a row ended almost at once.
+  const listenStarted = useRef(0)
+  const quickEnds = useRef(0)
+  const listenAgain = useCallback((delay = 250, silent = false) => {
     if (retryTimer.current) clearTimeout(retryTimer.current)
-    retryTimer.current = setTimeout(() => { retryTimer.current = null; if (convoRef.current) voiceRef.current?.start() }, delay)
+    retryTimer.current = setTimeout(() => {
+      retryTimer.current = null
+      if (!convoRef.current) return
+      silentListen.current = silent
+      listenStarted.current = Date.now()
+      voiceRef.current?.start()
+    }, delay)
   }, [])
 
   // She opened an ERP page for him: go there, get out of the way where her panel
@@ -571,6 +583,7 @@ function AssistantConversation({ config, wakeKey, quietWake, wakeActive, wakeNot
     setDropped(null)
     lastHeard.current = Date.now()
     errors.current = 0
+    quickEnds.current = 0
     if (a.sounds) chime('heard')
     if (convoRef.current && END_RE.test(text.trim())) endAfterReply.current = true
     send(text, { language: lang })
@@ -581,13 +594,25 @@ function AssistantConversation({ config, wakeKey, quietWake, wakeActive, wakeNot
   const onNothing = useCallback((why: NothingReason, d?: Dropped) => {
     if (d && d.reason !== 'filler') setDropped(d)
     if (!convoRef.current) return
+    // The browser ended the mic almost at once (cut off, mic taken, or it
+    // heard its own echo). Back off, and after 3 in a row stop the
+    // conversation instead of restarting it over and over.
+    const quick = Date.now() - listenStarted.current < 2000
+    quickEnds.current = quick ? quickEnds.current + 1 : 0
+    if (quickEnds.current >= 3) {
+      quickEnds.current = 0
+      endConvo(true)
+      setError('The microphone kept stopping, so I stopped listening. Tap the mic to talk again.')
+      return
+    }
+    const backoff = quick ? 600 * 2 ** (quickEnds.current - 1) : 0
     if (why === 'error') {
       errors.current++
       if (errors.current >= 2) { endConvo(true); return }
-      listenAgain(1200)
+      listenAgain(1200 + backoff, true)
       return
     }
-    if (Date.now() - lastHeard.current < config.idleSeconds * 1000) listenAgain(250)
+    if (Date.now() - lastHeard.current < config.idleSeconds * 1000) listenAgain(250 + backoff, true)
     else endConvo(true)
   }, [config.idleSeconds, endConvo, listenAgain])
 
@@ -615,8 +640,12 @@ function AssistantConversation({ config, wakeKey, quietWake, wakeActive, wakeNot
   const wasListening = useRef(false)
   useEffect(() => {
     if (voice.listening && !wasListening.current) {
-      if (a.haptics) buzz(25)
-      if (a.sounds) chime('listen')
+      listenStarted.current = Date.now()
+      if (!silentListen.current) {
+        if (a.haptics) buzz(25)
+        if (a.sounds) chime('listen')
+      }
+      silentListen.current = false
     }
     wasListening.current = voice.listening
   }, [voice.listening, a.haptics, a.sounds])
