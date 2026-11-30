@@ -338,9 +338,12 @@ export async function expenseChecks(type: string | null, amount: number, date: s
     const { data: hist } = await supabaseAdmin
       .from('expenses').select('amount').not('is_deleted', 'is', true).eq('type', type).gte('expense_date', since).limit(200)
     const amounts = (hist || []).map((h) => Number(h.amount)).filter((a) => a > 0).sort((a, b) => a - b)
+    // Compared with the big end of what he usually spends (90th percentile),
+    // not the middle: Food is mostly ₹30 chai, so a ₹500 Eatfit order was
+    // flagged every time (2026-11-30). Only a real outlier is worth a line.
     if (amounts.length >= 5) {
-      const median = amounts[Math.floor(amounts.length / 2)]
-      if (amount > median * 3) out.push(`₹${amount} is much higher than the usual ${type} expense (around ₹${median}).`)
+      const high = amounts[Math.min(amounts.length - 1, Math.floor(amounts.length * 0.9))]
+      if (amount > high * 2 && amount - high >= 1000) out.push(`₹${amount} is much higher than ${type} expenses usually go (up to about ₹${high}).`)
     }
   }
   return out

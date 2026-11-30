@@ -25,7 +25,7 @@ import {
   ALL_READ_MODULES, type ReadModule, stockOverview, soldStock, salesReport, paymentsDue, customerHistory,
   repairJobs, rentalsStatus, purchasesReport, expensesReport, tasksList,
 } from './reports'
-import { ALL_WRITE_SKILLS, WRITE_SKILLS, getAssistantSettings, saveAssistantSettings, type WriteSkill } from './settings'
+import { ALL_WRITE_SKILLS, WRITE_SKILLS, getAssistantSettings, saveAssistantSettings, cleanVocabulary, type WriteSkill } from './settings'
 import { syncDbPageGrants, skillPagesLine } from './identity'
 
 // DB's tools. Reads run straight away. Writes never do: a propose_* tool
@@ -318,6 +318,10 @@ const S = {
     refund_account: z.enum(REFUND_ACCOUNTS).nullish().describe('Account the refund is paid from.'),
     notes: z.string().nullish(),
   }),
+  remember_word: z.object({
+    word: z.string().describe('The name exactly as he says/spells it, e.g. "Eatfit".'),
+    heard_as: z.array(z.string()).describe('What the recogniser wrote instead, e.g. ["8 feet", "eat fit"].'),
+  }),
   enable_skill: z.object({
     skill: z.enum(ALL_WRITE_SKILLS as [WriteSkill, ...WriteSkill[]]),
     why: z.string().describe('What he asked for that needs it, in one short line.'),
@@ -414,6 +418,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   propose_sale: 'Prepare a sale (moves stock when confirmed). Returns warnings you must raise. Nothing is saved yet. For an upgrade where the customer gives an old laptop towards this one, add trade_in (one card saves both).',
   propose_trade_in: 'Trade-in against a sale ALREADY saved: the customer\'s old laptop taken back as part-payment (upgrade). For a new sale use propose_sale with trade_in instead. The old laptop\'s own sale stays; it goes back into stock with the trade-in value as its cost.',
   propose_customer_return: 'A customer gives back a laptop/desktop we sold and does not take another unit: it comes back to QC pending (stock +1), the sale is cancelled, and a refund or credit note is recorded if money was paid. Not for a warranty swap (replacement job) or an upgrade (trade-in). Nothing is saved yet.',
+  remember_word: 'Call it every time he corrects a name you misheard or got wrong (a shop, app, brand, person). Saves it with what the recogniser wrote instead, so you read it right from now on. Saves at once (it only affects how you hear him); he can remove it in Settings.',
   enable_skill: 'One of your abilities is switched off and Shishir just asked for something that needs it: ask him to allow it. Shows an Allow card; only his tap on it switches the skill on (a spoken yes is not enough). Then carry on with what he asked.',
   propose_repair_job: 'Prepare a repair job. Nothing is saved yet.',
   propose_replacement_job: 'Prepare a replacement job: a faulty unit swapped under warranty. Whatever the customer paid on the old unit carries over to the new one automatically; additional_amount_paid is only NEW money. Not for an upgrade where we buy the old laptop back at a lower price -- that is a trade-in (propose_sale with trade_in). Nothing is saved yet.',
@@ -531,6 +536,13 @@ export async function runTool(name: string, rawInput: unknown, ctx: ToolContext)
       case 'propose_trade_in': return proposeTradeIn(input, ctx)
       case 'propose_customer_return': return proposeCustomerReturn(input, ctx)
       case 'enable_skill': return proposeEnableSkill(input, ctx)
+      case 'remember_word': {
+        const s = await getAssistantSettings()
+        const vocabulary = cleanVocabulary([...s.vocabulary, { word: input.word, heard_as: input.heard_as }])
+        if (vocabulary.length === s.vocabulary.length && JSON.stringify(vocabulary) === JSON.stringify(s.vocabulary)) return { result: 'Already known.' }
+        await saveAssistantSettings({ vocabulary }, ctx.ownerId)
+        return { result: { remembered: input.word }, settingsChanged: true }
+      }
       case 'propose_repair_job': return proposeRepair(input, ctx)
       case 'propose_replacement_job': return proposeReplacement(input, ctx)
       case 'propose_note': return proposeNote(input, ctx)

@@ -3,7 +3,7 @@ import { getSessionUser } from '@/lib/auth/session'
 import { supabaseAdmin } from '@/lib/supabase/service'
 import { logAuditEvent } from '@/lib/audit-log'
 import {
-  isDbMaster, getAssistantSettings, saveAssistantSettings, getSecret, setSecret, secretStatus,
+  isDbMaster, cleanVocabulary, getAssistantSettings, saveAssistantSettings, getSecret, setSecret, secretStatus,
   ASSISTANT_MODELS, SARVAM_VOICES, VOICE_PROVIDERS, TONES, VOICE_GATES, REPLY_LENGTHS, WRITE_SKILLS, ALL_WRITE_SKILLS, type AssistantSettings, type SecretName, type WriteSkill,
 } from '@/lib/assistant/settings'
 import { syncDbPageGrants, skillPagesLine } from '@/lib/assistant/identity'
@@ -93,6 +93,7 @@ export async function PUT(req: NextRequest) {
   if (Array.isArray(body.wake_phrases)) {
     patch.wake_phrases = [...new Set(body.wake_phrases.map((x: unknown) => String(x).toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 40)).filter((x: string) => x.length >= 2 && x.includes(' ')))].slice(0, 30) as string[] // two words or more: a single word ("idbi") wakes her on everyday talk
   }
+  if (Array.isArray(body.vocabulary)) patch.vocabulary = cleanVocabulary(body.vocabulary)
   if (TONES.includes(body.tone)) patch.tone = body.tone
   if (REPLY_LENGTHS.includes(body.reply_length)) patch.reply_length = body.reply_length
   if (body.appearance && typeof body.appearance === 'object') patch.appearance = cleanAppearance(body.appearance)

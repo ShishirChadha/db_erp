@@ -4,7 +4,7 @@ title: DB — the voice assistant
 kind: module
 audience: [owner]
 routes: [/dashboard/assistant]
-keywords: [db, assistant, fast, slow, short link, whatsapp link, photo, camera, label, screenshot, invoice photo, theek hai, option space, shortcut, what db heard, customer return, return, refund, credit note, wapas, allow, permission, page access, trade-in, upgrade, exchange, buyback, stock in, stock entry, serial number, accessories receive, maal aaya, photo, picture, realistic, avatar photo, open page, kholo, dikhao, open tab, cost, saving money, instant reply, free reply, fresh conversation, look and feel, theme, orb, voice stage, captions, fold, galaxy, minimise, edge glow, vibrate, stop, interrupt, learnings, skills, haiku, sonnet, opus, model, cheaper, conversation mode, continuous, read modules, live stock, sold stock, reports, profit, payments due, avatar, tone, casual, teach name, hey db, db suno, wake word, sarvam, credit, balance, usage, voice, secretary, talk, mic, ai, pi by voice, bol ke, hinglish, remember, notes, whatsapp share, proforma by voice]
+keywords: [db, assistant, eatfit, blinkit, misheard, mishearing, names db should know, vocabulary, remember word, wake log, laptop not waking, fast, slow, short link, whatsapp link, photo, camera, label, screenshot, invoice photo, theek hai, option space, shortcut, what db heard, customer return, return, refund, credit note, wapas, allow, permission, page access, trade-in, upgrade, exchange, buyback, stock in, stock entry, serial number, accessories receive, maal aaya, photo, picture, realistic, avatar photo, open page, kholo, dikhao, open tab, cost, saving money, instant reply, free reply, fresh conversation, look and feel, theme, orb, voice stage, captions, fold, galaxy, minimise, edge glow, vibrate, stop, interrupt, learnings, skills, haiku, sonnet, opus, model, cheaper, conversation mode, continuous, read modules, live stock, sold stock, reports, profit, payments due, avatar, tone, casual, teach name, hey db, db suno, wake word, sarvam, credit, balance, usage, voice, secretary, talk, mic, ai, pi by voice, bol ke, hinglish, remember, notes, whatsapp share, proforma by voice]
 sources:
   - apps/erp/lib/assistant/identity.ts
   - apps/erp/lib/assistant/call-route.ts
@@ -536,6 +536,34 @@ stops while the tab is hidden (phones; computers since 24 Nov keep going) or the
 up after six failures in a row (the dot turns amber; reload the page to retry). An
 earlier version could start a second listener on returning to the tab, and the two
 cancelled each other in a loop until Chrome closed.
+
+### Names she should know, and "Hey DB" on the laptop (2026-11-30)
+
+Chrome's speech recogniser doesn't know shop and app names, so it writes a
+sound-alike: "8 feet" for Eatfit, "blanket" for Blinkit, "Tekken" for Techtenth.
+Settings → DB Assistant → *Names DB should know* lists them, one per line as
+`Name: heard as, heard as`. The list goes into her instructions, so she reads the
+sound-alike as the name without asking. When he corrects a name ("eat fit eat
+fit"), she uses his word from then on and saves it to the list herself with
+`remember_word`. That saves at once, because it only changes how she hears him. The
+list is seeded with Eatfit, Blinkit, Zepto, Swiggy, Zomato, Porter, Rapido,
+Techtenth and Digitalbluez. Editing it costs nothing extra (one cache refresh).
+
+One failed listen used to switch browser speech off until the page was reloaded,
+and "Hey DB" with it. A laptop tab left open for days could then stop waking for
+good after a single glitch. Now one failure rests browser speech for 5 minutes,
+and the wake word comes back by itself. Only 3 failures in a row switch that
+browser to Azure listening.
+
+Each device's wake listener sends its state and its last 25 heard lines (short
+phrases only) to `POST /api/assistant/wake-log`, at most every 30 s. The server
+keeps the latest snapshot per device kind in `app_settings`
+(`assistant_wake_log`), so "she never wakes on the laptop" can be diagnosed from
+the server.
+
+The expense check "much higher than usual" now compares against the high end of
+that category (90th percentile), and only flags amounts ₹1,000 or more above it.
+Food is mostly ₹30 chai, so every ₹500 Eatfit or Blinkit order used to be flagged.
 
 ## What a message costs, and how DB saves
 

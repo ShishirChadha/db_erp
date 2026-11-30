@@ -156,7 +156,7 @@ export default function AssistantSettingsManager() {
     if (!r.ok) { setErr((await r.json().catch(() => ({}))).error || 'Not available.'); return }
     const j: Config = await r.json()
     setCfg(j)
-    setS({ ...j.settings, wake_phrases_text: (j.settings.wake_phrases || []).join(', ') })
+    setS({ ...j.settings, wake_phrases_text: (j.settings.wake_phrases || []).join(', '), vocabulary_text: vocabToText(j.settings.vocabulary || []) })
     setDbPhotoVersion(j.settings.avatar_photo_version || '')
   }
   useEffect(() => { load() }, [])
@@ -180,6 +180,7 @@ export default function AssistantSettingsManager() {
       tts_pace: Number(s.tts_pace), speak_replies: s.speak_replies,
       wake_word: s.wake_word,
       wake_phrases: String(s.wake_phrases_text || '').split(',').map((x: string) => x.trim()).filter(Boolean),
+      vocabulary: textToVocab(String(s.vocabulary_text || '')),
       hinglish_script: s.hinglish_script,
       tone: s.tone,
       call_me: s.call_me,
@@ -608,6 +609,18 @@ export default function AssistantSettingsManager() {
       </Section>
       </>}
 
+      {tab === 'brain_voice' && <>
+      <Section title="Names DB should know" hint="Shops, apps, brands and people you name often. The speech recogniser doesn’t know them and writes a sound-alike (“8 feet” for Eatfit, “blanket” for Blinkit); with this list she reads it as the name. When you correct her, she adds the word here herself.">
+        <textarea
+          className="min-h-40 w-full rounded-md border bg-background px-3 py-2 font-mono text-xs"
+          value={s.vocabulary_text || ''}
+          onChange={(e) => set('vocabulary_text', e.target.value)}
+          placeholder={'Eatfit: 8 feet, eat fit\nBlinkit: blanket, blink it'}
+        />
+        <p className="text-xs text-muted-foreground">One name per line: the name, a colon, then what she mishears it as (comma-separated). Then press Save changes. Costs nothing extra.</p>
+      </Section>
+      </>}
+
       {tab === 'usage' && <>
       <Section title="Anthropic usage and credit (real)" hint="Read from Anthropic's own billing with an Admin API key. Covers every use of your Anthropic account — DB, Marketing, bank statements — not just DB.">
         <KeyField label="Anthropic Admin API key" configured={cfg.secrets.anthropic_admin.configured} fromEnv={cfg.secrets.anthropic_admin.from_env}
@@ -740,4 +753,15 @@ function WakeHeard({ onAdd }: { onAdd: (phrase: string) => void }) {
         )}
     </div>
   )
+}
+
+// "Eatfit: 8 feet, eat fit" per line <-> the vocabulary list.
+function vocabToText(v: { word: string; heard_as: string[] }[]) {
+  return v.map((e) => (e.heard_as.length ? `${e.word}: ${e.heard_as.join(', ')}` : e.word)).join('\n')
+}
+function textToVocab(t: string) {
+  return t.split('\n').map((line) => {
+    const [word, rest = ''] = line.split(':')
+    return { word: word.trim(), heard_as: rest.split(',').map((x) => x.trim()).filter(Boolean) }
+  }).filter((e) => e.word)
 }

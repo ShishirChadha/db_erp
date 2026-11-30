@@ -108,6 +108,38 @@ export interface AssistantSettings {
   anthropic_credit_usd: number | null
   sarvam_credit_inr: number | null
   credit_since: string | null // spend is counted from this date
+  // Names he uses that the speech recogniser mishears ("Eatfit" heard as
+  // "8 feet"). Given to her in her instructions so she maps the sound-alike to
+  // the name; she adds to it herself when he corrects her (remember_word).
+  vocabulary: VocabEntry[]
+}
+
+export interface VocabEntry { word: string; heard_as: string[] }
+export const DEFAULT_VOCABULARY: VocabEntry[] = [
+  { word: 'Eatfit', heard_as: ['8 feet', 'eight feet', 'eat fit', '8 fit', 'it fit'] },
+  { word: 'Blinkit', heard_as: ['blanket', 'blink it', 'blinket', 'blankit', 'link it'] },
+  { word: 'Zepto', heard_as: ['zip to', 'septo', 'jepto'] },
+  { word: 'Swiggy', heard_as: ['swiggi', 'sweety', 'swiggie'] },
+  { word: 'Zomato', heard_as: ['tomato', 'jomato', 'zometo'] },
+  { word: 'Porter', heard_as: ['potter', 'quarter'] },
+  { word: 'Rapido', heard_as: ['rapid o', 'rapidu'] },
+  { word: 'Techtenth', heard_as: ['tekken', 'take 10', 'tech tenth', 'tech 10', 'tekton'] },
+  { word: 'Digitalbluez', heard_as: ['digital views', 'digital blues', 'digital blue'] },
+]
+
+// Sanitises a vocabulary list from Settings or from her remember_word tool.
+export function cleanVocabulary(raw: unknown): VocabEntry[] {
+  if (!Array.isArray(raw)) return []
+  const out = new Map<string, VocabEntry>()
+  for (const e of raw.slice(0, 80)) {
+    const word = String((e as any)?.word ?? '').replace(/[^\p{L}\p{N} .&'-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 40)
+    if (!word) continue
+    const heard = Array.isArray((e as any)?.heard_as) ? (e as any).heard_as : []
+    const heard_as = [...new Set(heard.map((h: unknown) => String(h).toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 40)).filter(Boolean))].slice(0, 12) as string[]
+    const prev = out.get(word.toLowerCase())
+    out.set(word.toLowerCase(), { word, heard_as: [...new Set([...(prev?.heard_as || []), ...heard_as])] })
+  }
+  return [...out.values()]
 }
 
 export const DEFAULT_SETTINGS: AssistantSettings = {
@@ -144,6 +176,7 @@ export const DEFAULT_SETTINGS: AssistantSettings = {
   anthropic_credit_usd: null,
   sarvam_credit_inr: null,
   credit_since: null,
+  vocabulary: DEFAULT_VOCABULARY,
 }
 
 const KEY = 'assistant_settings'
@@ -154,6 +187,7 @@ export async function getAssistantSettings(): Promise<AssistantSettings> {
   let stored: Partial<AssistantSettings> = {}
   try { stored = data?.value ? JSON.parse(data.value) : {} } catch { stored = {} }
   const merged: AssistantSettings = { ...DEFAULT_SETTINGS, ...stored, appearance: cleanAppearance(stored.appearance) }
+  merged.vocabulary = stored.vocabulary === undefined ? DEFAULT_VOCABULARY : cleanVocabulary(stored.vocabulary)
   const offered = stored.skills_offered ?? SKILLS_BEFORE_2026_11_23
   const fresh = ALL_WRITE_SKILLS.filter((k) => !offered.includes(k) && !merged.write_skills.includes(k))
   if (fresh.length) merged.write_skills = [...merged.write_skills, ...fresh]

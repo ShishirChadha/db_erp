@@ -150,14 +150,22 @@ export const AUDIO_BLOCKED_EVENT = 'db-audio-blocked'
 // returns anything -- DB then "listened" forever. There, and once a listen has
 // proved broken, DB records the audio itself and sends it to Azure instead.
 export const BROWSER_SPEECH_BROKEN_EVENT = 'db-browser-speech-broken'
-let browserSpeechBroken = false
+// A single failed listen used to switch browser speech off until the page was
+// reloaded -- and with it "Hey DB" -- so a laptop tab left open for days could
+// stop waking for good after one glitch (2026-11-30). Now one failure rests it
+// 5 minutes; only 3 failures in a row mark this browser as really broken.
+let brokenUntil = 0
+let brokenCount = 0
+export const browserSpeechRestingMs = () => (brokenCount >= 3 ? Infinity : Math.max(0, brokenUntil - Date.now()))
 export function browserSpeechReliable() {
-  if (typeof window === 'undefined' || browserSpeechBroken) return false
+  if (typeof window === 'undefined' || browserSpeechRestingMs() > 0) return false
   if (!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition)) return false
   return !/DuckDuckGo|; wv\)|FBAN|FBAV|Instagram|Line\//i.test(navigator.userAgent)
 }
 function markBrowserSpeechBroken() {
-  browserSpeechBroken = true
+  brokenCount++
+  brokenUntil = Date.now() + 5 * 60_000
+  logWake('error', brokenCount >= 3 ? 'browser speech failed 3 times: switched to Azure listening' : 'browser speech failed once: resting 5 minutes')
   window.dispatchEvent(new Event(BROWSER_SPEECH_BROKEN_EVENT))
 }
 // May DB's own listening (after "Hey DB" / the mic) use the browser recogniser?
@@ -522,7 +530,7 @@ export function useVoice(config: VoiceConfig, onFinal: Final, onNothingHeard?: (
     // run longer than 25 s, whatever the browser does.
     let gotAudio = false
     let ended = false
-    rec.onaudiostart = () => { gotAudio = true }
+    rec.onaudiostart = () => { gotAudio = true; brokenCount = 0 }
     rec.onsoundstart = () => { gotAudio = true }
     const forceEnd = (broken: boolean) => {
       if (ended) return
@@ -745,6 +753,32 @@ function logWake(kind: WakeLogEntry['kind'], text: string) {
   wakeLog.length = Math.min(wakeLog.length, 25)
   try { sessionStorage.setItem(WAKE_LOG_KEY, JSON.stringify(wakeLog)) } catch {}
   window.dispatchEvent(new Event(WAKE_LOG_EVENT))
+  flushWakeLogSoon()
+}
+
+// The same log and the listener's current state, sent to the server at most
+// every 30 s (2026-11-30: "she never wakes on the laptop" and nothing on the
+// server showed why). Owner's own ERP only; short lines (<= 6 words) only.
+let wakeState = 'not started'
+let wakeStateAt = 0
+function wakeStatus(state: string) {
+  if (state === wakeState) return
+  wakeState = state
+  wakeStateAt = Date.now()
+  flushWakeLogSoon()
+}
+let flushTimer: ReturnType<typeof setTimeout> | null = null
+function flushWakeLogSoon() {
+  if (typeof window === 'undefined' || flushTimer) return
+  flushTimer = setTimeout(() => {
+    flushTimer = null
+    const ua = navigator.userAgent
+    const device = /Android/i.test(ua) ? 'Android' : /iPhone|iPad/i.test(ua) ? 'iPhone' : /Mac/i.test(ua) ? 'Mac' : /Windows/i.test(ua) ? 'Windows' : 'Other'
+    apiFetch('/api/assistant/wake-log', {
+      method: 'POST',
+      body: JSON.stringify({ device, browser: ua.slice(0, 160), state: wakeState, state_at: wakeStateAt, visible: document.visibilityState === 'visible', entries: wakeLog.slice(0, 25) }),
+    }).catch(() => {})
+  }, 30_000)
 }
 export function useWakeLog() {
   const [, bump] = useState(0)
@@ -765,10 +799,21 @@ export function useWakeWord(enabled: boolean, phrases: string[], paused: boolean
   // rests a minute and tries again -- it used to give up silently after six
   // errors, which with the panel open looked like "she doesn't wake at all".
   const blockedRef = useRef(false)
+  const [retryTick, setRetryTick] = useState(0)
 
   useEffect(() => {
     const Ctor = typeof window === 'undefined' ? null : (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
-    if (!Ctor || !browserSpeechReliable()) { setFailed('“Hey DB” needs Chrome. In this browser, tap the mic.'); setActive(false); return }
+    const resting = browserSpeechRestingMs()
+    if (Ctor && resting > 0 && resting !== Infinity) {
+      setFailed('“Hey DB” paused after a microphone glitch; back in a few minutes.'); setActive(false)
+      wakeStatus('resting after a mic glitch')
+      const t = setTimeout(() => setRetryTick((n) => n + 1), resting + 500)
+      return () => clearTimeout(t)
+    }
+    if (!Ctor || !browserSpeechReliable()) { setFailed('“Hey DB” needs Chrome. In this browser, tap the mic.'); setActive(false); wakeStatus('off: browser speech unavailable'); return }
+    if (!enabled) wakeStatus('off in Settings')
+    else if (paused) wakeStatus('paused while DB is busy or paused')
+    else if (blockedRef.current) wakeStatus('off: microphone blocked')
     if (!enabled || paused || blockedRef.current) { setActive(false); return }
     let disposed = false
     // On a computer, keep listening while the ERP tab is in the background
@@ -857,6 +902,7 @@ export function useWakeWord(enabled: boolean, phrases: string[], paused: boolean
         if (rec === r) rec = null
         if (mic.wake === r) mic.wake = null
         setActive(false)
+        wakeStatus(mic.busy > 0 ? 'mic in use by DB' : document.visibilityState === 'visible' ? 'restarting' : 'tab in background')
         if (woke) { wakeRef.current(); return } // the panel opens and pauses this hook
         if (disposed || standDown) return
         if (mic.busy > 0) { schedule(800); return } // taken by DB's own listening, not an error
@@ -876,7 +922,7 @@ export function useWakeWord(enabled: boolean, phrases: string[], paused: boolean
       rec = r
       try {
         iosAudioSession('auto')
-        r.start(); mic.wake = r; setActive(true); setFailed(null)
+        r.start(); mic.wake = r; setActive(true); setFailed(null); wakeStatus('listening')
         // eslint-disable-next-line no-console
         console.info('[DB wake] listening for the wake phrase')
       } catch { rec = null; failures++; schedule(2000) }
@@ -907,7 +953,7 @@ export function useWakeWord(enabled: boolean, phrases: string[], paused: boolean
       setActive(false)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, paused, phrases.join('|')])
+  }, [enabled, paused, phrases.join('|'), retryTick])
 
   return { active, failed }
 }

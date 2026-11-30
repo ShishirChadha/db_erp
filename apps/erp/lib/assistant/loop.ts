@@ -104,7 +104,7 @@ export async function runAssistantTurn(params: {
   let tools = assistantTools(settings.read_modules, settings.write_skills)
   const [fx, learnings] = await Promise.all([liveUsdInr(), generalLearnings()])
   const usdInr = fx.rate
-  let system = assistantSystemPrompt(settings.hinglish_script, settings.tone, settings.reply_length, settings.write_skills, settings.call_me)
+  let system = assistantSystemPrompt(settings.hinglish_script, settings.tone, settings.reply_length, settings.write_skills, settings.call_me, settings.vocabulary)
   // Thinking blocks are sealed to the exact prompt they were made with. Any
   // change to her instructions, settings, learnings or model would otherwise
   // make Anthropic reject the whole saved conversation with a 400 ("Invalid
@@ -176,7 +176,7 @@ export async function runAssistantTurn(params: {
         if (outcome.settingsChanged) {
           settings = await getAssistantSettings()
           tools = assistantTools(settings.read_modules, settings.write_skills)
-          system = assistantSystemPrompt(settings.hinglish_script, settings.tone, settings.reply_length, settings.write_skills, settings.call_me)
+          system = assistantSystemPrompt(settings.hinglish_script, settings.tone, settings.reply_length, settings.write_skills, settings.call_me, settings.vocabulary)
         }
         results.push({
           type: 'tool_result',
