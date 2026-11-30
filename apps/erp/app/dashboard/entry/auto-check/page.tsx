@@ -1,5 +1,7 @@
 'use client'
 
+import { publicOrigin, windowsCommand } from '@/lib/qc-agent/origin'
+
 // Auto Check -- stock in + strict QC for a laptop/desktop, driven by a script
 // on the machine itself. The engineer starts a run here (on their own phone or
 // PC), types one line into PowerShell on the laptop, does the guided tests on
@@ -13,8 +15,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import { Copy, Download, Loader2, RefreshCw, Wifi, WifiOff, ChevronDown } from 'lucide-react'
-import { buildLauncherCmd } from '@/lib/qc-agent/launcher'
+import { Copy, Loader2, RefreshCw, Wifi, WifiOff, ChevronDown } from 'lucide-react'
 import { macCommand } from '@/lib/qc-agent/mac-script'
 import { toast } from 'sonner'
 import { apiFetch } from '@/lib/api-client'
@@ -134,7 +135,6 @@ function AutoCheckPage() {
           ) : (
             <p className="text-sm text-muted-foreground">Your account can re-test units already in stock: open the unit, then QC &amp; Spec → Auto Test.</p>
           )}
-          <LauncherDownload />
           <p className="text-xs text-muted-foreground">
             Checking several laptops at once? Start one check per laptop — each gets its own code. They all appear under &quot;Unfinished checks&quot; below, so you can switch between them.
             A laptop already in stock can also be re-tested from its own page: QC &amp; Spec → Auto Test.
@@ -238,31 +238,6 @@ function CopyLine({ text }: { text: string }) {
   )
 }
 
-// The pen-drive launcher, built in the browser for this ERP's own address.
-function LauncherDownload() {
-  const download = () => {
-    const blob = new Blob([buildLauncherCmd(window.location.origin)], { type: 'application/octet-stream' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = 'DB Auto Check.cmd'
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-  }
-  return (
-    <div className="rounded border border-dashed p-3 text-sm space-y-2">
-      <div className="font-medium">One-time setup: the pen drive launcher</div>
-      <p className="text-muted-foreground">
-        Download this file once and copy it to the pen drive you use for testing. Then nobody has to type the long command:
-        on each laptop, double-click <b>DB Auto Check</b>, click <b>Yes</b>, and type the 6-letter code.
-      </p>
-      <button type="button" onClick={download} className="inline-flex items-center gap-1 rounded border px-3 py-1.5 hover:bg-muted">
-        <Download className="size-4" /> Download &quot;DB Auto Check.cmd&quot;
-      </button>
-    </div>
-  )
-}
-
 function WaitingForLaptop({ view }: { view: SessionView }) {
   return (
     <div className="rounded-md border bg-card p-4 space-y-4">
@@ -271,7 +246,10 @@ function WaitingForLaptop({ view }: { view: SessionView }) {
         <div className="text-4xl font-mono font-bold tracking-[0.3em]">{view.code}</div>
       </div>
       <ol className="list-decimal pl-5 space-y-2 text-sm">
-        <li><b>Windows:</b> plug the pen drive into the laptop and double-click <b>DB Auto Check</b>. Click <b>Yes</b> when Windows asks.</li>
+        <li><b>Windows:</b> on the laptop press <b>Win + X</b> and choose <b>Windows PowerShell (Admin)</b> or <b>Terminal (Admin)</b>. Click <b>Yes</b>.</li>
+        <li>Type this line and press Enter (it&apos;s the same for every laptop):
+          <div className="mt-1.5"><CopyLine text={windowsCommand(typeof window !== 'undefined' ? window.location.origin : null)} /></div>
+        </li>
         <li>Type the code <b className="font-mono tracking-widest">{view.code}</b> and press Enter. A wrong code just asks again.</li>
         <li>A test page opens on the laptop. Follow it there; results appear here by themselves.</li>
       </ol>
@@ -280,20 +258,16 @@ function WaitingForLaptop({ view }: { view: SessionView }) {
         <ol className="list-decimal pl-5 space-y-1.5">
           <li>Press <b>Command + Space</b>, type <b>Terminal</b>, press Enter.</li>
           <li>Type this line and press Enter (it&apos;s the same for every Mac):
-            <div className="mt-1.5"><CopyLine text={macCommand(typeof window !== 'undefined' ? window.location.origin : 'https://erp.digitalbluez.com')} /></div>
+            <div className="mt-1.5"><CopyLine text={macCommand(publicOrigin(typeof window !== 'undefined' ? window.location.origin : null))} /></div>
           </li>
           <li>Type the code <b className="font-mono tracking-widest">{view.code}</b>, then the Mac&apos;s login password (it stays on the Mac; Enter skips it, but then a few checks can&apos;t run).</li>
         </ol>
       </div>
       <details className="text-sm">
-        <summary className="cursor-pointer text-muted-foreground">No pen drive? Type the command instead</summary>
-        <ol className="list-decimal pl-5 space-y-2 mt-2">
-          <li>On the laptop, press <b>Win + X</b> and choose <b>Terminal (Admin)</b> (or <b>Windows PowerShell (Admin)</b>). Click Yes.</li>
-          <li>Type this line exactly and press Enter:
-            <div className="mt-2"><CopyLine text={view.command} /></div>
-          </li>
-        </ol>
-        <div className="mt-2"><LauncherDownload /></div>
+        <summary className="cursor-pointer text-muted-foreground">Asking for the code doesn&apos;t work? Use this laptop&apos;s own line</summary>
+        <div className="mt-2">In the same Admin PowerShell, type this line instead (it already contains the code):
+          <div className="mt-2"><CopyLine text={view.command} /></div>
+        </div>
       </details>
       <details className="text-xs text-muted-foreground">
         <summary className="cursor-pointer">It says something about SSL/TLS or a secure channel</summary>

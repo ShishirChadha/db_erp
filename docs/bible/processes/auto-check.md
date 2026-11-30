@@ -26,12 +26,16 @@ Windows install stay manual. After that:
 
 1. On your **own** phone or PC: **New Entry → Auto Check** (or the **Auto Check**
    button on Live Stock / Stock). Leave "heat test" on unless you're in a hurry,
-   and press **Start**. You get a 6-letter code and one line, e.g.
-   `irm https://erp.digitalbluez.com/q/ABC123 | iex`.
-2. On the laptop being checked: double-click **DB Auto Check** on the testing
-   pen drive, click **Yes**, type the 6-letter code (a typo just asks again).
-   No pen drive? **Win + X → Terminal (Admin)** and type the one line instead.
-   No install, no ERP login on the laptop.
+   and press **Start**. You get a 6-letter code.
+2. On the laptop being checked: **Win + X → Windows PowerShell (Admin)** (or
+   Terminal (Admin)), click **Yes**, and type the fixed line
+   `irm https://erp.digitalbluez.com/q/go | iex` (the same for every laptop, so
+   it can go on a sticker), then the 6-letter code (a typo just asks again).
+   The screen also shows that laptop's own line with the code built in
+   (`irm https://erp.digitalbluez.com/q/ABC123 | iex`) as a fallback.
+   No install, no ERP login on the laptop. The commands always point at
+   erp.digitalbluez.com, even when the ERP was opened on `localhost` or an
+   office IP (`lib/qc-agent/origin.ts`): the laptop can't reach those.
 3. The script reads the hardware (~40 s), uploads it, and opens a **test page**
    in the laptop's browser. It then runs the RAM test (4 min), the heat test
    (3 min) and the disk test (1–2 min) in the background.
@@ -173,16 +177,17 @@ page that Catalina's Safari 15.6 can't parse, so the page never started there.
   disk-error log, Device Manager, original-parts scan) don't exist on a Mac; on
   the unit's manual QC form an Apple unit only sees the Mac items and vice versa.
 
-## The pen drive launcher
+## The fixed line (`/q/go`) — and why there's no pen-drive file
 
-`DB Auto Check.cmd` is downloaded once from the Auto Check start screen and
-copied to the testing pen drive. It asks Windows for admin, then runs `/q/go`,
-the same small script for every laptop. That script asks for the code,
+`/q/go` is the same small script for every laptop: it asks for the code,
 checks it with `/q/<code>?check=1` (re-asking on a typo, expired code or no
-internet) and runs that code's normal script. All logic is served fresh, so
-the file on the pen drive never needs replacing. A file downloaded straight
-onto a laptop may show a Windows "unknown publisher" warning; from a pen drive
-it normally doesn't.
+internet) and runs that code's normal script. The line keeps `https://`
+because Windows PowerShell 5.1 doesn't follow the http→https redirect.
+
+A double-click `DB Auto Check.cmd` launcher on a pen drive was tried and
+removed (2026-11-30): Windows Defender blocks a file that asks for admin and
+runs downloaded PowerShell, which is exactly what it was. Code-signing doesn't
+reliably fix that for a `.cmd`, so the typed line is the supported way.
 
 ## RAM, SSD and graphics
 

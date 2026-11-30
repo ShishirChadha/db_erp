@@ -11,6 +11,7 @@ import { randomInt } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase/service'
 import type { SessionRow } from './evaluate'
+import { publicOrigin } from './origin'
 
 export const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // no 0/O/1/I
 // Who can open a run at all: new_entry (stock in + QC) or Live Stock / Stock
@@ -22,7 +23,7 @@ export const MAX_BODY_BYTES = 256 * 1024
 
 /** The one line the engineer types into PowerShell on the laptop. */
 export function agentCommand(origin: string, code: string) {
-  return `irm ${origin}/q/${code} | iex`
+  return `irm ${publicOrigin(origin)}/q/${code} | iex`
 }
 
 export function newCode(): string {

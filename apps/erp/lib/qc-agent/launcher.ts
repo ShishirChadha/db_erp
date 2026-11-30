@@ -1,14 +1,13 @@
-// The "DB Auto Check" launcher: one file on a pen drive (or the laptop's
-// desktop) so nobody has to type the long irm ... | iex line.
-//
-//   DB Auto Check.cmd  --double-click-->  asks Windows for admin (click Yes)
-//     --> runs  GET /q/go  (this GO script, the same for every laptop)
+// The fixed Windows line, the same for every laptop:
+//   irm https://erp.digitalbluez.com/q/go | iex     (in an Admin PowerShell)
+//     --> runs  GET /q/go  (this GO script)
 //     --> asks for the 6-letter code from the engineer's phone, checks it
 //         with  GET /q/<code>?check=1  and re-asks on a typo
 //     --> runs the normal Auto Check script for that code (GET /q/<code>).
 //
-// The pen drive file never changes: all logic lives in the GO script, served
-// fresh each time. Same rules as script.ts: Windows PowerShell 5.1, ASCII, no
+// (A double-click .cmd launcher on a pen drive was tried and removed
+// 2026-11-30: Windows Defender blocks a file that elevates itself and runs
+// downloaded PowerShell, which is exactly what it was.) Same rules as script.ts: Windows PowerShell 5.1, ASCII, no
 // backticks, no dollar-brace.
 
 const GO_SCRIPT = String.raw`
@@ -46,22 +45,4 @@ const safe = (base: string) => base.replace(/['"%^&|<>]/g, '')
 
 export function buildGoScript(base: string): string {
   return crlf(GO_SCRIPT.replace('__BASE__', safe(base)))
-}
-
-/** The .cmd for the pen drive. fltmc only succeeds as admin, so it doubles as the admin test. */
-export function buildLauncherCmd(base: string): string {
-  return crlf([
-    '@echo off',
-    'title DB Auto Check',
-    'rem DB ERP Auto Check - double-click this file on the laptop to be checked.',
-    'fltmc >nul 2>&1 || (',
-    '  echo Asking Windows for admin rights - click Yes.',
-    `  powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -Verb RunAs"`,
-    '  exit /b',
-    ')',
-    `powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; iex (irm '${safe(base)}/q/go' -UseBasicParsing)"`,
-    'echo.',
-    'pause',
-    '',
-  ].join('\n'))
 }
