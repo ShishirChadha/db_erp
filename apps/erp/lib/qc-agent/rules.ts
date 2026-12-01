@@ -319,8 +319,10 @@ function drivers(def: CheckDef, r: HardwareReport, bg: BackgroundResults | null,
   // The Windows Update install is still to come: wait for it rather than judge the old list.
   if (options.install_drivers && !d && r.is_admin) return v(def, 'pending', 'Missing drivers are installed from Windows Update after the disk test.')
   const ran = !!d && !d.skipped_reason
-  const bad = ran ? (d!.remaining || []) : (r.problem_devices || [])
-  const basic = ran ? !!d!.basic_display_after : !!r.display?.basic_adapter
+  // After a "Check again" the re-read facts are newer than the install's own re-scan.
+  const fresh = ran && !r.rechecked_at
+  const bad = fresh ? (d!.remaining || []) : (r.problem_devices || [])
+  const basic = fresh ? !!d!.basic_display_after : !!r.display?.basic_adapter
   const installedOk = (d?.installed || []).filter((x) => x.ok).map((x) => x.title)
   const installedBad = (d?.installed || []).filter((x) => !x.ok).map((x) => x.title)
   const pre: string[] = []

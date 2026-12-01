@@ -41,6 +41,8 @@ interface SessionView {
   expires_at: string
   options: { heat_test?: boolean; install_drivers?: boolean; asset_id?: string }
   reported_at: string | null
+  rechecked_at?: string | null
+  recheck_for_at?: string | null
   script_connected: boolean
   background: { stage: string | null; stage_progress: number | null }
   page_finished: boolean
@@ -297,6 +299,37 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
   const checkNow = async () => { setChecking(true); await onRefresh(); setTimeout(() => setChecking(false), 600) }
   const ev = view.evaluation!
   const isMacView = /apple/i.test(String(ev.specs?.brand || ''))
+
+  // "Check again" on a failed auto check: ask the laptop to re-read its facts,
+  // then wait until the session shows facts newer than the request.
+  const [recheckKey, setRecheckKey] = useState<string | null>(null)
+  const [recheckAt, setRecheckAt] = useState<string | null>(null)
+  const requestRecheck = async (key: string) => {
+    setRecheckKey(key)
+    try {
+      const res = await apiFetch(`/api/qc-agent/sessions/${view.id}/recheck`, { method: 'POST' })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(json.error || 'Could not ask the laptop.')
+      setRecheckAt(json.at)
+    } catch (e: any) {
+      setRecheckKey(null)
+      toast.error(e.message)
+    }
+  }
+  useEffect(() => {
+    if (!recheckAt) return
+    if (view.rechecked_at && view.recheck_for_at === recheckAt) {
+      const label = ev.verdicts.find((x) => x.key === recheckKey)?.label
+      toast.success(label ? `Re-checked: ${label}` : 'Re-checked')
+      setRecheckKey(null); setRecheckAt(null)
+      return
+    }
+    const t = setTimeout(() => {
+      toast.error('The laptop did not answer. Is its PowerShell / Terminal window still open?')
+      setRecheckKey(null); setRecheckAt(null)
+    }, 90_000)
+    return () => clearTimeout(t)
+  }, [recheckAt, view.rechecked_at, view.recheck_for_at, recheckKey])
   const { values: typeOptions, addOption: addTypeOption } = useCustomOptions('stock_intake_type')
   const [templates, setTemplates] = useState<any[]>([])
   useEffect(() => {
@@ -663,7 +696,16 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
           <h2 className="text-lg font-semibold">QC</h2>
           <span className="text-xs text-muted-foreground">{decisions.filter(({ d }) => d).length} of {decisions.length} settled</span>
         </div>
-        <VerdictList verdicts={verdicts} overrides={overrides} onChange={setOverride} />
+        <VerdictList
+          verdicts={verdicts}
+          overrides={overrides}
+          onChange={setOverride}
+          recheck={{
+            onRecheck: requestRecheck,
+            busyKey: recheckKey,
+            disabledReason: view.script_connected ? null : (isMacView ? 'Mac' : 'Laptop') + ' not connected — reconnect it first (see the top of this screen).',
+          }}
+        />
       </div>
 
       {/* grade + website facts */}

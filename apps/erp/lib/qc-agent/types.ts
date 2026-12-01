@@ -63,6 +63,9 @@ export interface HardwareReport {
   platform?: 'windows' | 'mac'
   mac?: MacFacts
   is_admin?: boolean
+  /** Set by /recheck: these facts were re-read after a "Check again". */
+  rechecked_at?: string
+  recheck_for?: string
   system?: {
     manufacturer?: string
     model?: string
@@ -177,7 +180,7 @@ export interface InteractiveResults {
   usb_ports_declared?: number | null
   // A request for the script on the laptop (e.g. step the brightness). The
   // script remembers the last `at` it ran, so this is never cleared.
-  command?: { name: 'brightness_sweep'; at: string } | null
+  command?: { name: 'brightness_sweep' | 'recheck'; at: string } | null
   finished?: boolean
 }
 

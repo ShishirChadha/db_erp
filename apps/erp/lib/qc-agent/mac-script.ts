@@ -69,15 +69,9 @@ fi
 caffeinate -dimsu -w $$ &
 CAFPID=$!
 
-if [ "$RECONNECT" = 1 ]; then
-  # Run again after the script stopped: the tests already finished, so only
-  # reconnect the live link. A new hardware report would wipe their results.
-  good '  Reconnected. The background tests already finished, so they are not repeated.'
-  say '  Carry on with the test page that is already open. Keep this window open.'
-else
-# ---------------------------------------------------------------- 1. facts
-say ''
-say '[1/3] Reading this Mac (about 20 seconds)...'
+# Reads every fact into $T/report.json. A function so the ERP's "Check again"
+# can re-read them later (after Find My is switched off, and so on).
+collect() {
 system_profiler -json SPHardwareDataType SPPowerDataType SPDisplaysDataType SPCameraDataType SPBluetoothDataType SPAirPortDataType SPSoftwareDataType > "$T/sp.json" 2>/dev/null
 diskutil info disk0 > "$T/disk0.txt" 2>/dev/null
 ioreg -rn AppleSmartBattery > "$T/batt.txt" 2>/dev/null
@@ -211,6 +205,18 @@ function run(argv) {
 }
 JS
 osascript -l JavaScript "$T/collect.js" "$T" "$ADMIN" > "$T/report.json" 2>"$T/collect.err"
+}
+
+if [ "$RECONNECT" = 1 ]; then
+  # Run again after the script stopped: the tests already finished, so only
+  # reconnect the live link. A new hardware report would wipe their results.
+  good '  Reconnected. The background tests already finished, so they are not repeated.'
+  say '  Carry on with the test page that is already open. Keep this window open.'
+else
+# ---------------------------------------------------------------- 1. facts
+say ''
+say '[1/3] Reading this Mac (about 20 seconds)...'
+collect
 if [ ! -s "$T/report.json" ]; then
   bad '  Could not read this Mac:'
   head -3 "$T/collect.err"
@@ -371,6 +377,7 @@ LANDEV=$(awk '/^Hardware Port: Ethernet$/ { getline; print $2 }' "$T/ports.txt" 
 HASBATT=0
 grep -q DesignCapacity "$T/batt.txt" 2>/dev/null && HASBATT=1
 LOOPS=0
+LASTCMD=''
 MONS=1
 DSTART=''
 DPCT=0
@@ -416,6 +423,14 @@ while [ "$(date +%s)" -lt "$END" ]; do
   printf '{"live":{"usb":[%s],"monitors_active":%s,"ethernet_up":%s,"on_ac":%s,"battery_percent":%s},"background":%s}' \
     "$USBJ" "$MONS" "$LAN" "$ONAC" "$PCT" "$BG" > "$T/live.json"
   HC=$(post "/api/qc-agent/$CODE/live" "$T/live.json")
+  # A "Check again" from the ERP: re-read the facts and send them on their own.
+  CMDAT=$(sed -n 's/.*"command":{"name":"recheck","at":"\([^"]*\)".*/\1/p' "$T/resp" 2>/dev/null)
+  if [ -n "$CMDAT" ] && [ "$CMDAT" != "$LASTCMD" ]; then
+    LASTCMD=$CMDAT
+    say '  Checking again (asked from the ERP)...'
+    collect
+    if [ -s "$T/report.json" ] && [ "$(post "/api/qc-agent/$CODE/recheck" "$T/report.json")" = 200 ]; then good '  Re-checked. The ERP screen updates in a moment.'; fi
+  fi
   if [ "$HC" = 410 ]; then say ''; good '  This check was saved in the ERP.'; break; fi
 
   if [ "$STAGE" != "$LAST" ]; then

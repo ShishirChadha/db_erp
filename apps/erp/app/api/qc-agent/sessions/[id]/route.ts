@@ -30,6 +30,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     expires_at: row.expires_at,
     options: row.options || {},
     reported_at: row.reported_at,
+    rechecked_at: (row.hardware_report as any)?.rechecked_at ?? null,
+    recheck_for_at: (row.hardware_report as any)?.recheck_for ?? null,
     script_connected: liveAgeMs != null && liveAgeMs < 20_000,
     background: {
       stage: row.background_results?.stage ?? null,

@@ -72,22 +72,13 @@ Q {
   if ([DbQcCon.K]::GetConsoleMode($h, [ref]$mode)) { [void][DbQcCon.K]::SetConsoleMode($h, (($mode -band (-bnot [uint32]0x40)) -bor [uint32]0x80)) }
 }
 
-if ($Reconnect) {
-  # Run again after the script stopped: the tests already finished, so just
-  # reconnect the live link (USB, charger, screens) -- re-sending the hardware
-  # report would wipe the finished test results.
-  Add-Type -AssemblyName System.Windows.Forms
-  $r = [ordered]@{ battery = $null }
-  Say ''
-  Say '  Reconnected. The background tests already finished, so they are not repeated.' Green
-  Say '  Carry on with the test page that is already open. Keep this window open.'
-} else {
-
-# ---------------------------------------------------------------- 1. facts
-Say ''
-Say '[1/3] Reading hardware details (about 40 seconds)...'
 Add-Type -AssemblyName System.Windows.Forms
 
+$holder = @{}
+# Reads every hardware fact into $r. A function so the ERP's "Check again"
+# can re-read them later (after Windows is activated, a battery swapped...).
+# Output is discarded by the callers; only $holder.r is kept.
+function Collect {
 $cs    = Q { Get-CimInstance Win32_ComputerSystem }
 $csp   = Q { Get-CimInstance Win32_ComputerSystemProduct }
 $bios  = Q { Get-CimInstance Win32_BIOS }
@@ -313,6 +304,25 @@ $r.events = @(Q { Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 41, 
 
 $ps = [System.Windows.Forms.SystemInformation]::PowerStatus
 $r.power = [ordered]@{ on_ac = ("$($ps.PowerLineStatus)" -eq 'Online'); percent = [int]([double]$ps.BatteryLifePercent * 100) }
+$holder.r = $r
+}
+
+if ($Reconnect) {
+  # Run again after the script stopped: the tests already finished, so just
+  # reconnect the live link (USB, charger, screens) -- re-sending the hardware
+  # report would wipe the finished test results.
+  $r = [ordered]@{ battery = $null }
+  Say ''
+  Say '  Reconnected. The background tests already finished, so they are not repeated.' Green
+  Say '  Carry on with the test page that is already open. Keep this window open.'
+} else {
+
+# ---------------------------------------------------------------- 1. facts
+
+Say ''
+Say '[1/3] Reading hardware details (about 40 seconds)...'
+Collect | Out-Null
+$r = $holder.r
 
 $resp = Post ('/api/qc-agent/' + $Code + '/report') $r
 if (-not $resp -or $resp.gone) {
@@ -699,6 +709,12 @@ try {
     if ($resp -and $resp.command -and "$($resp.command.at)" -ne $lastCommand) {
       $lastCommand = "$($resp.command.at)"
       if ($resp.command.name -eq 'brightness_sweep') { Say '  Changing brightness...'; Sweep }
+      if ($resp.command.name -eq 'recheck') {
+        Say '  Checking again (asked from the ERP)...'
+        Collect | Out-Null
+        $rc = Post ('/api/qc-agent/' + $Code + '/recheck') $holder.r
+        if ($rc -and $rc.ok) { Say '  Re-checked. The ERP screen updates in a moment.' Green; if ($holder.r.battery) { $r = $holder.r } }
+      }
     }
     if ($resp -and $resp.stop) { break }
     # No early exit once the page is finished: someone may go back to the USB

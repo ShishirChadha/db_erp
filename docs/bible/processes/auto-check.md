@@ -229,6 +229,21 @@ background tests finished **reconnects** (`/q/<code>` sees `stage = done`): it
 skips the hardware report (that would wipe the results), the tests and opening
 another page, and only restarts the live link.
 
+## "Check again" on a failed check
+
+Any automatic check decided from the hardware facts (Windows activated,
+battery, BIOS lock, BitLocker/FileVault, drivers, company lock, Wi-Fi,
+Bluetooth, disk health...) that shows Fail / Check this / Couldn't check has a
+**Check again** button on the review screen. Fix the thing (activate Windows,
+swap the battery, remove the password), press it, and within a few seconds the
+script on the laptop re-reads its facts (`interactive_results.command =
+recheck` → `/api/qc-agent/<code>/recheck`). Only `hardware_report` is
+replaced: the RAM / heat / disk results, live link and test-page answers stay.
+The laptop can only answer a re-check that was actually asked for, and only
+for the same serial. The RAM, heat and disk read/write tests are timed runs,
+not facts, so they have no Check again. The laptop must be connected
+(reconnect first if not).
+
 ## RAM, SSD and graphics
 
 - **SSD health %** = 100 − the drive's own "life used" counter (worst internal

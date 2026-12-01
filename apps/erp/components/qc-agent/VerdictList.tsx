@@ -1,6 +1,6 @@
 'use client'
 
-import { Loader2, AlertTriangle, CheckCircle2, XCircle, HelpCircle, MinusCircle } from 'lucide-react'
+import { Loader2, AlertTriangle, CheckCircle2, XCircle, HelpCircle, MinusCircle, RefreshCw } from 'lucide-react'
 import type { Verdict } from '@/lib/qc-agent/rules'
 
 // The QC list on the Auto Check review screen, grouped by area. Each row shows
@@ -11,6 +11,21 @@ import type { Verdict } from '@/lib/qc-agent/rules'
 export interface Decision { result: 'pass' | 'fail' | 'na'; note?: string; reason?: string }
 
 const SETTLED = new Set(['pass', 'fail', 'na'])
+
+// Auto checks decided from hardware facts the script can simply re-read. The
+// RAM / heat / disk read-write tests are timed runs, not facts, so they can't.
+const NOT_RECHECKABLE = new Set(['ram_test', 'heat', 'disk_test'])
+export function canRecheck(v: Verdict) {
+  return v.kind === 'auto' && !NOT_RECHECKABLE.has(v.key) && ['fail', 'warn', 'unknown'].includes(v.state)
+}
+
+export interface RecheckProps {
+  onRecheck: (key: string) => void
+  /** The key whose re-check is in flight, if any. */
+  busyKey: string | null
+  /** Why the button can't be used right now (laptop not connected...). */
+  disabledReason: string | null
+}
 
 /** What will be saved for a check, or null if the engineer still has to decide. */
 export function effectiveDecision(v: Verdict, override: Decision | undefined): Decision | null {
@@ -42,7 +57,7 @@ const STATE_UI: Record<string, { icon: React.ReactNode; text: string; tone: stri
   pending: { icon: <Loader2 className="size-4 animate-spin" />, text: 'Running', tone: 'text-muted-foreground' },
 }
 
-function Row({ v, override, onChange }: { v: Verdict; override?: Decision; onChange: (d: Decision | null) => void }) {
+function Row({ v, override, onChange, recheck }: { v: Verdict; override?: Decision; onChange: (d: Decision | null) => void; recheck?: RecheckProps }) {
   const eff = effectiveDecision(v, override)
   const ui = STATE_UI[v.state]
   const seg = (result: Decision['result'], label: string, tone: string) => (
@@ -71,6 +86,21 @@ function Row({ v, override, onChange }: { v: Verdict; override?: Decision; onCha
             <span className={`text-xs font-normal ${ui.tone}`}>{v.kind === 'auto' ? `Auto · ${ui.text}` : ui.text}</span>
           </div>
           {v.note && <div className="text-xs text-muted-foreground mt-0.5 ml-6">{v.note}</div>}
+          {recheck && canRecheck(v) && (
+            <button
+              type="button"
+              onClick={() => recheck.onRecheck(v.key)}
+              disabled={!!recheck.busyKey || !!recheck.disabledReason}
+              title={recheck.disabledReason || 'Fixed it? Ask the laptop to check this again.'}
+              className="mt-1.5 ml-6 inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs font-medium hover:bg-muted disabled:opacity-50"
+            >
+              <RefreshCw className={`size-3 ${recheck.busyKey === v.key ? 'animate-spin' : ''}`} />
+              {recheck.busyKey === v.key ? 'Checking on the laptop…' : 'Check again'}
+            </button>
+          )}
+          {recheck && canRecheck(v) && recheck.disabledReason && !recheck.busyKey && (
+            <span className="ml-2 text-[11px] text-muted-foreground">{recheck.disabledReason}</span>
+          )}
         </div>
         <div className="flex shrink-0">
           {seg('pass', 'Pass', 'bg-success text-success-foreground border-success')}
@@ -98,10 +128,12 @@ export function VerdictList({
   verdicts,
   overrides,
   onChange,
+  recheck,
 }: {
   verdicts: Verdict[]
   overrides: Record<string, Decision>
   onChange: (key: string, d: Decision | null) => void
+  recheck?: RecheckProps
 }) {
   const areas: string[] = []
   for (const v of verdicts) if (!areas.includes(v.area)) areas.push(v.area)
@@ -111,7 +143,7 @@ export function VerdictList({
         <div key={area} className="rounded-md border bg-card px-3">
           <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground pt-3 pb-1">{area}</div>
           {verdicts.filter((v) => v.area === area).map((v) => (
-            <Row key={v.key} v={v} override={overrides[v.key]} onChange={(d) => onChange(v.key, d)} />
+            <Row key={v.key} v={v} override={overrides[v.key]} onChange={(d) => onChange(v.key, d)} recheck={recheck} />
           ))}
         </div>
       ))}
