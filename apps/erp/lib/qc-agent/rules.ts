@@ -331,6 +331,8 @@ function drivers(def: CheckDef, r: HardwareReport, bg: BackgroundResults | null,
   if (ran && !d!.found?.length && !d!.error) pre.push('Windows Update has no missing drivers for this laptop.')
   if (d?.error) pre.push(`Windows Update could not be searched: ${d.error}.`)
   if (d?.skipped_reason) pre.push(`Driver install skipped: ${d.skipped_reason}.`)
+  if (d?.install_skipped && d.found?.length) pre.push(`${d.found.length} driver(s) available on Windows Update, not installed (${d.install_skipped}).`)
+  if (d?.firmware?.length) pre.push(`BIOS/firmware update available, NOT installed automatically: ${d.firmware.map((f) => f.title).join('; ')}. Install it yourself only with the charger plugged in.`)
   const lead = pre.length ? pre.join(' ') + ' ' : ''
   if (d?.reboot_required) return v(def, 'warn', `${lead}Restart the laptop to finish installing, then run Auto Test from the unit's page to re-check.`)
   if (basic) return v(def, 'warn', `${lead}No display driver (Microsoft Basic Display Adapter): brightness and external screens won't work properly. Install the graphics driver from the maker's site and re-check.`)
@@ -338,6 +340,36 @@ function drivers(def: CheckDef, r: HardwareReport, bg: BackgroundResults | null,
   const list = bad.slice(0, 6).map((d) => `${d.name || 'Unknown device'}${d.code ? ` (code ${d.code})` : ''}`).join('; ')
   const core = bad.some((d) => /processor|display|system|memory/i.test(d.class || ''))
   return v(def, 'warn', `${lead}${bad.length} device(s) not working: ${list}${bad.length > 6 ? '…' : ''}. ${core ? 'Includes a core device — check carefully. ' : ''}Install drivers and re-check, or mark fail.`)
+}
+
+function windowsUpdates(def: CheckDef, r: HardwareReport, bg: BackgroundResults | null): Verdict {
+  // A "Check again" search is newer than the background one.
+  const scan = (r.rechecked_at && r.windows_update_scan) || bg?.drivers
+  const restart = !!r.windows_update?.reboot_pending || (!r.rechecked_at && !!bg?.drivers?.reboot_required)
+  if (!scan) {
+    if (!r.is_admin) return v(def, 'unknown', 'Needs an Admin PowerShell to search Windows Update. Decide by hand: Settings → Windows Update.')
+    if (restart) return v(def, 'warn', 'A restart is waiting to finish installing updates.')
+    if (bg?.stage === 'done') return v(def, 'unknown', 'Windows Update was not searched in this run. Press Check again to search now.')
+    return v(def, 'pending', 'Windows Update is searched after the disk test.')
+  }
+  if ((scan as any).skipped_reason) return v(def, 'unknown', `Windows Update not searched: ${(scan as any).skipped_reason}.`)
+  // Checks started before 2026-12-01 saved no `searched` flag: a result without an error was a search.
+  const searched = scan.searched ?? !scan.error
+  if (scan.error || !searched) return v(def, 'unknown', `Windows Update could not be searched${scan.error ? `: ${scan.error}` : ''}. Check the internet, then Check again.`)
+  const sw = scan.software || []
+  const security = sw.filter((u) => /security/i.test(`${u.categories} ${u.title}`) || !!u.severity)
+  const bits: string[] = []
+  if (security.length) bits.push(`${security.length} security update(s): ${security.slice(0, 3).map((u) => u.title).join('; ')}${security.length > 3 ? '…' : ''}`)
+  const other = sw.filter((u) => !security.includes(u))
+  if (other.length) bits.push(`${other.length} other update(s): ${other.slice(0, 3).map((u) => u.title).join('; ')}${other.length > 3 ? '…' : ''}`)
+  const drv = (scan.found || []).filter((u) => !(scan.installed || []).some((i) => i.ok && i.title === u.title))
+  if (drv.length) bits.push(`${drv.length} driver(s) not installed`)
+  if (scan.firmware?.length) bits.push(`BIOS/firmware available (not installed automatically): ${scan.firmware.map((f) => f.title).join('; ')}`)
+  if (restart) bits.push('a restart is waiting to finish installing updates')
+  if (!sw.length && !drv.length && !restart) {
+    return v(def, 'pass', `No pending Windows updates.${scan.firmware?.length ? ` (${bits.join('; ')}.)` : ''}`)
+  }
+  return v(def, 'warn', `${bits.join(' · ')}. Run Windows Update (Settings → Windows Update), restart, then Check again — or mark it as you see fit.`)
 }
 
 function originalParts(def: CheckDef, r: HardwareReport): Verdict {
@@ -381,7 +413,7 @@ function batteryHealthRule(def: CheckDef, r: HardwareReport): Verdict {
     return v(def, 'fail', `macOS says the battery needs service ("${condition}")${b.cycles != null ? ` · ${b.cycles} cycles` : ''}. Replace the battery.`, true)
   }
   const pct = batteryHealth(r)
-  if (pct == null) return v(def, 'unknown', `Battery capacity not reported by Windows${b.problems ? ` (${b.problems})` : ''}. Fix the battery driver or check it with another tool, then press Check again.`)
+  if (pct == null) return v(def, 'unknown', `Battery capacity not reported by Windows${b.problems ? ` (${b.problems})` : ''}. ${r.windows_update?.reboot_pending ? 'A restart is waiting to finish installing updates/drivers — restart, then re-check. ' : ''}Otherwise fix the battery driver or check it with another tool, then press Check again.`)
   const units = batteryUnits(r)
   const bits = units.length > 1
     ? [units.map((u) => `${u.label}: ${u.pct}%${u.cycles != null ? `, ${u.cycles} cycles` : ''}`).join(' · '), `judged on the weaker (${pct}%)`]
@@ -495,6 +527,7 @@ export function evaluateChecks(input: RuleInput): Verdict[] {
       case 'heat': return heat(def, input.background, input.options, r)
       case 'stability': return stability(def, r)
       case 'drivers': return drivers(def, r, input.background, input.options)
+      case 'windows_updates': return windowsUpdates(def, r, input.background)
       case 'original_parts': return originalParts(def, r)
       case 'battery_health': return batteryHealthRule(def, r)
       case 'wifi': return wifi(def, r, input.device)

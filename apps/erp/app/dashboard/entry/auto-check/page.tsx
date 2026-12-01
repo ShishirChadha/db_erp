@@ -56,7 +56,7 @@ const STAGES = [
   { key: 'ram', label: 'RAM test' },
   { key: 'heat', label: 'Heat test' },
   { key: 'disk', label: 'Disk test' },
-  { key: 'drivers', label: 'Drivers' },
+  { key: 'drivers', label: 'Windows Update' },
 ]
 
 const GRADES = ['A', 'B', 'C', 'D', 'Scrap']
@@ -134,7 +134,7 @@ function AutoCheckPage() {
           <label className="flex items-start gap-2 text-sm">
             <Checkbox checked={installDrivers} onCheckedChange={(v) => setInstallDrivers(!!v)} className="mt-0.5" />
             <span>
-              Install missing drivers from Windows Update <span className="text-muted-foreground">(Windows only, after the disk test — fixes brightness, touchpad scroll, Fn keys and similar. Adds a few minutes and uses the shop internet; some drivers need a restart, then re-check with Auto Test.)</span>
+              Install missing drivers from Windows Update <span className="text-muted-foreground">(Windows only, after the disk test — fixes brightness, touchpad scroll, Fn keys and similar. Adds a few minutes and uses the shop internet; some drivers need a restart, then re-check with Auto Test. Windows updates and BIOS/firmware updates are only listed, never installed.)</span>
             </span>
           </label>
           {hasPageAccess('new_entry') ? (
@@ -307,7 +307,7 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
   const requestRecheck = async (key: string) => {
     setRecheckKey(key)
     try {
-      const res = await apiFetch(`/api/qc-agent/sessions/${view.id}/recheck`, { method: 'POST' })
+      const res = await apiFetch(`/api/qc-agent/sessions/${view.id}/recheck`, { method: 'POST', body: JSON.stringify({ key }) })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(json.error || 'Could not ask the laptop.')
       setRecheckAt(json.at)
@@ -327,7 +327,7 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
     const t = setTimeout(() => {
       toast.error('The laptop did not answer. Is its PowerShell / Terminal window still open?')
       setRecheckKey(null); setRecheckAt(null)
-    }, 90_000)
+    }, recheckKey === 'windows_updates' || recheckKey === 'drivers' ? 360_000 : 90_000)
     return () => clearTimeout(t)
   }, [recheckAt, view.rechecked_at, view.recheck_for_at, recheckKey])
   const { values: typeOptions, addOption: addTypeOption } = useCustomOptions('stock_intake_type')
@@ -545,7 +545,7 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
             const order = ['ram', 'heat', 'disk', 'drivers', 'done']
             const cur = order.indexOf(bg.stage || 'ram')
             const me = order.indexOf(s.key)
-            const skipped = (s.key === 'heat' && view.options.heat_test === false) || (s.key === 'drivers' && !view.options.install_drivers)
+            const skipped = s.key === 'heat' && view.options.heat_test === false
             const pct = skipped || cur > me ? 100 : cur === me ? (bg.stage_progress ?? 0) : 0
             return (
               <div key={s.key} className="flex-1">

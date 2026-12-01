@@ -348,6 +348,8 @@ $r.computrace = [ordered]@{ windows_agent = $agent; wpbt_binary = (Test-Path (Jo
 $basic = @(Q { Get-CimInstance Win32_VideoController } | Where-Object { "$($_.Name)" -match 'Basic Display|Basic Render' -or "$($_.PNPDeviceID)" -match '^ROOT\\BASICDISPLAY' }).Count -gt 0
 $bc = @(Q { Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorBrightness }).Count
 $r.display = [ordered]@{ basic_adapter = $basic; brightness_control = ($bc -gt 0) }
+$rbKeys = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')
+$r.windows_update = [ordered]@{ reboot_pending = (@($rbKeys | Where-Object { Test-Path $_ }).Count -gt 0) }
 $r.problem_devices = @(Q { Get-CimInstance Win32_PnPEntity } | Where-Object { $_.ConfigManagerErrorCode -ne 0 -and $_.ConfigManagerErrorCode -ne 45 } |
   Select-Object -First 40 | ForEach-Object { [ordered]@{ name = "$($_.Name)"; class = "$($_.PNPClass)"; code = [int]$_.ConfigManagerErrorCode } })
 
@@ -570,8 +572,45 @@ $bgFile = Join-Path $env:TEMP ('dbqc_' + $Code + '.json')
 $diskPath = Join-Path $env:TEMP ('dbqc_' + $Code + '_disk.bin')
 Q { Remove-Item $bgFile -Force }
 
+# Windows Update scan, shared by the background job and "Check again".
+# Returns found drivers / Windows updates / firmware, and what it installed.
+$wuScan = {
+  param($install)
+  $o = [ordered]@{ searched = $false; error = $null; found = @(); software = @(); firmware = @(); installed = @(); reboot_required = $false }
+  try {
+    $us = New-Object -ComObject Microsoft.Update.Session
+    $us.ClientApplicationID = 'DB Auto Check'
+    $se = $us.CreateUpdateSearcher()
+    $se.ServerSelection = 2
+    $res = $se.Search('IsInstalled=0 and IsHidden=0')
+    $o.searched = $true
+    $coll = New-Object -ComObject Microsoft.Update.UpdateColl
+    foreach ($u in $res.Updates) {
+      $cats = @($u.Categories | ForEach-Object { "$($_.Name)" }) -join ', '
+      $item = [ordered]@{ title = "$($u.Title)"; mb = [math]::Round([double]$u.MaxDownloadSize / 1MB, 1); severity = "$($u.MsrcSeverity)"; categories = $cats }
+      if ([int]$u.Type -eq 2) {
+        if ("$($u.DriverClass)" -match 'Firmware' -or "$($u.Title)" -match 'Firmware|BIOS') { $o.firmware += $item; continue }
+        $o.found += $item
+        if ($install) { if (-not $u.EulaAccepted) { try { $u.AcceptEula() } catch {} }; [void]$coll.Add($u) }
+      } else { $o.software += $item }
+    }
+    if ($install -and $coll.Count -gt 0) {
+      $dl = $us.CreateUpdateDownloader(); $dl.Updates = $coll; [void]$dl.Download()
+      $inst = $us.CreateUpdateInstaller(); $inst.Updates = $coll
+      $ir = $inst.Install()
+      for ($i = 0; $i -lt $coll.Count; $i++) {
+        $code = [int]$ir.GetUpdateResult($i).ResultCode
+        $o.installed += [ordered]@{ title = "$($coll.Item($i).Title)"; ok = ($code -eq 2 -or $code -eq 3) }
+      }
+      $o.reboot_required = [bool]$ir.RebootRequired
+    }
+  } catch { $o.error = $_.Exception.Message }
+  $o
+}
+$wuScanText = $wuScan.ToString()
+
 $bgScript = {
-  param($csharp, $bgFile, $heatTest, $diskPath, $installDrivers, $isAdmin)
+  param($csharp, $bgFile, $heatTest, $diskPath, $installDrivers, $isAdmin, $wuScanText)
   $ErrorActionPreference = 'SilentlyContinue'
   Add-Type -AssemblyName System.Windows.Forms
   $bg = [ordered]@{ stage = 'ram'; stage_progress = 0 }
@@ -638,42 +677,17 @@ $bgScript = {
     $dr = [DbQc]::DiskResult
     $bg.disk = [ordered]@{ mb = $dr[0]; write_mbps = $dr[1]; read_mbps = $dr[2]; mismatches = $dr[3]; io_errors = $dr[4]; error = [DbQc]::Error }
   }
-  # Drivers: ask Windows Update for drivers this laptop is missing, install
-  # them, then look at Device Manager again. Built into Windows (the Windows
-  # Update Agent), nothing extra is downloaded except the drivers themselves.
+  # Windows Update: one search for everything pending. Drivers are installed
+  # when the option is on; firmware / BIOS updates NEVER are (a BIOS flash on
+  # the next restart must be a person's decision -- a power cut bricks the
+  # board); Windows updates are only listed. Then Device Manager is re-read.
   $bg.stage = 'drivers'; $bg.stage_progress = 0; Save
-  if (-not $installDrivers) {
-    $bg.drivers = @{ skipped_reason = 'switched off for this check' }
-  } elseif (-not $isAdmin) {
+  if (-not $isAdmin) {
     $bg.drivers = @{ skipped_reason = 'needs an Admin PowerShell' }
   } else {
-    $dv = [ordered]@{ found = @(); installed = @(); reboot_required = $false; error = $null }
-    try {
-      $us = New-Object -ComObject Microsoft.Update.Session
-      $us.ClientApplicationID = 'DB Auto Check'
-      $searcher = $us.CreateUpdateSearcher()
-      $searcher.ServerSelection = 2
-      $bg.stage_progress = 10; Save
-      $res = $searcher.Search("IsInstalled=0 and Type='Driver' and IsHidden=0")
-      $coll = New-Object -ComObject Microsoft.Update.UpdateColl
-      foreach ($u in $res.Updates) {
-        $dv.found += [ordered]@{ title = "$($u.Title)"; mb = [math]::Round([double]$u.MaxDownloadSize / 1MB, 1) }
-        if (-not $u.EulaAccepted) { try { $u.AcceptEula() } catch {} }
-        [void]$coll.Add($u)
-      }
-      $bg.drivers = $dv; $bg.stage_progress = 30; Save
-      if ($coll.Count -gt 0) {
-        $dl = $us.CreateUpdateDownloader(); $dl.Updates = $coll; [void]$dl.Download()
-        $bg.stage_progress = 65; Save
-        $inst = $us.CreateUpdateInstaller(); $inst.Updates = $coll
-        $ir = $inst.Install()
-        for ($i = 0; $i -lt $coll.Count; $i++) {
-          $code = [int]$ir.GetUpdateResult($i).ResultCode
-          $dv.installed += [ordered]@{ title = "$($coll.Item($i).Title)"; ok = ($code -eq 2 -or $code -eq 3) }
-        }
-        $dv.reboot_required = [bool]$ir.RebootRequired
-      }
-    } catch { $dv.error = $_.Exception.Message }
+    $bg.stage_progress = 10; Save
+    $dv = & ([scriptblock]::Create($wuScanText)) $installDrivers
+    if (-not $installDrivers) { $dv.install_skipped = 'switched off for this check' }
     $dv.remaining = @(Get-CimInstance Win32_PnPEntity | Where-Object { $_.ConfigManagerErrorCode -ne 0 -and $_.ConfigManagerErrorCode -ne 45 } |
       Select-Object -First 40 | ForEach-Object { [ordered]@{ name = "$($_.Name)"; class = "$($_.PNPClass)"; code = [int]$_.ConfigManagerErrorCode } })
     $dv.basic_display_after = @(Get-CimInstance Win32_VideoController | Where-Object { "$($_.Name)" -match 'Basic Display|Basic Render' }).Count -gt 0
@@ -688,8 +702,8 @@ if (-not $Reconnect) {
   Say ''
   Say '[3/3] Background tests running: RAM (4 min), heat (3 min), disk (1-2 min).'
   if ($HeatTest) { Say '  Keep the charger plugged in during the heat test.' }
-  if ($InstallDrivers) { Say '  Then: missing drivers from Windows Update (a few minutes, needs internet).' }
-  $job = Start-Job -ScriptBlock $bgScript -ArgumentList $csharp, $bgFile, $HeatTest, $diskPath, $InstallDrivers, $isAdmin
+  if ($isAdmin) { Say '  Then: Windows Update check (a few minutes, needs internet).' }
+  $job = Start-Job -ScriptBlock $bgScript -ArgumentList $csharp, $bgFile, $HeatTest, $diskPath, $InstallDrivers, $isAdmin, $wuScanText
 }
 
 function UsbNow {
@@ -754,7 +768,7 @@ try {
     if ($stage -ne $lastStage) {
       if ($stage -eq 'heat') { Say '  RAM test done. Heat test running...' }
       if ($stage -eq 'disk') { Say '  Disk test running...' }
-      if ($stage -eq 'drivers') { Say '  Looking for missing drivers on Windows Update...' }
+      if ($stage -eq 'drivers') { Say '  Checking Windows Update...' }
       if ($stage -eq 'done') { Say '  All background tests done.' Green }
       $lastStage = $stage
     }
@@ -764,6 +778,7 @@ try {
       if ($resp.command.name -eq 'recheck') {
         Say '  Checking again (asked from the ERP)...'
         Collect | Out-Null
+        if ($resp.command.scan_updates -and $isAdmin) { Say '  Searching Windows Update again (1-2 minutes)...'; $holder.r.windows_update_scan = & $wuScan $false }
         $rc = Post ('/api/qc-agent/' + $Code + '/recheck') $holder.r
         if ($rc -and $rc.ok) { Say '  Re-checked. The ERP screen updates in a moment.' Green; if ($holder.r.battery) { $r = $holder.r } }
       }

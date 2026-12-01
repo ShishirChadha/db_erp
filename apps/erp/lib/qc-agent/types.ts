@@ -63,7 +63,11 @@ export interface HardwareReport {
   platform?: 'windows' | 'mac'
   mac?: MacFacts
   is_admin?: boolean
-  /** Set by /recheck: these facts were re-read after a "Check again". */
+  /** Restart waiting to finish installing updates (registry flags). */
+  windows_update?: { reboot_pending?: boolean | null }
+  /** A Windows Update search done on "Check again" (no installs). */
+  windows_update_scan?: WindowsUpdateScan
+  /** Set by /recheck: these facts were re-read after a \"Check again\". */
   rechecked_at?: string
   recheck_for?: string
   system?: {
@@ -128,6 +132,19 @@ export interface HardwareReport {
   power?: { on_ac?: boolean | null; percent?: number | null }
 }
 
+export interface WindowsUpdateScan {
+  searched?: boolean
+  error?: string | null
+  /** Drivers Windows Update offers (installed when the option is on). */
+  found?: { title: string; mb?: number; severity?: string; categories?: string }[]
+  /** Windows / Office / security updates -- only listed, never installed. */
+  software?: { title: string; mb?: number; severity?: string; categories?: string }[]
+  /** BIOS / firmware -- only listed, never installed automatically. */
+  firmware?: { title: string; mb?: number; severity?: string; categories?: string }[]
+  installed?: { title: string; ok: boolean }[]
+  reboot_required?: boolean
+}
+
 export interface BackgroundResults {
   stage?: 'ram' | 'heat' | 'disk' | 'drivers' | 'done'
   stage_progress?: number    // 0-100 within the current stage
@@ -145,12 +162,9 @@ export interface BackgroundResults {
     cache_flushed?: boolean | null }
   backup?: { minutes?: number; percent_drop?: number; hours?: number } | null
   /** Windows Update driver install, after the disk test. */
-  drivers?: {
+  drivers?: WindowsUpdateScan & {
     skipped_reason?: string | null
-    error?: string | null
-    found?: { title: string; mb?: number }[]
-    installed?: { title: string; ok: boolean }[]
-    reboot_required?: boolean
+    install_skipped?: string | null
     remaining?: { name?: string; class?: string; code?: number }[]
     basic_display_after?: boolean
     brightness_control_after?: boolean
@@ -184,7 +198,7 @@ export interface InteractiveResults {
   usb_ports_declared?: number | null
   // A request for the script on the laptop (e.g. step the brightness). The
   // script remembers the last `at` it ran, so this is never cleared.
-  command?: { name: 'brightness_sweep' | 'recheck'; at: string } | null
+  command?: { name: 'brightness_sweep' | 'recheck'; at: string; scan_updates?: boolean } | null
   finished?: boolean
 }
 

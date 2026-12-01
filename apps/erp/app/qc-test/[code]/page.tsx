@@ -40,7 +40,7 @@ const PHYS: Record<string, { hint: string; extra?: { passLabel?: string; failLab
   phys_screws: { hint: 'All screws and rubber feet in place.' },
 }
 
-const STAGE_LABEL: Record<string, string> = { ram: 'RAM test', heat: 'Heat test', disk: 'Disk test', drivers: 'Installing drivers', done: 'Background tests done' }
+const STAGE_LABEL: Record<string, string> = { ram: 'RAM test', heat: 'Heat test', disk: 'Disk test', drivers: 'Windows Update', done: 'Background tests done' }
 
 function useTestState(code: string) {
   const [state, setState] = useState<TestState | null>(null)

@@ -63,6 +63,7 @@ export const CHECKS: CheckDef[] = [
   { key: 'fan', label: 'Fan runs quietly', area: 'Performance', kind: 'guided' },
   { key: 'stability', label: 'No crashes or hardware errors', area: 'Performance', kind: 'auto' },
   { key: 'drivers', label: 'All devices working', area: 'Performance', kind: 'auto', platform: 'windows' },
+  { key: 'windows_updates', label: 'Windows up to date', area: 'Performance', kind: 'auto', platform: 'windows' },
   { key: 'original_parts', label: 'Original parts check', area: 'Performance', kind: 'auto', platform: 'windows' },
   { key: 'psu', label: 'Power supply stable', area: 'Performance', kind: 'guided', only: 'desktop' },
 

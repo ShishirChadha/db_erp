@@ -212,6 +212,22 @@ reliably fix that for a `.cmd`, so the typed line is the supported way.
   check warns: restart, then re-check with Auto Test from the unit's page. Some
   maker-only extras (e.g. Lenovo hotkey utilities) aren't on Windows Update.
 
+## Windows up to date
+
+After the disk test the script searches Windows Update once (admin needed):
+- **drivers** are installed when "Install missing drivers" is on;
+- **BIOS / firmware** updates are **never** installed automatically, only
+  listed. A BIOS flash happens on the next restart, and a power cut during it
+  kills the board, so it's a person's decision (charger plugged in). Added
+  after the first T450s run queued a Lenovo BIOS 1.34 flash on its own;
+- **Windows updates** (security, cumulative, Defender...) are only listed.
+
+The **Windows up to date** check passes when nothing is pending and no
+restart is waiting (registry RebootRequired / RebootPending). Otherwise it
+warns, listing the security and other updates. Check again on it (or on "All
+devices working") also searches Windows Update again, taking 1–2 minutes with
+no installs.
+
 ## Browser on Windows
 
 Chrome is used if installed. Otherwise an Edge older than 111 (fresh Windows

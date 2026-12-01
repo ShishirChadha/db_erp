@@ -20,8 +20,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (row.status === 'completed') return NextResponse.json({ error: 'This check is already saved.' }, { status: 409 })
   if (isExpired(row)) return NextResponse.json({ error: 'This code has expired.' }, { status: 409 })
 
+  const body = await req.json().catch(() => ({}))
+  // Windows Update / drivers: also search Windows Update again (1-2 minutes, no installs).
+  const scanUpdates = ['windows_updates', 'drivers'].includes(String(body?.key || ''))
   const at = new Date().toISOString()
-  const interactive = { ...(row.interactive_results || {}), command: { name: 'recheck' as const, at } }
+  const command = scanUpdates ? { name: 'recheck' as const, at, scan_updates: true } : { name: 'recheck' as const, at }
+  const interactive = { ...(row.interactive_results || {}), command }
   const { error } = await supabaseAdmin.from('qc_agent_sessions').update({ interactive_results: interactive }).eq('id', row.id)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   return NextResponse.json({ ok: true, at })
