@@ -427,6 +427,9 @@ function batteryHealthRule(def: CheckDef, r: HardwareReport): Verdict {
   const maxCycles = units.length > 1 ? Math.max(...units.map((u) => u.cycles ?? 0)) : b.cycles
   if (b.manufacturer) bits.push(b.manufacturer)
   if (condition) bits.push(`macOS: ${condition}`)
+  // Windows error 433 (device not connected) from the battery driver: a battery
+  // slot with no battery in it, e.g. a ThinkPad's removable rear battery missing.
+  if (/battery driver: no battery tag 433/.test(b.problems || '')) bits.push('a second battery slot reports NO battery (check the removable battery is fitted)')
   const note = bits.join(' · ')
   const weakest = units.length > 1 ? units.reduce((w, u) => (u.pct < w.pct ? u : w)).label : 'the battery'
   if (pct < THRESHOLDS.batteryFail) return v(def, 'fail', `${note}. Replace ${weakest}.`, true)
