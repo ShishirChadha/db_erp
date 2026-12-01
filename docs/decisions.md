@@ -1374,3 +1374,7 @@ The live link used to stop 2 minutes after the background tests and the test pag
 ## 2026-12-01 — "Check again" for fact-based Auto Check results
 
 Staff fix things during QC (activate Windows, swap a battery, clear a BIOS password) and need the verdict to follow. The review screen's Check again sets `interactive_results.command = {name:'recheck'}`, the same slot the brightness sweep uses. The script's `Collect` (Windows) / `collect()` (Mac) re-reads the facts and posts them to `/api/qc-agent/<code>/recheck`, which replaces only `hardware_report` (adding `rechecked_at`/`recheck_for`). It doesn't use `/report`, because that nulls `background_results`. It's accepted only while a recheck is pending and for the same serial. The drivers rule prefers re-read facts over the Windows Update stage's own re-scan once `rechecked_at` is set. Timed tests (RAM/heat/disk) are excluded: they'd need a re-run, not a re-read.
+
+## 2026-12-01 — Battery capacity from three sources
+
+Four Lenovo T450 checks (Windows 10 22H2, admin) came back with a completely empty battery (`design_mwh = 0`, no name or maker): the only source, the `powercfg /batteryreport` XML, gave nothing. Battery tools read the firmware counters through WMI `root\wmi` (`BatteryStaticData.DesignedCapacity`, `BatteryFullChargedCapacity`, `BatteryCycleCount`), so the script now falls back to those, then to `Win32_Battery`. It records `battery.source` and `battery.problems`, so the next blank reading says why.

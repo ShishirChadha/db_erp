@@ -194,6 +194,12 @@ reliably fix that for a `.cmd`, so the typed line is the supported way.
 - **BIOS lock:** Lenovo reports which passwords are set (power-on, supervisor,
   hard disk, system management); HP and Dell name theirs. Any of them is a hard
   fail naming the lock. Brands that don't report it get the guided question.
+- **Battery capacity sources:** the script tries the `powercfg` battery report
+  first, then the battery's own firmware counters through WMI (`root\wmi`
+  BatteryStaticData / BatteryFullChargedCapacity / BatteryCycleCount, what
+  BatteryInfoView reads), then Win32_Battery. The report keeps `source` and,
+  when a source failed, `problems`, shown in the check's note. Added after
+  `powercfg` came back empty on four Lenovo T450s (Windows 10 22H2).
 - **Two batteries** (ThinkPads with internal + external): each battery's own
   health % and cycles are shown; the check, the grade and the saved battery
   health use the **weaker** one, and a fail says which battery to replace.

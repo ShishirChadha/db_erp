@@ -181,32 +181,84 @@ if ($wl -and $wl -match 'SSID') {
   if ($sig.Count) { $r.wifi_best_signal = ($sig | Measure-Object -Maximum).Maximum }
 } elseif (@($r.net | Where-Object { $_.media -eq 'wifi' }).Count) { $r.wifi_networks = 0 }
 
-# Battery: powercfg's XML report carries design vs full-charge capacity.
+# Battery: three sources, best first, so one failing (it did on Lenovo T450s
+# with Windows 10) doesn't leave the capacity blank:
+#   1. powercfg battery report (XML): names, chemistry, cycles per battery
+#   2. the battery's own firmware counters through WMI root\wmi (BatteryStaticData,
+#      BatteryFullChargedCapacity, BatteryCycleCount) -- what BatteryInfoView and
+#      similar tools read
+#   3. Win32_Battery's capacity fields (rarely filled, last resort)
+# Each battery is kept separately (ThinkPad internal + external).
 $r.battery = $null
-if (Q { Get-CimInstance Win32_Battery }) {
-  $xmlPath = Join-Path $env:TEMP 'dbqc_battery.xml'
-  Q { powercfg /batteryreport /xml /output $xmlPath | Out-Null }
-  $bx = Q { [xml](Get-Content $xmlPath -Raw) }
-  $bats = @($bx.BatteryReport.Batteries.Battery)
-  $first = $bats | Select-Object -First 1
-  $design = 0; $full = 0
-  foreach ($bt in $bats) { $design += [double]$bt.DesignCapacity; $full += [double]$bt.FullChargeCapacity }
-  $cycles = $null
-  if ($first -and "$($first.CycleCount)" -ne '') { $cycles = [int]$first.CycleCount }
+$wStatic = @(Q { Get-CimInstance -Namespace root\wmi -ClassName BatteryStaticData -ErrorAction Stop })
+$wFull = @(Q { Get-CimInstance -Namespace root\wmi -ClassName BatteryFullChargedCapacity -ErrorAction Stop })
+$wCycle = @(Q { Get-CimInstance -Namespace root\wmi -ClassName BatteryCycleCount -ErrorAction Stop })
+$w32 = @(Q { Get-CimInstance Win32_Battery })
+if ($w32.Count -or $wStatic.Count -or $wFull.Count) {
   $units = @()
-  $ix = 0
-  foreach ($bt in $bats) {
-    $ix++
-    $uc = $null
-    if ("$($bt.CycleCount)" -ne '') { $uc = [int]$bt.CycleCount }
-    $units += [ordered]@{ index = $ix; id = "$($bt.Id)".Trim(); manufacturer = "$($bt.Manufacturer)".Trim(); serial = "$($bt.SerialNumber)".Trim()
-      design_mwh = (N $bt.DesignCapacity); full_mwh = (N $bt.FullChargeCapacity); cycles = $uc }
-  }
-  $r.battery = [ordered]@{
-    present = $true; name = "$($first.Id)".Trim(); manufacturer = "$($first.Manufacturer)".Trim(); serial = "$($first.SerialNumber)".Trim()
-    chemistry = "$($first.Chemistry)".Trim(); design_mwh = (N $design); full_mwh = (N $full); cycles = $cycles; units = $units
+  $src = ''
+  $why = @()
+
+  $xmlPath = Join-Path $env:TEMP ('dbqc_battery_' + $Code + '.xml')
+  Q { Remove-Item $xmlPath -Force }
+  $pcOut = Q { (& powercfg.exe /batteryreport /xml /output $xmlPath 2>&1 | Out-String).Trim() }
+  $bx = $null
+  if (Test-Path $xmlPath) { $bx = Q { [xml](Get-Content $xmlPath -Raw -ErrorAction Stop) } }
+  if ($bx) {
+    foreach ($bt in @($bx.BatteryReport.Batteries.Battery)) {
+      if (-not $bt -or [double]"0$($bt.DesignCapacity)" -le 0) { continue }
+      $uc = $null
+      if ("$($bt.CycleCount)" -ne '') { $uc = [int]$bt.CycleCount }
+      $units += [ordered]@{ index = $units.Count + 1; id = "$($bt.Id)".Trim(); manufacturer = "$($bt.Manufacturer)".Trim(); serial = "$($bt.SerialNumber)".Trim()
+        chemistry = "$($bt.Chemistry)".Trim(); design_mwh = (N $bt.DesignCapacity); full_mwh = (N $bt.FullChargeCapacity); cycles = $uc }
+    }
+    if ($units.Count) { $src = 'powercfg' } else { $why += 'powercfg report had no battery capacity' }
+  } else {
+    $t = "$pcOut"
+    if ($t.Length -gt 160) { $t = $t.Substring(0, 160) }
+    $why += ('powercfg failed: ' + $t)
   }
   Q { Remove-Item $xmlPath -Force }
+
+  $good = @($units | Where-Object { $_.design_mwh -gt 0 -and $_.full_mwh -gt 0 })
+  if (-not $good.Count -and $wStatic.Count) {
+    $units = @()
+    foreach ($sd in $wStatic) {
+      $fc = $wFull | Where-Object { $_.InstanceName -eq $sd.InstanceName } | Select-Object -First 1
+      $cc = $wCycle | Where-Object { $_.InstanceName -eq $sd.InstanceName } | Select-Object -First 1
+      $design = [double]"0$($sd.DesignedCapacity)"
+      if ($design -le 0) { continue }
+      $full = $null
+      if ($fc) { $full = N $fc.FullChargedCapacity }
+      $uc = $null
+      if ($cc -and "$($cc.CycleCount)" -ne '') { $uc = [int]$cc.CycleCount }
+      $units += [ordered]@{ index = $units.Count + 1; id = "$($sd.DeviceName)".Trim(); manufacturer = "$($sd.ManufactureName)".Trim(); serial = "$($sd.SerialNumber)".Trim()
+        chemistry = ''; design_mwh = $design; full_mwh = $full; cycles = $uc }
+    }
+    if ($units.Count) { $src = 'firmware (WMI)' } else { $why += 'firmware counters empty' }
+  }
+
+  $good = @($units | Where-Object { $_.design_mwh -gt 0 -and $_.full_mwh -gt 0 })
+  if (-not $good.Count -and $w32.Count) {
+    $units = @()
+    foreach ($b in $w32) {
+      $design = [double]"0$($b.DesignCapacity)"
+      if ($design -le 0) { continue }
+      $units += [ordered]@{ index = $units.Count + 1; id = "$($b.Name)".Trim(); manufacturer = ''; serial = ''
+        chemistry = ''; design_mwh = $design; full_mwh = (N $b.FullChargeCapacity); cycles = $null }
+    }
+    if ($units.Count) { $src = 'Win32_Battery' } else { $why += 'Win32_Battery has no capacity' }
+  }
+
+  $first = $units | Select-Object -First 1
+  $design = 0; $full = 0
+  foreach ($u in $units) { $design += [double]"0$($u.design_mwh)"; $full += [double]"0$($u.full_mwh)" }
+  $r.battery = [ordered]@{
+    present = $true; name = "$($first.id)"; manufacturer = "$($first.manufacturer)"; serial = "$($first.serial)"; chemistry = "$($first.chemistry)"
+    design_mwh = $(if ($design -gt 0) { $design } else { $null }); full_mwh = $(if ($full -gt 0) { $full } else { $null })
+    cycles = $(if ($first) { $first.cycles } else { $null }); units = $units
+    source = $src; problems = ($why -join '; ')
+  }
 }
 
 $installDate = $null

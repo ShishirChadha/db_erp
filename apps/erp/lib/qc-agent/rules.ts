@@ -381,7 +381,7 @@ function batteryHealthRule(def: CheckDef, r: HardwareReport): Verdict {
     return v(def, 'fail', `macOS says the battery needs service ("${condition}")${b.cycles != null ? ` · ${b.cycles} cycles` : ''}. Replace the battery.`, true)
   }
   const pct = batteryHealth(r)
-  if (pct == null) return v(def, 'unknown', 'Battery capacity not reported — check the battery report by hand.')
+  if (pct == null) return v(def, 'unknown', `Battery capacity not reported by Windows${b.problems ? ` (${b.problems})` : ''}. Fix the battery driver or check it with another tool, then press Check again.`)
   const units = batteryUnits(r)
   const bits = units.length > 1
     ? [units.map((u) => `${u.label}: ${u.pct}%${u.cycles != null ? `, ${u.cycles} cycles` : ''}`).join(' · '), `judged on the weaker (${pct}%)`]

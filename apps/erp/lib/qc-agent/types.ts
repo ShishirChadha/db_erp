@@ -100,7 +100,11 @@ export interface HardwareReport {
     full_mwh?: number | null
     cycles?: number | null
     /** One entry per battery: ThinkPads can have an internal and an external one. */
-    units?: { index?: number; id?: string; manufacturer?: string; serial?: string; design_mwh?: number | null; full_mwh?: number | null; cycles?: number | null }[]
+    units?: { index?: number; id?: string; manufacturer?: string; serial?: string; chemistry?: string; design_mwh?: number | null; full_mwh?: number | null; cycles?: number | null }[]
+    /** Which source gave the numbers: powercfg, firmware (WMI) or Win32_Battery. */
+    source?: string
+    /** Why earlier sources failed, kept so a blank reading can be diagnosed. */
+    problems?: string
   } | null
   /** Display driver state: the Microsoft Basic Display Adapter means no real driver (brightness won't work). */
   display?: { basic_adapter?: boolean | null; brightness_control?: boolean | null }
