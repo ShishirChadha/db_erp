@@ -40,7 +40,7 @@ interface SessionView {
   status: 'waiting' | 'running' | 'completed'
   expired: boolean
   expires_at: string
-  options: { heat_test?: boolean; asset_id?: string }
+  options: { heat_test?: boolean; install_drivers?: boolean; asset_id?: string }
   reported_at: string | null
   script_connected: boolean
   background: { stage: string | null; stage_progress: number | null }
@@ -55,6 +55,7 @@ const STAGES = [
   { key: 'ram', label: 'RAM test' },
   { key: 'heat', label: 'Heat test' },
   { key: 'disk', label: 'Disk test' },
+  { key: 'drivers', label: 'Drivers' },
 ]
 
 const GRADES = ['A', 'B', 'C', 'D', 'Scrap']
@@ -67,6 +68,7 @@ function AutoCheckPage() {
   const { hasPageAccess } = useRole()
 
   const [heatTest, setHeatTest] = useState(true)
+  const [installDrivers, setInstallDrivers] = useState(true)
   const [starting, setStarting] = useState(false)
   const [openSessions, setOpenSessions] = useState<OpenSession[]>([])
   const [view, setView] = useState<SessionView | null>(null)
@@ -81,7 +83,7 @@ function AutoCheckPage() {
   const start = async () => {
     setStarting(true)
     try {
-      const res = await apiFetch('/api/qc-agent/sessions', { method: 'POST', body: JSON.stringify({ heat_test: heatTest }) })
+      const res = await apiFetch('/api/qc-agent/sessions', { method: 'POST', body: JSON.stringify({ heat_test: heatTest, install_drivers: installDrivers }) })
       const body = await res.json()
       if (!res.ok) throw new Error(body.error || 'Could not start')
       router.replace(`/dashboard/entry/auto-check?s=${body.id}`)
@@ -126,6 +128,12 @@ function AutoCheckPage() {
             <Checkbox checked={heatTest} onCheckedChange={(v) => setHeatTest(!!v)} className="mt-0.5" />
             <span>
               Run the 3-minute heat test <span className="text-muted-foreground">(recommended — catches a dried-out fan or paste. Keep the charger plugged in.)</span>
+            </span>
+          </label>
+          <label className="flex items-start gap-2 text-sm">
+            <Checkbox checked={installDrivers} onCheckedChange={(v) => setInstallDrivers(!!v)} className="mt-0.5" />
+            <span>
+              Install missing drivers from Windows Update <span className="text-muted-foreground">(Windows only, after the disk test — fixes brightness, touchpad scroll, Fn keys and similar. Adds a few minutes and uses the shop internet; some drivers need a restart, then re-check with Auto Test.)</span>
             </span>
           </label>
           {hasPageAccess('new_entry') ? (
@@ -493,10 +501,10 @@ function Review({ view, canSaveQc, canStockIn, onSaved }: { view: SessionView; c
         </div>
         <div className="flex gap-1">
           {STAGES.map((s) => {
-            const order = ['ram', 'heat', 'disk', 'done']
+            const order = ['ram', 'heat', 'disk', 'drivers', 'done']
             const cur = order.indexOf(bg.stage || 'ram')
             const me = order.indexOf(s.key)
-            const skipped = s.key === 'heat' && view.options.heat_test === false
+            const skipped = (s.key === 'heat' && view.options.heat_test === false) || (s.key === 'drivers' && !view.options.install_drivers)
             const pct = skipped || cur > me ? 100 : cur === me ? (bg.stage_progress ?? 0) : 0
             return (
               <div key={s.key} className="flex-1">

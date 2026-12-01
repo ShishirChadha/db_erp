@@ -27,6 +27,7 @@ try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::S
 $Base = '__BASE__'
 $Code = '__CODE__'
 $HeatTest = __HEAT__
+$InstallDrivers = __DRIVERS__
 
 function Say($text, $color) { if ($color) { Write-Host $text -ForegroundColor $color } else { Write-Host $text } }
 function Q([scriptblock]$b) { try { & $b } catch { $null } }
@@ -179,9 +180,18 @@ if (Q { Get-CimInstance Win32_Battery }) {
   foreach ($bt in $bats) { $design += [double]$bt.DesignCapacity; $full += [double]$bt.FullChargeCapacity }
   $cycles = $null
   if ($first -and "$($first.CycleCount)" -ne '') { $cycles = [int]$first.CycleCount }
+  $units = @()
+  $ix = 0
+  foreach ($bt in $bats) {
+    $ix++
+    $uc = $null
+    if ("$($bt.CycleCount)" -ne '') { $uc = [int]$bt.CycleCount }
+    $units += [ordered]@{ index = $ix; id = "$($bt.Id)".Trim(); manufacturer = "$($bt.Manufacturer)".Trim(); serial = "$($bt.SerialNumber)".Trim()
+      design_mwh = (N $bt.DesignCapacity); full_mwh = (N $bt.FullChargeCapacity); cycles = $uc }
+  }
   $r.battery = [ordered]@{
     present = $true; name = "$($first.Id)".Trim(); manufacturer = "$($first.Manufacturer)".Trim(); serial = "$($first.SerialNumber)".Trim()
-    chemistry = "$($first.Chemistry)".Trim(); design_mwh = (N $design); full_mwh = (N $full); cycles = $cycles
+    chemistry = "$($first.Chemistry)".Trim(); design_mwh = (N $design); full_mwh = (N $full); cycles = $cycles; units = $units
   }
   Q { Remove-Item $xmlPath -Force }
 }
@@ -233,7 +243,17 @@ $r.secure_boot = $(if ($null -eq $sb) { $null } else { [int]$sb -eq 1 })
 # BIOS password: only Lenovo, HP and (newer) Dell expose it to Windows.
 $bp = [ordered]@{ source = $null; set = $null; detail = $null }
 $lp = Q { Get-CimInstance -Namespace root\wmi -ClassName Lenovo_BiosPasswordSettings }
-if ($lp) { $bp.source = 'lenovo'; $bp.set = ([int]$lp.PasswordState -ne 0); $bp.detail = 'state ' + [int]$lp.PasswordState }
+if ($lp) {
+  # PasswordState is a bit mask: 1 power-on, 2 supervisor, 4 hard disk, 8 system management.
+  $st = [int]$lp.PasswordState
+  $kinds = @()
+  if ($st -band 1) { $kinds += 'power-on' }
+  if ($st -band 2) { $kinds += 'supervisor' }
+  if ($st -band 4) { $kinds += 'hard disk' }
+  if ($st -band 8) { $kinds += 'system management' }
+  if (($st -band (-bnot 15)) -ne 0) { $kinds += ('other (state ' + $st + ')') }
+  $bp.source = 'lenovo'; $bp.set = ($st -ne 0); $bp.detail = ($kinds -join ', ')
+}
 if ($null -eq $bp.set) {
   $hpw = @(Q { Get-CimInstance -Namespace root\HP\InstrumentedBIOS -ClassName HP_BIOSPassword })
   if ($hpw.Count) {
@@ -260,6 +280,9 @@ $states += @(Q { Get-CimInstance -Namespace root\HP\InstrumentedBIOS -ClassName 
 $states += @(Q { Get-CimInstance -Namespace root\dcim\sysman\biosattributes -ClassName EnumerationAttribute } | Where-Object { "$($_.AttributeName)" -match 'Absolute|Computrace' } | ForEach-Object { "$($_.AttributeName)=$($_.CurrentValue)" })
 $r.computrace = [ordered]@{ windows_agent = $agent; wpbt_binary = (Test-Path (Join-Path $sys32 'wpbbin.exe')); bios_state = $(if ($states.Count) { $states -join '; ' } else { $null }) }
 
+$basic = @(Q { Get-CimInstance Win32_VideoController } | Where-Object { "$($_.Name)" -match 'Basic Display|Basic Render' -or "$($_.PNPDeviceID)" -match '^ROOT\\BASICDISPLAY' }).Count -gt 0
+$bc = @(Q { Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorBrightness }).Count
+$r.display = [ordered]@{ basic_adapter = $basic; brightness_control = ($bc -gt 0) }
 $r.problem_devices = @(Q { Get-CimInstance Win32_PnPEntity } | Where-Object { $_.ConfigManagerErrorCode -ne 0 -and $_.ConfigManagerErrorCode -ne 45 } |
   Select-Object -First 40 | ForEach-Object { [ordered]@{ name = "$($_.Name)"; class = "$($_.PNPClass)"; code = [int]$_.ConfigManagerErrorCode } })
 
@@ -281,8 +304,41 @@ Say ('  Sent. Found: ' + $r.system.manufacturer + ' ' + $r.system.model + ', ser
 # ---------------------------------------------------------------- 2. test page
 Say ''
 Say '[2/3] Opening the test page in the browser...'
-Start-Process ($Base + '/qc-test/' + $Code)
-Say '  Do the steps on that page. Keep this window open.'
+# A fresh Windows ships an old Edge that only updates itself later, and shows a
+# welcome screen on first launch instead of the link. So: Chrome if it's
+# installed; otherwise update an old Edge with its own updater, then open it
+# past the welcome screen. The address is always printed as a fallback.
+$url = $Base + '/qc-test/' + $Code
+$roots = @($env:ProgramFiles, (Q { (Get-Item 'Env:ProgramFiles(x86)').Value }), $env:LOCALAPPDATA) | Where-Object { $_ }
+function FindExe($rel) { foreach ($p in $roots) { $f = Join-Path $p $rel; if (Test-Path $f) { return $f } }; return $null }
+function MajorOf($exe) { try { return [int](((Get-Item $exe).VersionInfo.ProductVersion -split '[.]')[0]) } catch { return 0 } }
+$skipFirstRun = @('--no-first-run', '--no-default-browser-check')
+$opened = $null
+$chromeExe = FindExe 'Google\Chrome\Application\chrome.exe'
+$edgeExe = FindExe 'Microsoft\Edge\Application\msedge.exe'
+if ($chromeExe -and (MajorOf $chromeExe) -ge 111) {
+  Q { Start-Process -FilePath $chromeExe -ArgumentList ($skipFirstRun + $url) }; $opened = 'Chrome'
+} elseif ($edgeExe) {
+  $ev = MajorOf $edgeExe
+  if ($ev -gt 0 -and $ev -lt 111) {
+    Say ('  Edge ' + $ev + ' on this laptop is too old for the test page. Updating Edge first (1-3 minutes)...') Yellow
+    $upd = FindExe 'Microsoft\EdgeUpdate\MicrosoftEdgeUpdate.exe'
+    if ($upd) {
+      $pr = Q { Start-Process -FilePath $upd -ArgumentList '/ua /installsource scheduler' -PassThru }
+      if ($pr) { [void]$pr.WaitForExit(180000) }
+      $sw = [Diagnostics.Stopwatch]::StartNew()
+      while ((MajorOf $edgeExe) -lt 111 -and $sw.Elapsed.TotalSeconds -lt 120) { Start-Sleep -Seconds 5 }
+    }
+    $ev = MajorOf $edgeExe
+    if ($ev -lt 111) { Say ('  Edge is still version ' + $ev + '. If the page stays blank, install Google Chrome and open the address below.') Yellow }
+    else { Say ('  Edge updated to ' + $ev + '.') Green }
+  }
+  Q { Start-Process -FilePath $edgeExe -ArgumentList ($skipFirstRun + $url) }; $opened = 'Edge'
+} else {
+  Q { Start-Process $url }; $opened = 'the default browser'
+}
+Say ('  Opened in ' + $opened + '. Do the steps on that page. Keep this window open.')
+Say ('  If no page opened, type this address in Chrome or Edge:  ' + $url)
 
 # ---------------------------------------------------------------- 3. background tests
 $csharp = @'
@@ -429,7 +485,7 @@ $diskPath = Join-Path $env:TEMP ('dbqc_' + $Code + '_disk.bin')
 Q { Remove-Item $bgFile -Force }
 
 $bgScript = {
-  param($csharp, $bgFile, $heatTest, $diskPath)
+  param($csharp, $bgFile, $heatTest, $diskPath, $installDrivers, $isAdmin)
   $ErrorActionPreference = 'SilentlyContinue'
   Add-Type -AssemblyName System.Windows.Forms
   $bg = [ordered]@{ stage = 'ram'; stage_progress = 0 }
@@ -496,13 +552,56 @@ $bgScript = {
     $dr = [DbQc]::DiskResult
     $bg.disk = [ordered]@{ mb = $dr[0]; write_mbps = $dr[1]; read_mbps = $dr[2]; mismatches = $dr[3]; io_errors = $dr[4]; error = [DbQc]::Error }
   }
+  # Drivers: ask Windows Update for drivers this laptop is missing, install
+  # them, then look at Device Manager again. Built into Windows (the Windows
+  # Update Agent), nothing extra is downloaded except the drivers themselves.
+  $bg.stage = 'drivers'; $bg.stage_progress = 0; Save
+  if (-not $installDrivers) {
+    $bg.drivers = @{ skipped_reason = 'switched off for this check' }
+  } elseif (-not $isAdmin) {
+    $bg.drivers = @{ skipped_reason = 'needs an Admin PowerShell' }
+  } else {
+    $dv = [ordered]@{ found = @(); installed = @(); reboot_required = $false; error = $null }
+    try {
+      $us = New-Object -ComObject Microsoft.Update.Session
+      $us.ClientApplicationID = 'DB Auto Check'
+      $searcher = $us.CreateUpdateSearcher()
+      $searcher.ServerSelection = 2
+      $bg.stage_progress = 10; Save
+      $res = $searcher.Search("IsInstalled=0 and Type='Driver' and IsHidden=0")
+      $coll = New-Object -ComObject Microsoft.Update.UpdateColl
+      foreach ($u in $res.Updates) {
+        $dv.found += [ordered]@{ title = "$($u.Title)"; mb = [math]::Round([double]$u.MaxDownloadSize / 1MB, 1) }
+        if (-not $u.EulaAccepted) { try { $u.AcceptEula() } catch {} }
+        [void]$coll.Add($u)
+      }
+      $bg.drivers = $dv; $bg.stage_progress = 30; Save
+      if ($coll.Count -gt 0) {
+        $dl = $us.CreateUpdateDownloader(); $dl.Updates = $coll; [void]$dl.Download()
+        $bg.stage_progress = 65; Save
+        $inst = $us.CreateUpdateInstaller(); $inst.Updates = $coll
+        $ir = $inst.Install()
+        for ($i = 0; $i -lt $coll.Count; $i++) {
+          $code = [int]$ir.GetUpdateResult($i).ResultCode
+          $dv.installed += [ordered]@{ title = "$($coll.Item($i).Title)"; ok = ($code -eq 2 -or $code -eq 3) }
+        }
+        $dv.reboot_required = [bool]$ir.RebootRequired
+      }
+    } catch { $dv.error = $_.Exception.Message }
+    $dv.remaining = @(Get-CimInstance Win32_PnPEntity | Where-Object { $_.ConfigManagerErrorCode -ne 0 -and $_.ConfigManagerErrorCode -ne 45 } |
+      Select-Object -First 40 | ForEach-Object { [ordered]@{ name = "$($_.Name)"; class = "$($_.PNPClass)"; code = [int]$_.ConfigManagerErrorCode } })
+    $dv.basic_display_after = @(Get-CimInstance Win32_VideoController | Where-Object { "$($_.Name)" -match 'Basic Display|Basic Render' }).Count -gt 0
+    $dv.brightness_control_after = @(Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorBrightness).Count -gt 0
+    $bg.drivers = $dv
+  }
   $bg.stage = 'done'; $bg.stage_progress = 100; Save
 }
 
 Say ''
 Say '[3/3] Background tests running: RAM (4 min), heat (3 min), disk (1-2 min).'
 if ($HeatTest) { Say '  Keep the charger plugged in during the heat test.' }
-$job = Start-Job -ScriptBlock $bgScript -ArgumentList $csharp, $bgFile, $HeatTest, $diskPath
+if ($InstallDrivers) { Say '  Then: missing drivers from Windows Update (a few minutes, needs internet).' }
+$job = Start-Job -ScriptBlock $bgScript -ArgumentList $csharp, $bgFile, $HeatTest, $diskPath, $InstallDrivers, $isAdmin
 
 function UsbNow {
   @(Q { Get-CimInstance Win32_PnPEntity -Filter "DeviceID LIKE 'USB\\VID%'" } | Where-Object { $_.DeviceID -notmatch '&MI_' })
@@ -566,6 +665,7 @@ try {
     if ($stage -ne $lastStage) {
       if ($stage -eq 'heat') { Say '  RAM test done. Heat test running...' }
       if ($stage -eq 'disk') { Say '  Disk test running...' }
+      if ($stage -eq 'drivers') { Say '  Looking for missing drivers on Windows Update...' }
       if ($stage -eq 'done') { Say '  All background tests done.' Green }
       $lastStage = $stage
     }
@@ -592,12 +692,13 @@ Say 'Auto Check finished on this laptop. Review and save it on your ERP screen.'
 }
 `
 
-export function buildAgentScript(opts: { base: string; code: string; heatTest: boolean }): string {
+export function buildAgentScript(opts: { base: string; code: string; heatTest: boolean; installDrivers?: boolean }): string {
   const safeBase = opts.base.replace(/'/g, '')
   return SCRIPT
     .replace('__BASE__', safeBase)
     .replace(/__CODE__/g, opts.code)
     .replace('__HEAT__', opts.heatTest ? '$true' : '$false')
+    .replace('__DRIVERS__', opts.installDrivers ? '$true' : '$false')
     // Windows PowerShell 5.1 reads irm's text as-is; CRLF keeps here-strings happy.
     .replace(/\r?\n/g, '\r\n')
 }

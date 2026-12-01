@@ -96,7 +96,11 @@ export interface HardwareReport {
     design_mwh?: number | null
     full_mwh?: number | null
     cycles?: number | null
+    /** One entry per battery: ThinkPads can have an internal and an external one. */
+    units?: { index?: number; id?: string; manufacturer?: string; serial?: string; design_mwh?: number | null; full_mwh?: number | null; cycles?: number | null }[]
   } | null
+  /** Display driver state: the Microsoft Basic Display Adapter means no real driver (brightness won't work). */
+  display?: { basic_adapter?: boolean | null; brightness_control?: boolean | null }
   os?: { caption?: string; version?: string; build?: string; display_version?: string; edition?: string; arch?: string; install_date?: string }
   activation?: { licensed?: boolean | null; oem_key_in_bios?: boolean | null }
   join?: {
@@ -118,7 +122,7 @@ export interface HardwareReport {
 }
 
 export interface BackgroundResults {
-  stage?: 'ram' | 'heat' | 'disk' | 'done'
+  stage?: 'ram' | 'heat' | 'disk' | 'drivers' | 'done'
   stage_progress?: number    // 0-100 within the current stage
   ram?: { tested_mb?: number; passes?: number; errors?: number; seconds?: number; error?: string | null }
   heat?: {
@@ -133,6 +137,17 @@ export interface BackgroundResults {
     /** Mac: false when the read-back may have come from memory (no admin password to flush the cache). */
     cache_flushed?: boolean | null }
   backup?: { minutes?: number; percent_drop?: number; hours?: number } | null
+  /** Windows Update driver install, after the disk test. */
+  drivers?: {
+    skipped_reason?: string | null
+    error?: string | null
+    found?: { title: string; mb?: number }[]
+    installed?: { title: string; ok: boolean }[]
+    reboot_required?: boolean
+    remaining?: { name?: string; class?: string; code?: number }[]
+    basic_display_after?: boolean
+    brightness_control_after?: boolean
+  }
 }
 
 export interface LiveSnapshot {
@@ -170,6 +185,8 @@ export type CosmeticLevel = 'like_new' | 'light' | 'visible' | 'damaged'
 
 export interface SessionOptions {
   heat_test?: boolean
+  /** Windows: install missing drivers from Windows Update after the disk test. */
+  install_drivers?: boolean
   /** Set when the run was started from a unit's own QC tab ("Auto Test"):
    *  the result is saved against this unit only, never stocked in. */
   asset_id?: string

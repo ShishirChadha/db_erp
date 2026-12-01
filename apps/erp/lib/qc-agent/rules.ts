@@ -13,7 +13,7 @@
 import type { BackgroundResults, HardwareReport, InteractiveResults, LiveSnapshot, SessionOptions } from './types'
 import { CHECKS, checksFor, type CheckDef, type DeviceKind, type Platform } from './checklist'
 import { macModel } from './mac-models'
-import { batteryHealth, internalDisks, internalMonitor, isPlaceholderSerial, parseCpu } from './parse'
+import { batteryHealth, batteryUnits, internalDisks, internalMonitor, isPlaceholderSerial, parseCpu } from './parse'
 
 export type VerdictState = 'pass' | 'fail' | 'na' | 'warn' | 'unknown' | 'pending' | 'missing'
 
@@ -314,12 +314,28 @@ function stability(def: CheckDef, r: HardwareReport): Verdict {
   return v(def, 'pass', 'No crashes, unexpected shutdowns or hardware errors since install.')
 }
 
-function drivers(def: CheckDef, r: HardwareReport): Verdict {
-  const bad = r.problem_devices || []
-  if (!bad.length) return v(def, 'pass', 'Every device in Device Manager is working.')
+function drivers(def: CheckDef, r: HardwareReport, bg: BackgroundResults | null, options: SessionOptions): Verdict {
+  const d = bg?.drivers
+  // The Windows Update install is still to come: wait for it rather than judge the old list.
+  if (options.install_drivers && !d && r.is_admin) return v(def, 'pending', 'Missing drivers are installed from Windows Update after the disk test.')
+  const ran = !!d && !d.skipped_reason
+  const bad = ran ? (d!.remaining || []) : (r.problem_devices || [])
+  const basic = ran ? !!d!.basic_display_after : !!r.display?.basic_adapter
+  const installedOk = (d?.installed || []).filter((x) => x.ok).map((x) => x.title)
+  const installedBad = (d?.installed || []).filter((x) => !x.ok).map((x) => x.title)
+  const pre: string[] = []
+  if (installedOk.length) pre.push(`Installed from Windows Update: ${installedOk.slice(0, 5).join('; ')}${installedOk.length > 5 ? '…' : ''}.`)
+  if (installedBad.length) pre.push(`Failed to install: ${installedBad.slice(0, 3).join('; ')}.`)
+  if (ran && !d!.found?.length && !d!.error) pre.push('Windows Update has no missing drivers for this laptop.')
+  if (d?.error) pre.push(`Windows Update could not be searched: ${d.error}.`)
+  if (d?.skipped_reason) pre.push(`Driver install skipped: ${d.skipped_reason}.`)
+  const lead = pre.length ? pre.join(' ') + ' ' : ''
+  if (d?.reboot_required) return v(def, 'warn', `${lead}Restart the laptop to finish installing, then run Auto Test from the unit's page to re-check.`)
+  if (basic) return v(def, 'warn', `${lead}No display driver (Microsoft Basic Display Adapter): brightness and external screens won't work properly. Install the graphics driver from the maker's site and re-check.`)
+  if (!bad.length) return v(def, 'pass', `${lead}Every device in Device Manager is working.`)
   const list = bad.slice(0, 6).map((d) => `${d.name || 'Unknown device'}${d.code ? ` (code ${d.code})` : ''}`).join('; ')
   const core = bad.some((d) => /processor|display|system|memory/i.test(d.class || ''))
-  return v(def, 'warn', `${bad.length} device(s) not working: ${list}${bad.length > 6 ? '…' : ''}. ${core ? 'Includes a core device — check carefully. ' : ''}Install drivers and re-check, or mark fail.`)
+  return v(def, 'warn', `${lead}${bad.length} device(s) not working: ${list}${bad.length > 6 ? '…' : ''}. ${core ? 'Includes a core device — check carefully. ' : ''}Install drivers and re-check, or mark fail.`)
 }
 
 function originalParts(def: CheckDef, r: HardwareReport): Verdict {
@@ -364,14 +380,19 @@ function batteryHealthRule(def: CheckDef, r: HardwareReport): Verdict {
   }
   const pct = batteryHealth(r)
   if (pct == null) return v(def, 'unknown', 'Battery capacity not reported — check the battery report by hand.')
-  const bits = [`${pct}% of original capacity`]
-  if (b.cycles != null) bits.push(`${b.cycles} cycles`)
+  const units = batteryUnits(r)
+  const bits = units.length > 1
+    ? [units.map((u) => `${u.label}: ${u.pct}%${u.cycles != null ? `, ${u.cycles} cycles` : ''}`).join(' · '), `judged on the weaker (${pct}%)`]
+    : [`${pct}% of original capacity`]
+  if (units.length <= 1 && b.cycles != null) bits.push(`${b.cycles} cycles`)
+  const maxCycles = units.length > 1 ? Math.max(...units.map((u) => u.cycles ?? 0)) : b.cycles
   if (b.manufacturer) bits.push(b.manufacturer)
   if (condition) bits.push(`macOS: ${condition}`)
   const note = bits.join(' · ')
-  if (pct < THRESHOLDS.batteryFail) return v(def, 'fail', `${note}. Replace the battery.`, true)
+  const weakest = units.length > 1 ? units.reduce((w, u) => (u.pct < w.pct ? u : w)).label : 'the battery'
+  if (pct < THRESHOLDS.batteryFail) return v(def, 'fail', `${note}. Replace ${weakest}.`, true)
   if (pct < THRESHOLDS.batteryGood) return v(def, 'warn', `${note}. Usable but weak — grade is lowered one step.`)
-  if (b.cycles != null && b.cycles >= THRESHOLDS.batteryCyclesWarn) return v(def, 'warn', `${note}. Very high cycle count.`)
+  if (maxCycles != null && maxCycles >= THRESHOLDS.batteryCyclesWarn) return v(def, 'warn', `${note}. Very high cycle count.`)
   return v(def, 'pass', note)
 }
 
@@ -471,7 +492,7 @@ export function evaluateChecks(input: RuleInput): Verdict[] {
       case 'ram_test': return ramTest(def, input.background)
       case 'heat': return heat(def, input.background, input.options, r)
       case 'stability': return stability(def, r)
-      case 'drivers': return drivers(def, r)
+      case 'drivers': return drivers(def, r, input.background, input.options)
       case 'original_parts': return originalParts(def, r)
       case 'battery_health': return batteryHealthRule(def, r)
       case 'wifi': return wifi(def, r, input.device)

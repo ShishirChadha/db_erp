@@ -12,7 +12,7 @@ import { normalizeForComparison, isLikelyDuplicateText } from '@/lib/text-normal
 import { findDuplicateSerial } from '@/lib/duplicate-serial'
 import { COSMETIC_AREAS, COSMETIC_LEVELS, TEMPLATE_SYNONYMS, CHECKS, RE_QC_STATUSES, type DeviceKind } from './checklist'
 import { aNumber, macModel } from './mac-models'
-import { platformOf, batteryHealth, gpuMemoryGb, cleanSerial, deviceKind, detectSpecs, internalDisks, internalMonitor, isPlaceholderSerial, parseCpu } from './parse'
+import { platformOf, batteryHealth, batteryUnits, gpuMemoryGb, cleanSerial, deviceKind, detectSpecs, internalDisks, internalMonitor, isPlaceholderSerial, parseCpu } from './parse'
 import { evaluateChecks, THRESHOLDS, type Verdict } from './rules'
 import type { BackgroundResults, CosmeticLevel, HardwareReport, InteractiveResults, LiveSnapshot, SessionOptions } from './types'
 
@@ -289,7 +289,12 @@ function hardwareLines(r: HardwareReport): string[] {
   if (mon) lines.push(`Screen panel: ${[mon.maker_code, mon.product_code, mon.name].filter(Boolean).join(' ')}${mon.year ? ` · made ${mon.year}` : ''}`)
   if (r.battery?.present) {
     const pct = batteryHealth(r)
-    lines.push(`Battery: ${[r.battery.manufacturer, r.battery.name].filter(Boolean).join(' ')} · ${r.battery.full_mwh ?? '?'} of ${r.battery.design_mwh ?? '?'} mWh${pct != null ? ` (${pct}%)` : ''} · ${r.battery.cycles ?? '?'} cycles`)
+    const units = batteryUnits(r)
+    if (units.length > 1) {
+      for (const u of units) lines.push(`${u.label}: ${u.manufacturer ? `${u.manufacturer} · ` : ''}${u.full} of ${u.design} mWh (${u.pct}%) · ${u.cycles ?? '?'} cycles`)
+    } else {
+      lines.push(`Battery: ${[r.battery.manufacturer, r.battery.name].filter(Boolean).join(' ')} · ${r.battery.full_mwh ?? '?'} of ${r.battery.design_mwh ?? '?'} mWh${pct != null ? ` (${pct}%)` : ''} · ${r.battery.cycles ?? '?'} cycles`)
+    }
   }
   if (r.platform === 'mac') lines.push(`macOS ${r.os?.version || '?'}${r.mac?.battery_condition ? ` · battery condition: ${r.mac.battery_condition}` : ''}`)
   else if (r.os?.caption) lines.push(`Windows: ${r.os.caption} ${r.os.display_version || ''} (build ${r.os.build || '?'})`)

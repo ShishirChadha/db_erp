@@ -83,6 +83,10 @@ export function KeyboardTest({ onResult, layout = 'windows', fnKeysOptional = fa
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
+      // Swallow keys only while testing; once done, arrows / Tab / Space must
+      // scroll and move around the page again (a touchpad without its driver
+      // often can't scroll, so the keyboard is the only way down).
+      if (phase === 'done') return
       e.preventDefault()
       if (phase === 'handsoff') { stuckRef.current = e.code || e.key; return }
       if (phase !== 'typing') return

@@ -428,7 +428,9 @@ export default function QcTestPage() {
           </div>
         )}
 
-        <div className="flex items-center justify-between pt-2">
+        {/* Pinned to the bottom so Back / Next are always on screen, even when
+            the touchpad can't scroll yet (no driver) or keys are being tested. */}
+        <div className="sticky bottom-0 -mx-4 px-4 py-3 bg-background/95 border-t flex items-center justify-between">
           <button type="button" disabled={step === 0} onClick={() => setStep((s) => Math.max(0, s - 1))} className="rounded-lg border bg-card px-5 py-3 font-semibold disabled:opacity-40">
             ← Back
           </button>

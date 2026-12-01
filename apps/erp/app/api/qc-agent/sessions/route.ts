@@ -19,7 +19,7 @@ export async function POST(req: NextRequest) {
   const assetId = typeof body?.asset_id === 'string' && body.asset_id ? body.asset_id : null
   if (!hasPageAccess(user, assetId ? ['live_stock', 'stock'] : 'new_entry')) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
-  const options: { heat_test: boolean; asset_id?: string } = { heat_test: body?.heat_test !== false }
+  const options: { heat_test: boolean; install_drivers: boolean; asset_id?: string } = { heat_test: body?.heat_test !== false, install_drivers: body?.install_drivers !== false }
   if (assetId) {
     const { data: unit } = await supabaseAdmin
       .from('asset_ledger').select('id, status, sku_id, current_sku_id').eq('id', assetId).maybeSingle()

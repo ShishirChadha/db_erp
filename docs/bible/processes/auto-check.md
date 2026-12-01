@@ -189,6 +189,32 @@ removed (2026-11-30): Windows Defender blocks a file that asks for admin and
 runs downloaded PowerShell, which is exactly what it was. Code-signing doesn't
 reliably fix that for a `.cmd`, so the typed line is the supported way.
 
+## BIOS locks, two batteries, drivers (Windows)
+
+- **BIOS lock:** Lenovo reports which passwords are set (power-on, supervisor,
+  hard disk, system management); HP and Dell name theirs. Any of them is a hard
+  fail naming the lock. Brands that don't report it get the guided question.
+- **Two batteries** (ThinkPads with internal + external): each battery's own
+  health % and cycles are shown; the check, the grade and the saved battery
+  health use the **weaker** one, and a fail says which battery to replace.
+- **Drivers:** the first scan lists Device Manager errors and spots the
+  Microsoft Basic Display Adapter (no graphics driver, so brightness won't
+  work). With **"Install missing drivers from Windows Update"** on (start
+  screen, default on), after the disk test the script asks Windows Update for
+  missing drivers, installs them through the built-in Windows Update Agent
+  (admin needed), and checks Device Manager again. If a restart is needed the
+  check warns: restart, then re-check with Auto Test from the unit's page. Some
+  maker-only extras (e.g. Lenovo hotkey utilities) aren't on Windows Update.
+
+## Browser on Windows
+
+Chrome is used if installed. Otherwise an Edge older than 111 (fresh Windows
+installs ship one) is updated first with Edge's own updater, then opened with
+`--no-first-run` so its welcome screen doesn't replace the link. The address is
+always printed. On the test page, Back/Next stay pinned to the bottom, and the
+keyboard test stops capturing keys once it's finished, so arrows / Tab / Space
+work again (handy when the touchpad can't scroll before its driver is in).
+
 ## RAM, SSD and graphics
 
 - **SSD health %** = 100 − the drive's own "life used" counter (worst internal
