@@ -7,7 +7,7 @@ routes: []
 keywords: [rules, policy, invariant, must not, redaction, cost price, vendor, margin, approval, employee entry, immediately real, numbering, appointment number generation]
 sources:
   - CLAUDE.md
-updated: 2026-11-25
+updated: 2026-12-01
 ---
 
 ## Entries are immediately real — there is no owner-approval gate
@@ -140,6 +140,13 @@ with the same machine and configuration under a weaker name and, by default,
 merges it into an Auto Check-named SKU (photos, listing and URL, price, stock,
 units and history all move). Whoever runs Auto Check may do this. It is the only
 non-owner merge, and it is limited to the SKU that run matched.
+
+**Firmware is never flashed without a person (2026-12-01):** Auto Check installs
+missing drivers (Windows Update, and Lenovo's own catalog on Lenovos) on its own,
+but a BIOS or firmware update only when someone ticks it on the review screen;
+the laptop first checks the charger is in, the battery is at least 30%, and
+pauses BitLocker. Windows updates are only listed, never installed. Every
+Lenovo download is checked against Lenovo's published checksum.
 
 ## A shared document link opens one document, nothing more (2026-11-24)
 
