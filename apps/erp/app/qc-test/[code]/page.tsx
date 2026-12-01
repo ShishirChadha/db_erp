@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
 import { Loader2, Wifi, WifiOff } from 'lucide-react'
+import { macCommand, publicOrigin } from '@/lib/qc-agent/origin'
 import { AnswerButtons } from '@/components/qc-agent/AnswerButtons'
 import { ColourTest, BleedTest, TouchGrid, describeMark, type ScreenMark } from '@/components/qc-agent/ScreenTest'
 import { KeyboardTest } from '@/components/qc-agent/KeyboardTest'
@@ -39,7 +40,7 @@ const PHYS: Record<string, { hint: string; extra?: { passLabel?: string; failLab
   phys_screws: { hint: 'All screws and rubber feet in place.' },
 }
 
-const STAGE_LABEL: Record<string, string> = { ram: 'RAM test', heat: 'Heat test', disk: 'Disk test', done: 'Background tests done' }
+const STAGE_LABEL: Record<string, string> = { ram: 'RAM test', heat: 'Heat test', disk: 'Disk test', drivers: 'Installing drivers', done: 'Background tests done' }
 
 function useTestState(code: string) {
   const [state, setState] = useState<TestState | null>(null)
@@ -65,7 +66,9 @@ function useTestState(code: string) {
 export default function QcTestPage() {
   const params = useParams<{ code: string }>()
   const code = String(params.code || '').toUpperCase()
-  const { state, setState, gone } = useTestState(code)
+  const { state, setState, gone, reload } = useTestState(code)
+  const [checking, setChecking] = useState(false)
+  const checkNow = async () => { setChecking(true); await reload(); setTimeout(() => setChecking(false), 600) }
   const [step, setStep] = useState(0)
   const [screenMarks, setScreenMarks] = useState<ScreenMark[] | null>(null)
   const [saveErr, setSaveErr] = useState('')
@@ -398,6 +401,23 @@ export default function QcTestPage() {
       </div>
 
       <div className="max-w-3xl mx-auto px-4 py-5 space-y-4">
+        {!state.script_connected && (
+          <div className="rounded-lg border border-warning bg-warning/10 p-3 text-sm space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <WifiOff className="size-4 text-warning" />
+              <b>The script on this {isMac ? 'Mac' : 'laptop'} is not connected.</b>
+              <button type="button" onClick={checkNow} disabled={checking} className="ml-auto rounded-lg border bg-card px-3 py-1.5 font-semibold disabled:opacity-50">
+                {checking ? <Loader2 className="inline size-4 animate-spin" /> : 'Check again'}
+              </button>
+            </div>
+            <div className="text-muted-foreground">
+              Still not connected? The {isMac ? 'Terminal' : 'PowerShell'} window was probably closed. Open it again{isMac ? '' : ' as Admin (Win + X)'} and type
+              {' '}<code className="font-mono text-foreground break-all">{isMac ? macCommand(publicOrigin(typeof window !== 'undefined' ? window.location.origin : null)) : `irm ${publicOrigin(typeof window !== 'undefined' ? window.location.origin : null)}/q/${code} | iex`}</code>
+              {isMac ? <> then the code <b className="font-mono">{code}</b></> : null}. It reconnects without repeating the finished tests.
+              {!isMac && ' If the window is open but stuck, click it and press Esc.'}
+            </div>
+          </div>
+        )}
         {saveErr && <div className="rounded-lg border border-destructive bg-destructive/10 text-destructive p-3 text-sm">{saveErr}</div>}
         {!onFinish && current ? (
           <>

@@ -1,6 +1,6 @@
 'use client'
 
-import { publicOrigin, windowsCommand } from '@/lib/qc-agent/origin'
+import { macCommand, publicOrigin, windowsCommand } from '@/lib/qc-agent/origin'
 
 // Auto Check -- stock in + strict QC for a laptop/desktop, driven by a script
 // on the machine itself. The engineer starts a run here (on their own phone or
@@ -16,7 +16,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { Copy, Loader2, RefreshCw, Wifi, WifiOff, ChevronDown } from 'lucide-react'
-import { macCommand } from '@/lib/qc-agent/mac-script'
 import { toast } from 'sonner'
 import { apiFetch } from '@/lib/api-client'
 import { useRole } from '@/lib/auth/useRole'
@@ -206,6 +205,7 @@ function AutoCheckPage() {
         canSaveQc={hasPageAccess(['live_stock', 'stock'])}
         canStockIn={hasPageAccess('new_entry')}
         onSaved={() => { savedRef.current = true; load() }}
+        onRefresh={load}
       />
     </Shell>
   )
@@ -292,8 +292,11 @@ function WaitingForLaptop({ view }: { view: SessionView }) {
 // Review + save
 // ======================================================================
 
-function Review({ view, canSaveQc, canStockIn, onSaved }: { view: SessionView; canSaveQc: boolean; canStockIn: boolean; onSaved: () => void }) {
+function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: SessionView; canSaveQc: boolean; canStockIn: boolean; onSaved: () => void; onRefresh: () => Promise<void> | void }) {
+  const [checking, setChecking] = useState(false)
+  const checkNow = async () => { setChecking(true); await onRefresh(); setTimeout(() => setChecking(false), 600) }
   const ev = view.evaluation!
+  const isMacView = /apple/i.test(String(ev.specs?.brand || ''))
   const { values: typeOptions, addOption: addTypeOption } = useCustomOptions('stock_intake_type')
   const [templates, setTemplates] = useState<any[]>([])
   useEffect(() => {
@@ -497,6 +500,11 @@ function Review({ view, canSaveQc, canStockIn, onSaved }: { view: SessionView; c
           <span className="flex items-center gap-1 text-muted-foreground">
             {view.script_connected ? <><Wifi className="size-4 text-success" /> Laptop connected</> : <><WifiOff className="size-4 text-warning" /> Laptop not reporting</>}
           </span>
+          {!view.script_connected && (
+            <button type="button" onClick={checkNow} disabled={checking} className="inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs font-medium hover:bg-muted disabled:opacity-50">
+              <RefreshCw className={`size-3 ${checking ? 'animate-spin' : ''}`} /> Check again
+            </button>
+          )}
           <span className="text-muted-foreground">{view.page_finished ? 'Test page finished' : 'Test page in progress'}</span>
         </div>
         <div className="flex gap-1">
@@ -514,8 +522,14 @@ function Review({ view, canSaveQc, canStockIn, onSaved }: { view: SessionView; c
             )
           })}
         </div>
-        {!view.script_connected && bg.stage !== 'done' && (
-          <div className="text-xs text-muted-foreground">If the PowerShell window was closed, run the line again on the laptop: <CopyLine text={view.command} /></div>
+        {!view.script_connected && (
+          <div className="text-xs text-muted-foreground space-y-1">
+            <div>
+              Still not reporting? The {isMacView ? 'Terminal' : 'PowerShell'} window on the {isMacView ? 'Mac' : 'laptop'} was probably closed{isMacView ? '' : ', or is paused (click it and press Esc)'}. Run the line again{isMacView ? ' in Terminal, then type the code' : ' in an Admin PowerShell'}
+              {bg.stage === 'done' ? ' — it reconnects without repeating the finished tests' : ''}:
+            </div>
+            <CopyLine text={isMacView ? macCommand(publicOrigin(typeof window !== 'undefined' ? window.location.origin : null)) : view.command} />
+          </div>
         )}
       </div>
 

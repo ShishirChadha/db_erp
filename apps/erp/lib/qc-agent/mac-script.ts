@@ -21,6 +21,7 @@ BASE='__BASE__'
 CODE='__CODE__'
 HEAT=__HEAT__
 QUICK=__QUICK__
+RECONNECT=__RECONNECT__
 
 T=$(mktemp -d /tmp/dbqc.XXXXXX) || exit 1
 BGPID=''
@@ -50,7 +51,7 @@ say ''
 
 # ---------------------------------------------------------------- password
 ADMIN=0
-if [ "$QUICK" != 1 ]; then
+if [ "$QUICK" != 1 ] && [ "$RECONNECT" != 1 ]; then
   say "  Type this Mac's login password and press Enter. It stays on this Mac."
   say '  (Just press Enter to skip - a few checks will then say "could not check".)'
   printf '  Password: '
@@ -68,6 +69,12 @@ fi
 caffeinate -dimsu -w $$ &
 CAFPID=$!
 
+if [ "$RECONNECT" = 1 ]; then
+  # Run again after the script stopped: the tests already finished, so only
+  # reconnect the live link. A new hardware report would wipe their results.
+  good '  Reconnected. The background tests already finished, so they are not repeated.'
+  say '  Carry on with the test page that is already open. Keep this window open.'
+else
 # ---------------------------------------------------------------- 1. facts
 say ''
 say '[1/3] Reading this Mac (about 20 seconds)...'
@@ -245,6 +252,7 @@ say ''
 say "  Test page:  $URL"
 say ''
 
+fi
 # ---------------------------------------------------------------- 3. background tests
 cat > "$T/ram.pl" <<'PL'
 use strict; use Time::HiRes qw(time);
@@ -343,31 +351,33 @@ background() {
   bgw "{\"stage\":\"done\",\"stage_progress\":100,\"ram\":$RAMJ,\"heat\":$HEATJ,\"disk\":$DISKJ}"
 }
 
-say ''
-if [ "$HEAT" = 1 ]; then
-  say '[3/3] Background tests running: RAM (4 min), heat (3 min), disk (1-2 min).'
-  say '  Keep the charger plugged in during the heat test.'
-else
-  say '[3/3] Background tests running: RAM (4 min), disk (1-2 min).'
+if [ "$RECONNECT" != 1 ]; then
+  say ''
+  if [ "$HEAT" = 1 ]; then
+    say '[3/3] Background tests running: RAM (4 min), heat (3 min), disk (1-2 min).'
+    say '  Keep the charger plugged in during the heat test.'
+  else
+    say '[3/3] Background tests running: RAM (4 min), disk (1-2 min).'
+  fi
+  bgw '{"stage":"ram","stage_progress":0}'
+  background &
+  BGPID=$!
 fi
-bgw '{"stage":"ram","stage_progress":0}'
-background &
-BGPID=$!
 
 # ---------------------------------------------------------------- live loop
 usbnow() { ioreg -p IOUSB -w0 2>/dev/null | sed -n 's/^[ |]*+-o \(.*\)@\([0-9a-fA-F]*\)  *<class IOUSB[A-Za-z]*Device,.*/\2|\1/p'; }
 usbnow > "$T/usb0.txt"
-LANDEV=$(awk '/^Hardware Port: Ethernet$/ { getline; print $2 }' "$T/ports.txt" | head -1)
+LANDEV=$(awk '/^Hardware Port: Ethernet$/ { getline; print $2 }' "$T/ports.txt" 2>/dev/null | head -1)
 HASBATT=0
-grep -q DesignCapacity "$T/batt.txt" && HASBATT=1
+grep -q DesignCapacity "$T/batt.txt" 2>/dev/null && HASBATT=1
 LOOPS=0
 MONS=1
 DSTART=''
 DPCT=0
 BACKUP=''
-FIN=0
 LAST=''
-END=$(( $(date +%s) + 3600 ))
+# Runs until the check is saved (410) or the code expires (2 hours).
+END=$(( $(date +%s) + 7500 ))
 while [ "$(date +%s)" -lt "$END" ]; do
   LOOPS=$((LOOPS + 1))
   USBJ=''
@@ -416,15 +426,12 @@ while [ "$(date +%s)" -lt "$END" ]; do
     esac
     LAST=$STAGE
   fi
-  # Keep reporting for 2 more minutes after everything is finished, then stop.
-  if [ "$STAGE" = "done" ] && grep -q '"page_finished":true' "$T/resp" 2>/dev/null; then
-    [ "$FIN" = 0 ] && FIN=$(date +%s)
-    [ $(( $(date +%s) - FIN )) -gt 120 ] && break
-  fi
+  # No early exit once the page is finished: someone may go back to the USB
+  # or charger step. It stops when the check is saved (410).
   sleep 3
 done
 say ''
-good 'Auto Check is finished on this Mac. Review and save on your ERP screen. You can close this window.'
+if [ "$HC" = 410 ]; then good 'You can close this window.'; else warn 'Auto Check stopped on this Mac. If the ERP still needs it, run the same line again to reconnect.'; fi
 `
 
 // /mac -- the fixed line for every Mac. Asks for the code (re-asks on a typo),
@@ -450,19 +457,18 @@ rm -f "$F"
 
 const safe = (base: string) => base.replace(/['"\\$\s]/g, '')
 
-export function buildMacScript(opts: { base: string; code: string; heatTest: boolean; quick?: boolean }): string {
+export function buildMacScript(opts: { base: string; code: string; heatTest: boolean; quick?: boolean; reconnect?: boolean }): string {
   return SCRIPT
     .replace('__BASE__', safe(opts.base))
     .replace(/__CODE__/g, opts.code)
     .replace('__HEAT__', opts.heatTest ? '1' : '0')
     .replace('__QUICK__', opts.quick ? '1' : '0')
+    .replace('__RECONNECT__', opts.reconnect ? '1' : '0')
 }
 
 export function buildMacBootstrap(base: string): string {
   return BOOTSTRAP.replace('__BASE__', safe(base))
 }
 
-/** The line typed in Terminal, without the scheme (curl -L follows the https redirect). */
-export function macCommand(origin: string): string {
-  return `curl -L ${origin.replace(/^https?:\/\//, '')}/mac | bash`
-}
+// The line typed in Terminal lives in origin.ts (browser-safe, no script text).
+export { macCommand } from './origin'

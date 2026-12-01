@@ -28,6 +28,7 @@ $Base = '__BASE__'
 $Code = '__CODE__'
 $HeatTest = __HEAT__
 $InstallDrivers = __DRIVERS__
+$Reconnect = __RECONNECT__
 
 function Say($text, $color) { if ($color) { Write-Host $text -ForegroundColor $color } else { Write-Host $text } }
 function Q([scriptblock]$b) { try { & $b } catch { $null } }
@@ -60,6 +61,27 @@ if (-not $isAdmin) {
   Say 'For a full check: close this, press Win+X, choose Terminal (Admin), and run the line again.' Yellow
   Start-Sleep -Seconds 4
 }
+
+# A click inside a classic console window starts "QuickEdit" selection, which
+# PAUSES this script until Esc is pressed -- the ERP then shows "not connected".
+# Switch QuickEdit off for this window only.
+Q {
+  Add-Type -ErrorAction Stop -Namespace DbQcCon -Name K -MemberDefinition '[DllImport("kernel32.dll")] public static extern IntPtr GetStdHandle(int h); [DllImport("kernel32.dll")] public static extern bool GetConsoleMode(IntPtr h, out uint m); [DllImport("kernel32.dll")] public static extern bool SetConsoleMode(IntPtr h, uint m);'
+  $h = [DbQcCon.K]::GetStdHandle(-10)
+  $mode = [uint32]0
+  if ([DbQcCon.K]::GetConsoleMode($h, [ref]$mode)) { [void][DbQcCon.K]::SetConsoleMode($h, (($mode -band (-bnot [uint32]0x40)) -bor [uint32]0x80)) }
+}
+
+if ($Reconnect) {
+  # Run again after the script stopped: the tests already finished, so just
+  # reconnect the live link (USB, charger, screens) -- re-sending the hardware
+  # report would wipe the finished test results.
+  Add-Type -AssemblyName System.Windows.Forms
+  $r = [ordered]@{ battery = $null }
+  Say ''
+  Say '  Reconnected. The background tests already finished, so they are not repeated.' Green
+  Say '  Carry on with the test page that is already open. Keep this window open.'
+} else {
 
 # ---------------------------------------------------------------- 1. facts
 Say ''
@@ -340,6 +362,8 @@ if ($chromeExe -and (MajorOf $chromeExe) -ge 111) {
 Say ('  Opened in ' + $opened + '. Do the steps on that page. Keep this window open.')
 Say ('  If no page opened, type this address in Chrome or Edge:  ' + $url)
 
+}
+
 # ---------------------------------------------------------------- 3. background tests
 $csharp = @'
 using System;
@@ -597,11 +621,14 @@ $bgScript = {
   $bg.stage = 'done'; $bg.stage_progress = 100; Save
 }
 
-Say ''
-Say '[3/3] Background tests running: RAM (4 min), heat (3 min), disk (1-2 min).'
-if ($HeatTest) { Say '  Keep the charger plugged in during the heat test.' }
-if ($InstallDrivers) { Say '  Then: missing drivers from Windows Update (a few minutes, needs internet).' }
-$job = Start-Job -ScriptBlock $bgScript -ArgumentList $csharp, $bgFile, $HeatTest, $diskPath, $InstallDrivers, $isAdmin
+$job = $null
+if (-not $Reconnect) {
+  Say ''
+  Say '[3/3] Background tests running: RAM (4 min), heat (3 min), disk (1-2 min).'
+  if ($HeatTest) { Say '  Keep the charger plugged in during the heat test.' }
+  if ($InstallDrivers) { Say '  Then: missing drivers from Windows Update (a few minutes, needs internet).' }
+  $job = Start-Job -ScriptBlock $bgScript -ArgumentList $csharp, $bgFile, $HeatTest, $diskPath, $InstallDrivers, $isAdmin
+}
 
 function UsbNow {
   @(Q { Get-CimInstance Win32_PnPEntity -Filter "DeviceID LIKE 'USB\\VID%'" } | Where-Object { $_.DeviceID -notmatch '&MI_' })
@@ -612,9 +639,9 @@ $paths = @{}
 $lastCommand = ''
 $discharge = $null
 $backup = $null
-$deadline = (Get-Date).AddMinutes(60)
+# Runs until the check is saved (410) or the code expires (2 hours).
+$deadline = (Get-Date).AddMinutes(125)
 $lastStage = ''
-$finishedAt = $null
 
 function Sweep {
   $methods = @(Q { Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorBrightnessMethods }) | Select-Object -First 1
@@ -674,11 +701,8 @@ try {
       if ($resp.command.name -eq 'brightness_sweep') { Say '  Changing brightness...'; Sweep }
     }
     if ($resp -and $resp.stop) { break }
-    # Keep reporting for 2 more minutes after everything is finished, then stop.
-    if ($stage -eq 'done' -and $resp -and $resp.page_finished) {
-      if (-not $finishedAt) { $finishedAt = Get-Date }
-      elseif (((Get-Date) - $finishedAt).TotalSeconds -gt 120) { break }
-    }
+    # No early exit once the page is finished: someone may go back to the USB
+    # or charger step, and the review may take a while. It stops on save (410).
     Start-Sleep -Seconds 3
   }
 } finally {
@@ -688,17 +712,19 @@ try {
   Q { Remove-Item $diskPath -Force }
 }
 Say ''
-Say 'Auto Check finished on this laptop. Review and save it on your ERP screen.' Green
+if ($resp -and $resp.gone) { Say 'This check was saved in the ERP. You can close this window.' Green }
+else { Say 'Auto Check stopped on this laptop. If the ERP still needs it, run the same line again to reconnect.' Yellow }
 }
 `
 
-export function buildAgentScript(opts: { base: string; code: string; heatTest: boolean; installDrivers?: boolean }): string {
+export function buildAgentScript(opts: { base: string; code: string; heatTest: boolean; installDrivers?: boolean; reconnect?: boolean }): string {
   const safeBase = opts.base.replace(/'/g, '')
   return SCRIPT
     .replace('__BASE__', safeBase)
     .replace(/__CODE__/g, opts.code)
     .replace('__HEAT__', opts.heatTest ? '$true' : '$false')
     .replace('__DRIVERS__', opts.installDrivers ? '$true' : '$false')
+    .replace('__RECONNECT__', opts.reconnect ? '$true' : '$false')
     // Windows PowerShell 5.1 reads irm's text as-is; CRLF keeps here-strings happy.
     .replace(/\r?\n/g, '\r\n')
 }

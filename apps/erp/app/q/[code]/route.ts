@@ -33,11 +33,16 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ code
   if (check) return psText('OK')
   // ?os=mac -- the bash script for a Mac (fetched by /mac). ?quick=1 shortens the
   // background tests for local development only; never honoured in production.
+  // Run again after the script stopped (window closed, laptop slept): if the
+  // background tests already finished, only reconnect the live link -- a new
+  // hardware report would wipe those results.
+  const reconnect = (row.background_results as { stage?: string } | null)?.stage === 'done'
   if (req.nextUrl.searchParams.get('os') === 'mac') {
     return psText(buildMacScript({
       base: req.nextUrl.origin,
       code: row.code,
       heatTest: row.options?.heat_test !== false,
+      reconnect,
       quick: process.env.NODE_ENV !== 'production' && req.nextUrl.searchParams.get('quick') === '1',
     }))
   }
@@ -46,5 +51,6 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ code
     code: row.code,
     heatTest: row.options?.heat_test !== false,
     installDrivers: row.options?.install_drivers === true,
+    reconnect,
   }))
 }

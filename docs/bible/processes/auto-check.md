@@ -215,6 +215,20 @@ always printed. On the test page, Back/Next stay pinned to the bottom, and the
 keyboard test stops capturing keys once it's finished, so arrows / Tab / Space
 work again (handy when the touchpad can't scroll before its driver is in).
 
+## "Not connected" and reconnecting
+
+The script keeps reporting (USB ports, charger, screens) until the check is
+saved or the code expires (2 hours). It used to quit 2 minutes after the tests
+and the test page were finished, so going back to the USB step found nobody
+listening. On Windows it also switches off console QuickEdit for its window:
+a click inside a classic PowerShell window otherwise pauses the script.
+
+Both the test page and the ERP screen show **Check again** while the laptop
+isn't reporting, with the line to run. Running the line again after the
+background tests finished **reconnects** (`/q/<code>` sees `stage = done`): it
+skips the hardware report (that would wipe the results), the tests and opening
+another page, and only restarts the live link.
+
 ## RAM, SSD and graphics
 
 - **SSD health %** = 100 − the drive's own "life used" counter (worst internal

@@ -17,3 +17,8 @@ export function publicOrigin(origin: string | undefined | null): string {
 export function windowsCommand(origin: string | undefined | null): string {
   return `irm ${publicOrigin(origin)}/q/go | iex`
 }
+
+/** The Mac Terminal line, without the scheme (curl -L follows the https redirect). */
+export function macCommand(origin: string): string {
+  return `curl -L ${origin.replace(/^https?:\/\//, '')}/mac | bash`
+}
