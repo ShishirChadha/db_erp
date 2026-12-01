@@ -74,6 +74,77 @@ Q {
 
 Add-Type -AssemblyName System.Windows.Forms
 
+# Battery straight from the battery driver (IOCTL_BATTERY_QUERY_INFORMATION):
+# the way Windows' own battery icon and BatteryInfoView read it, used when the
+# powercfg report comes back empty. One line per battery:
+#   ok|designed|fullCharged|cycles|capabilities|currentCapacity|name|maker|serial|chemistry
+$battCs = @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class DbBatt {
+  [StructLayout(LayoutKind.Sequential)]
+  struct IfData { public int cbSize; public Guid ClassGuid; public int Flags; public IntPtr Reserved; }
+  [DllImport("setupapi.dll", SetLastError = true)] static extern IntPtr SetupDiGetClassDevs(ref Guid g, IntPtr e, IntPtr h, int flags);
+  [DllImport("setupapi.dll", SetLastError = true)] static extern bool SetupDiEnumDeviceInterfaces(IntPtr set, IntPtr info, ref Guid g, int idx, ref IfData d);
+  [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool SetupDiGetDeviceInterfaceDetail(IntPtr set, ref IfData d, IntPtr detail, int size, out int req, IntPtr info);
+  [DllImport("setupapi.dll")] static extern bool SetupDiDestroyDeviceInfoList(IntPtr set);
+  [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern IntPtr CreateFile(string name, uint access, uint share, IntPtr sa, uint disp, uint flags, IntPtr tpl);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool DeviceIoControl(IntPtr h, uint code, byte[] inBuf, int inSize, byte[] outBuf, int outSize, out int ret, IntPtr ov);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  const uint QUERY_TAG = 0x294040, QUERY_INFO = 0x294044, QUERY_STATUS = 0x29404C;
+
+  static string Str(IntPtr h, uint tag, int level) {
+    byte[] q = new byte[12]; BitConverter.GetBytes(tag).CopyTo(q, 0); BitConverter.GetBytes(level).CopyTo(q, 4);
+    byte[] o = new byte[512]; int ret;
+    if (!DeviceIoControl(h, QUERY_INFO, q, 12, o, 512, out ret, IntPtr.Zero) || ret < 2) return "";
+    return Encoding.Unicode.GetString(o, 0, ret).Replace("\0", "").Replace("|", "/").Trim();
+  }
+
+  public static string[] Read() {
+    List<string> res = new List<string>();
+    Guid g = new Guid("72631e54-78a4-11d0-bcf7-00aa00b7b32a");
+    IntPtr set = SetupDiGetClassDevs(ref g, IntPtr.Zero, IntPtr.Zero, 0x12);
+    if (set == new IntPtr(-1)) { res.Add("error|no battery device list"); return res.ToArray(); }
+    try {
+      for (int i = 0; i < 8; i++) {
+        IfData d = new IfData(); d.cbSize = Marshal.SizeOf(d);
+        if (!SetupDiEnumDeviceInterfaces(set, IntPtr.Zero, ref g, i, ref d)) break;
+        int req; SetupDiGetDeviceInterfaceDetail(set, ref d, IntPtr.Zero, 0, out req, IntPtr.Zero);
+        if (req <= 0) continue;
+        IntPtr det = Marshal.AllocHGlobal(req);
+        try {
+          Marshal.WriteInt32(det, IntPtr.Size == 8 ? 8 : 6);
+          if (!SetupDiGetDeviceInterfaceDetail(set, ref d, det, req, out req, IntPtr.Zero)) continue;
+          string path = Marshal.PtrToStringUni(new IntPtr(det.ToInt64() + 4));
+          IntPtr h = CreateFile(path, 0xC0000000, 3, IntPtr.Zero, 3, 0x80, IntPtr.Zero);
+          if (h == new IntPtr(-1)) { res.Add("error|cannot open battery " + Marshal.GetLastWin32Error()); continue; }
+          try {
+            int ret;
+            byte[] tagOut = new byte[4];
+            if (!DeviceIoControl(h, QUERY_TAG, new byte[4], 4, tagOut, 4, out ret, IntPtr.Zero)) { res.Add("error|no battery tag " + Marshal.GetLastWin32Error()); continue; }
+            uint tag = BitConverter.ToUInt32(tagOut, 0);
+            if (tag == 0) { res.Add("error|battery tag 0"); continue; }
+            byte[] q = new byte[12]; BitConverter.GetBytes(tag).CopyTo(q, 0);
+            byte[] bi = new byte[36];
+            if (!DeviceIoControl(h, QUERY_INFO, q, 12, bi, 36, out ret, IntPtr.Zero)) { res.Add("error|battery info " + Marshal.GetLastWin32Error()); continue; }
+            uint caps = BitConverter.ToUInt32(bi, 0);
+            string chem = Encoding.ASCII.GetString(bi, 8, 4).Replace("\0", "").Trim();
+            uint design = BitConverter.ToUInt32(bi, 12), full = BitConverter.ToUInt32(bi, 16), cycles = BitConverter.ToUInt32(bi, 32);
+            byte[] ws = new byte[20]; BitConverter.GetBytes(tag).CopyTo(ws, 0);
+            byte[] st = new byte[16]; uint cur = 0;
+            if (DeviceIoControl(h, QUERY_STATUS, ws, 20, st, 16, out ret, IntPtr.Zero)) cur = BitConverter.ToUInt32(st, 4);
+            res.Add(string.Join("|", new string[] { "ok", design.ToString(), full.ToString(), cycles.ToString(), caps.ToString(), cur.ToString(), Str(h, tag, 4), Str(h, tag, 6), Str(h, tag, 8), chem }));
+          } finally { CloseHandle(h); }
+        } finally { Marshal.FreeHGlobal(det); }
+      }
+    } finally { SetupDiDestroyDeviceInfoList(set); }
+    return res.ToArray();
+  }
+}
+'@
+
 $holder = @{}
 # Reads every hardware fact into $r. A function so the ERP's "Check again"
 # can re-read them later (after Windows is activated, a battery swapped...).
@@ -219,6 +290,26 @@ if ($w32.Count -or $wStatic.Count -or $wFull.Count) {
     $why += ('powercfg failed: ' + $t)
   }
   Q { Remove-Item $xmlPath -Force }
+
+  $good = @($units | Where-Object { $_.design_mwh -gt 0 -and $_.full_mwh -gt 0 })
+  if (-not $good.Count) {
+    if (-not ('DbBatt' -as [type])) { Q { Add-Type -TypeDefinition $battCs -Language CSharp -ErrorAction Stop } }
+    $lines = @()
+    if ('DbBatt' -as [type]) { $lines = @(Q { [DbBatt]::Read() }) } else { $why += 'battery driver query could not start' }
+    $du = @()
+    foreach ($ln in $lines) {
+      $f = "$ln" -split '[|]'
+      if ($f[0] -ne 'ok') { $why += ('battery driver: ' + $f[1]); continue }
+      $design = [double]$f[1]; $full = [double]$f[2]
+      if ($design -le 0) { $why += 'battery driver: designed capacity 0'; continue }
+      $uc = $null
+      if ([double]$f[3] -gt 0) { $uc = [int]$f[3] }
+      # Capabilities bit 0x40000000: capacities are relative units, not mWh -- the ratio still holds.
+      $du += [ordered]@{ index = $du.Count + 1; id = $f[6]; manufacturer = $f[7]; serial = $f[8]; chemistry = $f[9]
+        design_mwh = $design; full_mwh = $(if ($full -gt 0) { $full } else { $null }); cycles = $uc; relative = ((([long]$f[4]) -band 0x40000000) -ne 0) }
+    }
+    if ($du.Count) { $units = $du; $src = 'battery driver' }
+  }
 
   $good = @($units | Where-Object { $_.design_mwh -gt 0 -and $_.full_mwh -gt 0 })
   if (-not $good.Count -and $wStatic.Count) {
@@ -777,8 +868,14 @@ try {
       if ($resp.command.name -eq 'brightness_sweep') { Say '  Changing brightness...'; Sweep }
       if ($resp.command.name -eq 'recheck') {
         Say '  Checking again (asked from the ERP)...'
+        # Windows Update first (it may install drivers), then re-read everything.
+        $scan = $null
+        if ($resp.command.scan_updates -and $isAdmin) {
+          if ($resp.command.install_drivers) { Say '  Installing missing drivers from Windows Update (a few minutes)...' } else { Say '  Searching Windows Update again (1-2 minutes)...' }
+          $scan = & $wuScan ([bool]$resp.command.install_drivers)
+        }
         Collect | Out-Null
-        if ($resp.command.scan_updates -and $isAdmin) { Say '  Searching Windows Update again (1-2 minutes)...'; $holder.r.windows_update_scan = & $wuScan $false }
+        if ($scan) { $holder.r.windows_update_scan = $scan }
         $rc = Post ('/api/qc-agent/' + $Code + '/recheck') $holder.r
         if ($rc -and $rc.ok) { Say '  Re-checked. The ERP screen updates in a moment.' Green; if ($holder.r.battery) { $r = $holder.r } }
       }

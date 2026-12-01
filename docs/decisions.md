@@ -1382,3 +1382,10 @@ Four Lenovo T450 checks (Windows 10 22H2, admin) came back with a completely emp
 ## 2026-12-01 — "Windows up to date" check; firmware never auto-installed
 
 The driver stage became one Windows Update search (`IsInstalled=0 and IsHidden=0`), shared by the background job and Check again as the `$wuScan` scriptblock. Drivers are installed only when the option is on. Firmware/BIOS (`DriverClass` Firmware, or "Firmware|BIOS" in the title) is never installed: the first T450s run had queued Lenovo BIOS 1.34 to flash on restart, and a BIOS flash must be a person's decision. Software updates are listed only; installing them takes 20–60 min and several restarts, which would stall QC. The new `windows_updates` check (label "Windows up to date", added to the LAP/DES templates by `20261201_qc_checklist_windows_updates.sql`) warns on pending updates or a pending restart, from the registry RebootRequired/RebootPending flags. Check again on it carries `scan_updates: true` so the laptop searches again.
+
+## 2026-12-01 — Battery via the battery driver; drivers via Check again; Windows Update box
+
+- On the T450s all of powercfg, WMI and Win32_Battery reported 0 capacity, while BatteryInfoView (on the laptop) showed figures. BatteryInfoView uses `IOCTL_BATTERY_QUERY_INFORMATION` on the battery device, so the script now does the same: a small C# helper compiled by Add-Type, nothing installed. It runs second, after powercfg.
+- Check again on "All devices working" now also installs the drivers Windows Update offers (never firmware), when the check has driver installs on. Windows Update is searched first, then the facts are re-read.
+- The drivers check warns when a laptop's built-in screen has no Windows brightness control (`WmiMonitorBrightness` absent), the reason Fn+brightness does nothing.
+- The review screen shows a Windows Update box (installed, failed, available, pending Windows updates, firmware, restart needed) instead of burying it in a check's note.

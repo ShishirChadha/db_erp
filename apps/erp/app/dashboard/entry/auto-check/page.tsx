@@ -41,6 +41,7 @@ interface SessionView {
   expires_at: string
   options: { heat_test?: boolean; install_drivers?: boolean; asset_id?: string }
   reported_at: string | null
+  windows_update?: WindowsUpdateBox | null
   rechecked_at?: string | null
   recheck_for_at?: string | null
   script_connected: boolean
@@ -48,6 +49,18 @@ interface SessionView {
   page_finished: boolean
   asset_id: string | null
   evaluation: Evaluation | null
+}
+
+interface WuItem { title: string; mb?: number; severity?: string; categories?: string }
+interface WindowsUpdateBox {
+  from: 'background' | 'check_again'
+  skipped_reason: string | null
+  error: string | null
+  installed: { title: string; ok: boolean }[]
+  available_drivers: WuItem[]
+  software: WuItem[]
+  firmware: WuItem[]
+  restart_needed: boolean
 }
 
 interface OpenSession { id: string; code: string; created_at: string; reported_at: string | null; manufacturer: string | null; model: string | null; serial: string | null; asset_id: string | null }
@@ -690,6 +703,8 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
         </div>
       )}
 
+      {view.windows_update && <WindowsUpdatePanel wu={view.windows_update} />}
+
       {/* QC */}
       <div>
         <div className="flex items-baseline justify-between mb-2">
@@ -796,6 +811,41 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
 
 // Every stock-entry field of the category with what the machine reported --
 // Brand, Model, Processor, Generation, RAM, SSD, Screen, Graphics, ...
+// What Windows Update did on this laptop: drivers installed, drivers still
+// available, Windows updates pending and BIOS/firmware (never auto-installed).
+function WindowsUpdatePanel({ wu }: { wu: WindowsUpdateBox }) {
+  const list = (items: { title: string }[], max = 8) => (
+    <ul className="list-disc pl-5 space-y-0.5">
+      {items.slice(0, max).map((x, i) => <li key={i}>{x.title}</li>)}
+      {items.length > max && <li className="list-none text-muted-foreground">…and {items.length - max} more</li>}
+    </ul>
+  )
+  const ok = wu.installed.filter((x) => x.ok)
+  const bad = wu.installed.filter((x) => !x.ok)
+  return (
+    <div className="rounded-md border bg-card p-4 text-sm space-y-2">
+      <div className="font-semibold">Windows Update {wu.from === 'check_again' && <span className="text-xs font-normal text-muted-foreground">(from Check again)</span>}</div>
+      {wu.skipped_reason && <p className="text-muted-foreground">Not searched: {wu.skipped_reason}.</p>}
+      {wu.error && <p className="text-warning">Could not search Windows Update: {wu.error}</p>}
+      {wu.restart_needed && <p className="rounded border border-warning bg-warning/10 px-2 py-1 font-medium">Restart needed to finish installing. Restart the laptop, run the line again to reconnect, then press Check again.</p>}
+      {ok.length > 0 && <div><div className="font-medium text-success">Drivers installed ({ok.length})</div>{list(ok)}</div>}
+      {bad.length > 0 && <div><div className="font-medium text-destructive">Failed to install ({bad.length})</div>{list(bad)}</div>}
+      {wu.available_drivers.length > 0 && <div><div className="font-medium">Drivers available, not installed ({wu.available_drivers.length})</div>{list(wu.available_drivers)}</div>}
+      {wu.software.length > 0 && <div><div className="font-medium">Windows updates pending ({wu.software.length}) — not installed by Auto Check</div>{list(wu.software)}</div>}
+      {wu.firmware.length > 0 && (
+        <div>
+          <div className="font-medium">BIOS / firmware available — never installed automatically</div>
+          {list(wu.firmware)}
+          <p className="text-xs text-muted-foreground mt-1">Install it yourself only with the charger plugged in; a power cut during a BIOS update can kill the board.</p>
+        </div>
+      )}
+      {!wu.skipped_reason && !wu.error && !wu.installed.length && !wu.available_drivers.length && !wu.software.length && !wu.firmware.length && !wu.restart_needed && (
+        <p className="text-muted-foreground">Nothing pending on Windows Update.</p>
+      )}
+    </div>
+  )
+}
+
 function ConfigGrid({ fields, specs }: { fields: any[]; specs: Record<string, any> }) {
   const show = (v: any) => (v === true ? 'Yes' : v === false ? 'No' : v === undefined || v === null || v === '' ? null : String(v))
   return (

@@ -314,10 +314,11 @@ function stability(def: CheckDef, r: HardwareReport): Verdict {
   return v(def, 'pass', 'No crashes, unexpected shutdowns or hardware errors since install.')
 }
 
-function drivers(def: CheckDef, r: HardwareReport, bg: BackgroundResults | null, options: SessionOptions): Verdict {
-  const d = bg?.drivers
+function drivers(def: CheckDef, r: HardwareReport, bg: BackgroundResults | null, options: SessionOptions, device: DeviceKind): Verdict {
+  // A "Check again" that searched / installed is newer than the background stage.
+  const d: NonNullable<BackgroundResults['drivers']> | undefined = (r.rechecked_at && r.windows_update_scan) ? r.windows_update_scan : bg?.drivers
   // The Windows Update install is still to come: wait for it rather than judge the old list.
-  if (options.install_drivers && !d && r.is_admin) return v(def, 'pending', 'Missing drivers are installed from Windows Update after the disk test.')
+  if (options.install_drivers && !d && r.is_admin && bg?.stage !== 'done') return v(def, 'pending', 'Missing drivers are installed from Windows Update after the disk test.')
   const ran = !!d && !d.skipped_reason
   // After a "Check again" the re-read facts are newer than the install's own re-scan.
   const fresh = ran && !r.rechecked_at
@@ -334,8 +335,12 @@ function drivers(def: CheckDef, r: HardwareReport, bg: BackgroundResults | null,
   if (d?.install_skipped && d.found?.length) pre.push(`${d.found.length} driver(s) available on Windows Update, not installed (${d.install_skipped}).`)
   if (d?.firmware?.length) pre.push(`BIOS/firmware update available, NOT installed automatically: ${d.firmware.map((f) => f.title).join('; ')}. Install it yourself only with the charger plugged in.`)
   const lead = pre.length ? pre.join(' ') + ' ' : ''
-  if (d?.reboot_required) return v(def, 'warn', `${lead}Restart the laptop to finish installing, then run Auto Test from the unit's page to re-check.`)
+  if (d?.reboot_required || r.windows_update?.reboot_pending) return v(def, 'warn', `${lead}Restart the laptop to finish installing, then reconnect it and press Check again (or run Auto Test from the unit's page).`)
   if (basic) return v(def, 'warn', `${lead}No display driver (Microsoft Basic Display Adapter): brightness and external screens won't work properly. Install the graphics driver from the maker's site and re-check.`)
+  const brightness = fresh ? d!.brightness_control_after : r.display?.brightness_control
+  if (device === 'laptop' && brightness === false) {
+    return v(def, 'warn', `${lead}Windows has no brightness control for the built-in screen, so Fn + brightness won't work. Usually a restart after a graphics-driver install fixes it; otherwise the maker's hotkey/graphics driver is missing. Restart, then Check again.`)
+  }
   if (!bad.length) return v(def, 'pass', `${lead}Every device in Device Manager is working.`)
   const list = bad.slice(0, 6).map((d) => `${d.name || 'Unknown device'}${d.code ? ` (code ${d.code})` : ''}`).join('; ')
   const core = bad.some((d) => /processor|display|system|memory/i.test(d.class || ''))
@@ -526,7 +531,7 @@ export function evaluateChecks(input: RuleInput): Verdict[] {
       case 'ram_test': return ramTest(def, input.background)
       case 'heat': return heat(def, input.background, input.options, r)
       case 'stability': return stability(def, r)
-      case 'drivers': return drivers(def, r, input.background, input.options)
+      case 'drivers': return drivers(def, r, input.background, input.options, input.device)
       case 'windows_updates': return windowsUpdates(def, r, input.background)
       case 'original_parts': return originalParts(def, r)
       case 'battery_health': return batteryHealthRule(def, r)

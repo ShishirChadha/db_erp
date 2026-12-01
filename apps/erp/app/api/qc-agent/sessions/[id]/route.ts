@@ -4,6 +4,24 @@ import { getSessionUser, hasPageAccess, isManagerOrAbove } from '@/lib/auth/sess
 import { agentCommand, isExpired, SESSION_COLUMNS, AUTO_CHECK_PAGES } from '@/lib/qc-agent/session'
 import { evaluateSession, type SessionRow } from '@/lib/qc-agent/evaluate'
 
+// What Windows Update found / installed, for the review screen's box. A
+// "Check again" search is newer than the background one.
+function windowsUpdateSummary(row: SessionRow) {
+  const r = (row.hardware_report || {}) as any
+  const scan = (r.rechecked_at && r.windows_update_scan) || row.background_results?.drivers
+  if (!scan) return null
+  return {
+    from: r.rechecked_at && r.windows_update_scan ? 'check_again' : 'background',
+    skipped_reason: scan.skipped_reason ?? null,
+    error: scan.error ?? null,
+    installed: scan.installed || [],
+    available_drivers: (scan.found || []).filter((f: any) => !(scan.installed || []).some((i: any) => i.ok && i.title === f.title)),
+    software: scan.software || [],
+    firmware: scan.firmware || [],
+    restart_needed: !!scan.reboot_required || !!r.windows_update?.reboot_pending,
+  }
+}
+
 // ---------- GET: progress + everything the review screen needs ----------
 // Polled every few seconds by /dashboard/entry/auto-check while a run is open.
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -32,6 +50,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     reported_at: row.reported_at,
     rechecked_at: (row.hardware_report as any)?.rechecked_at ?? null,
     recheck_for_at: (row.hardware_report as any)?.recheck_for ?? null,
+    windows_update: windowsUpdateSummary(row),
     script_connected: liveAgeMs != null && liveAgeMs < 20_000,
     background: {
       stage: row.background_results?.stage ?? null,

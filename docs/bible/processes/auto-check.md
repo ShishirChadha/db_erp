@@ -195,7 +195,9 @@ reliably fix that for a `.cmd`, so the typed line is the supported way.
   hard disk, system management); HP and Dell name theirs. Any of them is a hard
   fail naming the lock. Brands that don't report it get the guided question.
 - **Battery capacity sources:** the script tries the `powercfg` battery report
-  first, then the battery's own firmware counters through WMI (`root\wmi`
+  first, then the battery driver directly (`IOCTL_BATTERY_QUERY_INFORMATION`,
+  the way Windows' battery icon and BatteryInfoView read it), then the
+  firmware counters through WMI (`root\wmi`
   BatteryStaticData / BatteryFullChargedCapacity / BatteryCycleCount, what
   BatteryInfoView reads), then Win32_Battery. The report keeps `source` and,
   when a source failed, `problems`, shown in the check's note. Added after
@@ -224,8 +226,10 @@ After the disk test the script searches Windows Update once (admin needed):
 
 The **Windows up to date** check passes when nothing is pending and no
 restart is waiting (registry RebootRequired / RebootPending). Otherwise it
-warns, listing the security and other updates. Check again on it (or on "All
-devices working") also searches Windows Update again, taking 1–2 minutes with
+warns, listing the security and other updates. Check again on it also searches Windows Update again; on "All devices
+working" it also installs the drivers offered (never firmware). The review
+screen's **Windows Update** box lists drivers installed, drivers still
+available, pending Windows updates, firmware and whether a restart is needed, taking 1–2 minutes with
 no installs.
 
 ## Browser on Windows

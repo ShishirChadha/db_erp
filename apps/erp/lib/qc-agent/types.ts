@@ -198,7 +198,7 @@ export interface InteractiveResults {
   usb_ports_declared?: number | null
   // A request for the script on the laptop (e.g. step the brightness). The
   // script remembers the last `at` it ran, so this is never cleared.
-  command?: { name: 'brightness_sweep' | 'recheck'; at: string; scan_updates?: boolean } | null
+  command?: { name: 'brightness_sweep' | 'recheck'; at: string; scan_updates?: boolean; install_drivers?: boolean } | null
   finished?: boolean
 }
 
