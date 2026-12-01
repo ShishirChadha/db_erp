@@ -42,7 +42,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ cod
   }
 
   const update: Record<string, unknown> = { live, live_at: new Date().toISOString() }
-  if (parsed.body.background && typeof parsed.body.background === 'object') update.background_results = parsed.body.background
+  // The laptop's background file doesn't carry the Lenovo install status (that
+  // arrives on /lenovo), so keep it across live updates.
+  if (parsed.body.background && typeof parsed.body.background === 'object') {
+    const prevBg = (row.background_results || {}) as Record<string, unknown>
+    update.background_results = { ...parsed.body.background, ...(prevBg.lenovo_install ? { lenovo_install: prevBg.lenovo_install } : {}) }
+  }
 
   const { error } = await supabaseAdmin.from('qc_agent_sessions').update(update).eq('id', row.id)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })

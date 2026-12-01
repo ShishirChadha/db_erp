@@ -663,6 +663,184 @@ $bgFile = Join-Path $env:TEMP ('dbqc_' + $Code + '.json')
 $diskPath = Join-Path $env:TEMP ('dbqc_' + $Code + '_disk.bin')
 Q { Remove-Item $bgFile -Force }
 
+# Lenovo updates, from Lenovo's own per-model catalog (the list Lenovo System
+# Update reads): https://download.lenovo.com/catalog/<machine type>_Win10.xml.
+# Each package says which hardware and BIOS it is for, how to tell it is
+# already installed and how to install it silently. Nothing of Lenovo's is
+# installed to read it. Modes:
+#   list     - only work out what is available
+#   drivers  - also install every available driver / utility (never BIOS/firmware)
+#   selected - install exactly $pick (ids chosen on the ERP screen, may include
+#              the BIOS, which goes last because Lenovo's flasher restarts the PC)
+# Every download is checked against the descriptor's SHA-1 / SHA-256.
+$lenScan = {
+  param($mode, $pick, $base, $code)
+  $ErrorActionPreference = 'SilentlyContinue'
+  $o = [ordered]@{ mt = $null; catalog = $null; error = $null; bios = $null; packages = @(); results = @(); reboot_required = $false; state = 'done' }
+  function Progress($text) {
+    if (-not $base) { return }
+    $body = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject ([ordered]@{ progress = $text; results = $o.results }) -Depth 5 -Compress))
+    try { Invoke-RestMethod -Uri ($base + '/api/qc-agent/' + $code + '/lenovo') -Method Post -Body $body -ContentType 'application/json; charset=utf-8' -TimeoutSec 20 -UseBasicParsing | Out-Null } catch {}
+  }
+  try {
+    $cs = Get-CimInstance Win32_ComputerSystem
+    if ("$($cs.Manufacturer)" -notmatch 'LENOVO') { $o.error = 'not a Lenovo'; return $o }
+    $model = "$($cs.Model)".Trim()
+    if ($model.Length -lt 4) { $o.error = 'unknown machine type'; return $o }
+    $mt = $model.Substring(0, 4).ToUpper()
+    $o.mt = $mt
+    $build = [int](Get-CimInstance Win32_OperatingSystem).BuildNumber
+    $win = 'Win10'
+    if ($build -ge 22000) { $win = 'Win11' }
+    $is64 = [Environment]::Is64BitOperatingSystem
+    $biosLevel = "$((Get-CimInstance Win32_BIOS).SMBIOSBIOSVersion)".Trim()
+    $o.bios = $biosLevel
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $wc = New-Object Net.WebClient
+    $wc.Encoding = [Text.Encoding]::UTF8
+    $o.catalog = 'https://download.lenovo.com/catalog/' + $mt + '_' + $win + '.xml'
+    $cat = [xml]($wc.DownloadString($o.catalog).TrimStart([char]0xFEFF))
+
+    $hw = New-Object System.Collections.Generic.List[string]
+    foreach ($d in (Get-CimInstance Win32_PnPEntity)) { foreach ($h in (@($d.HardwareID) + @($d.CompatibleID))) { if ($h) { $hw.Add("$h".ToUpper()) } } }
+    $drv = @{}
+    foreach ($sd in (Get-CimInstance Win32_PnPSignedDriver)) {
+      if ($sd.HardWareID -and $sd.DriverVersion) { $k = "$($sd.HardWareID)".ToUpper(); if (-not $drv.ContainsKey($k)) { $drv[$k] = "$($sd.DriverVersion)" } }
+    }
+    function Present($list) { foreach ($x in $list) { $u = "$x".ToUpper(); foreach ($h in $hw) { if ($h.StartsWith($u)) { return $true } } }; return $false }
+    function VerParts($v) { @(("$v" -replace '[^0-9.]', '').Split('.') | Where-Object { $_ -ne '' } | ForEach-Object { [long]$_ }) }
+    function VerGe($a, $b) {
+      $x = @(VerParts $a); $y = @(VerParts $b)
+      for ($i = 0; $i -lt [math]::Max($x.Count, $y.Count); $i++) {
+        $p = 0; $q = 0
+        if ($i -lt $x.Count) { $p = $x[$i] }
+        if ($i -lt $y.Count) { $q = $y[$i] }
+        if ($p -gt $q) { return $true }
+        if ($p -lt $q) { return $false }
+      }
+      return $true
+    }
+    function InstalledVer($list) {
+      $best = $null
+      foreach ($x in $list) { $u = "$x".ToUpper(); foreach ($k in $drv.Keys) { if ($k.StartsWith($u)) { $v = $drv[$k]; if (-not $best -or (VerGe $v $best)) { $best = $v } } } }
+      return $best
+    }
+    function LevelMatch($pats) { foreach ($p in $pats) { $re = '^' + ([regex]::Escape("$p")).Replace('\*', '.*'); if ($biosLevel -match $re) { return $true } }; return $false }
+    $vb = @{ '1507' = 10240; '1511' = 10586; '1607' = 14393; '1703' = 15063; '1709' = 16299; '1803' = 17134; '1809' = 17763; '1903' = 18362; '1909' = 18363; '2004' = 19041 }
+    function TitleFits($t) {
+      if ($is64 -and $t -match '\[32\]') { return $false }
+      if ((-not $is64) -and $t -match '\[64\]') { return $false }
+      $m = [regex]::Match($t, '(\d{4}) (or earlier|or older|only|or later)', 'IgnoreCase')
+      if ($m.Success -and $vb.ContainsKey($m.Groups[1].Value)) {
+        $b = $vb[$m.Groups[1].Value]; $w = $m.Groups[2].Value.ToLower()
+        if (($w -eq 'or earlier' -or $w -eq 'or older') -and $build -gt $b) { return $false }
+        if ($w -eq 'only' -and $build -ne $b) { return $false }
+        if ($w -eq 'or later' -and $build -lt $b) { return $false }
+      }
+      return $true
+    }
+    function InstallPkg($dx, $loc) {
+      $root = $loc.Substring(0, $loc.LastIndexOf('/') + 1)
+      $f = $dx.SelectSingleNode('/Package/Files/Installer/File')
+      $name = "$($f.Name)".Trim()
+      $crc = "$($f.CRC)".Trim().ToUpper()
+      if (-not $name) { return 'no installer listed' }
+      $dir = $env:SystemDrive + '\dbqc_len\' + "$($dx.Package.id)"
+      New-Item -ItemType Directory -Force -Path $dir | Out-Null
+      $exe = Join-Path $dir $name
+      try { $wc.DownloadFile($root + $name, $exe) } catch { return 'download failed' }
+      $alg = 'SHA256'
+      if ($crc.Length -eq 40) { $alg = 'SHA1' }
+      if (-not $crc -or (Get-FileHash -Path $exe -Algorithm $alg).Hash.ToUpper() -ne $crc) { Remove-Item $exe -Force; return 'checksum did not match - not installed' }
+      $ext = "$($dx.SelectSingleNode('/Package/ExtractCommand').InnerText)".Replace('%PACKAGEPATH%', $dir).Trim()
+      if ($ext) { $p1 = Start-Process -FilePath 'cmd.exe' -ArgumentList ('/c ' + $ext) -WorkingDirectory $dir -Wait -PassThru -WindowStyle Hidden }
+      $ins = $dx.SelectSingleNode('/Package/Install')
+      $cmd = "$($ins.SelectSingleNode('Cmdline').InnerText)".Replace('%PACKAGEPATH%', $dir).Trim()
+      if (-not $cmd) { return 'no install command' }
+      $rcs = @("$($ins.rc)".Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+      if (-not $rcs.Count) { $rcs = @('0') }
+      $p2 = Start-Process -FilePath 'cmd.exe' -ArgumentList ('/c ' + $cmd) -WorkingDirectory $dir -Wait -PassThru -WindowStyle Hidden
+      if ($rcs -contains "$($p2.ExitCode)") { return 'ok' }
+      return ('installer returned ' + $p2.ExitCode)
+    }
+
+    $todo = @()
+    foreach ($pkgRef in $cat.packages.package) {
+      $loc = "$($pkgRef.location)".Trim()
+      $dx = $null
+      try { $dx = [xml]($wc.DownloadString($loc).TrimStart([char]0xFEFF)) } catch {}
+      if (-not $dx) { continue }
+      $pk = $dx.Package
+      $title = "$($dx.SelectSingleNode('/Package/Title/Desc').InnerText)".Trim()
+      $ptype = "$($dx.SelectSingleNode('/Package/PackageType').type)"
+      $isBios = ("$($pk.name)" -like 'BIOS_*') -or $ptype -eq '3'
+      $isFw = (-not $isBios) -and ($ptype -eq '4' -or "$($pkgRef.category)" -match 'Firmware' -or $title -match 'Firmware')
+      $kind = 'driver'
+      if ($isBios) { $kind = 'bios' } elseif ($isFw) { $kind = 'firmware' }
+      $item = [ordered]@{ id = "$($pk.id)"; title = $title; version = "$($pk.version)"; category = "$($pkgRef.category)"; kind = $kind; status = 'not_applicable'; installed = $null; reason = $null }
+      if (-not (TitleFits $title)) { $item.reason = 'not for this Windows'; $o.packages += $item; continue }
+      $deps = @($dx.SelectNodes('/Package/Dependencies/And/_Driver/HardwareID | /Package/Dependencies/And/_PnPID | /Package/Dependencies/And/Or/_PnPID | /Package/Dependencies/And/Or/_Driver/HardwareID | /Package/Dependencies/_PnPID | /Package/Dependencies/_Driver/HardwareID') | ForEach-Object { $_.InnerText.Trim() })
+      $vers = @($dx.SelectNodes('/Package/DetectVersion/_PnPID') | ForEach-Object { $_.InnerText.Trim() })
+      $levels = @($dx.SelectNodes('/Package/Dependencies/And/_Bios/Level | /Package/Dependencies/_Bios/Level') | ForEach-Object { $_.InnerText.Trim() })
+      $present = $true
+      if ($deps.Count) { $present = Present $deps } elseif ($vers.Count) { $present = Present $vers }
+      if (-not $present) { $item.reason = 'hardware not in this laptop'; $o.packages += $item; continue }
+      if ($levels.Count -and -not (LevelMatch $levels)) { $item.reason = 'not for this BIOS version'; $o.packages += $item; continue }
+      if ($isBios) {
+        $done = @($dx.SelectNodes('/Package/DetectInstall//_Bios/Level') | ForEach-Object { $_.InnerText.Trim() })
+        $item.installed = $biosLevel
+        if ($done.Count -and (LevelMatch $done)) { $item.status = 'up_to_date' } else { $item.status = 'available' }
+      } else {
+        $det = @($dx.SelectNodes('/Package/DetectInstall//_Driver/HardwareID') | ForEach-Object { $_.InnerText.Trim() })
+        $need = "$($dx.SelectSingleNode('/Package/DetectInstall//_Driver/Version').InnerText)".Trim().TrimEnd('^')
+        if ($det.Count -and $need) {
+          $have = InstalledVer $det
+          $item.installed = $have
+          if ($have -and (VerGe $have $need)) { $item.status = 'up_to_date' } else { $item.status = 'available' }
+        } else { $item.status = 'unknown'; $item.reason = 'Lenovo checks this one in a way Auto Check does not read' }
+      }
+      $o.packages += $item
+      $want = $false
+      if ($item.status -eq 'available') {
+        if ($mode -eq 'drivers' -and $kind -eq 'driver') { $want = $true }
+        if ($mode -eq 'selected' -and (@($pick) -contains $item.id)) { $want = $true }
+      }
+      if ($want) { $todo += ,@($item, $dx, $loc) }
+    }
+
+    # Drivers first, BIOS last (its flasher restarts the laptop).
+    $ordered = @($todo | Where-Object { $_[0].kind -ne 'bios' }) + @($todo | Where-Object { $_[0].kind -eq 'bios' })
+    foreach ($t in $ordered) {
+      $item = $t[0]
+      if ($item.kind -eq 'bios') {
+        Add-Type -AssemblyName System.Windows.Forms
+        $pw = [System.Windows.Forms.SystemInformation]::PowerStatus
+        $pct = [int]([double]$pw.BatteryLifePercent * 100)
+        if ("$($pw.PowerLineStatus)" -ne 'Online') { $o.results += [ordered]@{ id = $item.id; title = $item.title; result = 'not started: plug in the charger first' }; continue }
+        if ($pct -lt 30) { $o.results += [ordered]@{ id = $item.id; title = $item.title; result = ('not started: battery at ' + $pct + '%, needs 30%') }; continue }
+        $blv = Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction SilentlyContinue
+        if ($blv -and "$($blv.ProtectionStatus)" -eq 'On') { Suspend-BitLocker -MountPoint $env:SystemDrive -RebootCount 1 | Out-Null }
+        $o.results += [ordered]@{ id = $item.id; title = $item.title; result = 'flashing: the laptop restarts by itself - do not switch it off' }
+        $o.state = 'bios'
+        Progress 'Updating the BIOS. The laptop will restart by itself. Do not switch it off.'
+        Start-Sleep -Seconds 6
+      } else {
+        Progress ('Installing ' + $item.title)
+      }
+      $res = InstallPkg $t[1] $t[2]
+      if ($item.kind -ne 'bios' -or $res -ne 'ok') {
+        $o.results = @($o.results | Where-Object { $_.id -ne $item.id })
+        $o.results += [ordered]@{ id = $item.id; title = $item.title; result = $res }
+      }
+      $rb = "$($t[1].SelectSingleNode('/Package/Reboot').type)"
+      if ($res -eq 'ok' -and $rb -ne '0') { $o.reboot_required = $true }
+    }
+    Remove-Item ($env:SystemDrive + '\dbqc_len') -Recurse -Force -ErrorAction SilentlyContinue
+  } catch { $o.error = $_.Exception.Message }
+  $o
+}
+$lenScanText = $lenScan.ToString()
+
 # Windows Update scan, shared by the background job and "Check again".
 # Returns found drivers / Windows updates / firmware, and what it installed.
 $wuScan = {
@@ -701,7 +879,7 @@ $wuScan = {
 $wuScanText = $wuScan.ToString()
 
 $bgScript = {
-  param($csharp, $bgFile, $heatTest, $diskPath, $installDrivers, $isAdmin, $wuScanText)
+  param($csharp, $bgFile, $heatTest, $diskPath, $installDrivers, $isAdmin, $wuScanText, $lenScanText)
   $ErrorActionPreference = 'SilentlyContinue'
   Add-Type -AssemblyName System.Windows.Forms
   $bg = [ordered]@{ stage = 'ram'; stage_progress = 0 }
@@ -784,6 +962,14 @@ $bgScript = {
     $dv.basic_display_after = @(Get-CimInstance Win32_VideoController | Where-Object { "$($_.Name)" -match 'Basic Display|Basic Render' }).Count -gt 0
     $dv.brightness_control_after = @(Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorBrightness).Count -gt 0
     $bg.drivers = $dv
+    # Lenovo: install the drivers/utilities Lenovo's catalog has for this
+    # model (hotkeys, power & battery...) when driver installs are on; BIOS and
+    # firmware are only listed, for the engineer to choose on the ERP screen.
+    $bg.stage_progress = 80; Save
+    $lmode = 'list'
+    if ($installDrivers) { $lmode = 'drivers' }
+    $bg.lenovo = & ([scriptblock]::Create($lenScanText)) $lmode @() $null $null
+    if ($bg.lenovo.reboot_required) { $bg.drivers.reboot_required = $true }
   }
   $bg.stage = 'done'; $bg.stage_progress = 100; Save
 }
@@ -794,7 +980,7 @@ if (-not $Reconnect) {
   Say '[3/3] Background tests running: RAM (4 min), heat (3 min), disk (1-2 min).'
   if ($HeatTest) { Say '  Keep the charger plugged in during the heat test.' }
   if ($isAdmin) { Say '  Then: Windows Update check (a few minutes, needs internet).' }
-  $job = Start-Job -ScriptBlock $bgScript -ArgumentList $csharp, $bgFile, $HeatTest, $diskPath, $InstallDrivers, $isAdmin, $wuScanText
+  $job = Start-Job -ScriptBlock $bgScript -ArgumentList $csharp, $bgFile, $HeatTest, $diskPath, $InstallDrivers, $isAdmin, $wuScanText, $lenScanText
 }
 
 function UsbNow {
@@ -804,6 +990,7 @@ $baseline = @{}
 foreach ($u in (UsbNow)) { $baseline[$u.DeviceID] = $true }
 $paths = @{}
 $lastCommand = ''
+$lenJob = $null
 $discharge = $null
 $backup = $null
 # Runs until the check is saved (410) or the code expires (2 hours).
@@ -866,6 +1053,10 @@ try {
     if ($resp -and $resp.command -and "$($resp.command.at)" -ne $lastCommand) {
       $lastCommand = "$($resp.command.at)"
       if ($resp.command.name -eq 'brightness_sweep') { Say '  Changing brightness...'; Sweep }
+      if ($resp.command.name -eq 'lenovo_install' -and -not $lenJob) {
+        Say '  Installing the Lenovo updates chosen in the ERP (keep the charger in)...'
+        $lenJob = Start-Job -ScriptBlock { param($t, $ids, $b, $c) & ([scriptblock]::Create($t)) 'selected' $ids $b $c } -ArgumentList $lenScanText, @($resp.command.ids), $Base, $Code
+      }
       if ($resp.command.name -eq 'recheck') {
         Say '  Checking again (asked from the ERP)...'
         # Windows Update first (it may install drivers), then re-read everything.
@@ -881,6 +1072,17 @@ try {
       }
     }
     if ($resp -and $resp.stop) { break }
+    # A Lenovo install finished: report it, then re-read the facts it may have changed.
+    if ($lenJob -and $lenJob.State -ne 'Running') {
+      $lr = @(Receive-Job $lenJob) | Select-Object -Last 1
+      Remove-Job $lenJob -Force
+      $lenJob = $null
+      [void](Post ('/api/qc-agent/' + $Code + '/lenovo') ([ordered]@{ final = $lr }))
+      Collect | Out-Null
+      [void](Post ('/api/qc-agent/' + $Code + '/recheck') $holder.r)
+      if ($lr -and $lr.reboot_required) { Say '  Lenovo updates installed. Restart the laptop, run the line again, then press Check again.' Yellow }
+      else { Say '  Lenovo updates done.' Green }
+    }
     # No early exit once the page is finished: someone may go back to the USB
     # or charger step, and the review may take a while. It stops on save (410).
     Start-Sleep -Seconds 3

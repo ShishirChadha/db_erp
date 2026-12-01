@@ -145,6 +145,25 @@ export interface WindowsUpdateScan {
   reboot_required?: boolean
 }
 
+export interface LenovoPackage {
+  id: string; title: string; version: string; category?: string
+  kind: 'driver' | 'bios' | 'firmware'
+  status: 'available' | 'up_to_date' | 'unknown' | 'not_applicable'
+  installed?: string | null; reason?: string | null
+}
+export interface LenovoScan {
+  mt?: string | null; catalog?: string | null; error?: string | null; bios?: string | null
+  packages?: LenovoPackage[]
+  /** What this scan installed itself (mode 'drivers' in the background stage). */
+  results?: { id: string; title: string; result: string }[]
+  reboot_required?: boolean
+}
+export interface LenovoInstall {
+  at: string; state: 'running' | 'done' | 'bios'
+  progress?: string | null; results: { id: string; title: string; result: string }[]
+  reboot_required?: boolean; error?: string | null; finished_at?: string
+}
+
 export interface BackgroundResults {
   stage?: 'ram' | 'heat' | 'disk' | 'drivers' | 'done'
   stage_progress?: number    // 0-100 within the current stage
@@ -161,6 +180,8 @@ export interface BackgroundResults {
     /** Mac: false when the read-back may have come from memory (no admin password to flush the cache). */
     cache_flushed?: boolean | null }
   backup?: { minutes?: number; percent_drop?: number; hours?: number } | null
+  lenovo?: LenovoScan
+  lenovo_install?: LenovoInstall
   /** Windows Update driver install, after the disk test. */
   drivers?: WindowsUpdateScan & {
     skipped_reason?: string | null
@@ -198,7 +219,7 @@ export interface InteractiveResults {
   usb_ports_declared?: number | null
   // A request for the script on the laptop (e.g. step the brightness). The
   // script remembers the last `at` it ran, so this is never cleared.
-  command?: { name: 'brightness_sweep' | 'recheck'; at: string; scan_updates?: boolean; install_drivers?: boolean } | null
+  command?: { name: 'brightness_sweep' | 'recheck' | 'lenovo_install'; at: string; scan_updates?: boolean; install_drivers?: boolean; ids?: string[] } | null
   finished?: boolean
 }
 

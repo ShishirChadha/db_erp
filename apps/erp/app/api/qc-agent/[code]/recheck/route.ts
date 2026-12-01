@@ -17,7 +17,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ cod
   const { row } = found
 
   const cmd = row.interactive_results?.command
-  if (cmd?.name !== 'recheck') return NextResponse.json({ error: 'No re-check was asked for.' }, { status: 409 })
+  // A re-check, or the re-read that follows a Lenovo install the engineer chose.
+  if (cmd?.name !== 'recheck' && cmd?.name !== 'lenovo_install') return NextResponse.json({ error: 'No re-check was asked for.' }, { status: 409 })
 
   const oldSerial = cleanSerial(row.hardware_report?.bios?.serial)
   const newSerial = cleanSerial(parsed.body?.bios?.serial)

@@ -22,6 +22,25 @@ function windowsUpdateSummary(row: SessionRow) {
   }
 }
 
+// Lenovo catalog result for the review screen: what fits this laptop, what
+// is already current, and what an install did (background or chosen).
+function lenovoSummary(row: SessionRow) {
+  const bg = (row.background_results || {}) as any
+  const scan = bg.lenovo
+  if (!scan || scan.error === 'not a Lenovo') return null
+  const ok = new Set<string>([...(scan.results || []), ...(bg.lenovo_install?.results || [])].filter((r: any) => r.result === 'ok').map((r: any) => r.id))
+  return {
+    mt: scan.mt ?? null,
+    error: scan.error ?? null,
+    bios: scan.bios ?? null,
+    packages: (scan.packages || [])
+      .filter((p: any) => p.status !== 'not_applicable')
+      .map((p: any) => ({ ...p, status: ok.has(p.id) ? 'installed' : p.status })),
+    background_results: scan.results || [],
+    install: bg.lenovo_install || null,
+  }
+}
+
 // ---------- GET: progress + everything the review screen needs ----------
 // Polled every few seconds by /dashboard/entry/auto-check while a run is open.
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -51,6 +70,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     rechecked_at: (row.hardware_report as any)?.rechecked_at ?? null,
     recheck_for_at: (row.hardware_report as any)?.recheck_for ?? null,
     windows_update: windowsUpdateSummary(row),
+    lenovo: lenovoSummary(row),
     script_connected: liveAgeMs != null && liveAgeMs < 20_000,
     background: {
       stage: row.background_results?.stage ?? null,

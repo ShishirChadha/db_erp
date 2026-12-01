@@ -232,6 +232,25 @@ screen's **Windows Update** box lists drivers installed, drivers still
 available, pending Windows updates, firmware and whether a restart is needed, taking 1–2 minutes with
 no installs.
 
+## Lenovo updates (hotkeys, power & battery, BIOS)
+
+On a Lenovo, after Windows Update the script reads **Lenovo's own update
+catalog** for its machine type (`download.lenovo.com/catalog/<MT>_Win10.xml`,
+the list Lenovo System Update uses; nothing of Lenovo's is installed). Each
+package's descriptor says which hardware and BIOS it fits, how to tell it's
+already installed, and its silent-install command; Auto Check follows those
+and verifies every download against the descriptor's SHA-1 / SHA-256.
+- **Drivers and utilities** (Lenovo Base Utility = Fn hotkeys, Power and
+  Battery driver, Lenovo's graphics build...) install automatically when
+  "Install missing drivers" is on.
+- **BIOS / firmware** are listed in the **Lenovo updates** box on the review
+  screen and installed only when ticked. Before flashing, the laptop checks
+  the charger is in and the battery is at least 30%, and pauses BitLocker for
+  one restart; Lenovo's flasher then restarts the laptop. Afterwards run the
+  line again and press Check again.
+- Anything still available can be ticked and installed from the same box; the
+  "All devices working" check names Lenovo drivers left uninstalled.
+
 ## Browser on Windows
 
 Chrome is used if installed. Otherwise an Edge older than 111 (fresh Windows
