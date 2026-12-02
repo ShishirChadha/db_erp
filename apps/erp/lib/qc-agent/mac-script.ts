@@ -22,6 +22,10 @@ CODE='__CODE__'
 HEAT=__HEAT__
 QUICK=__QUICK__
 RECONNECT=__RECONNECT__
+# qc = our own stock; troubleshoot = a customer's Mac (diagnose first, change
+# nothing until the technician presses Fix; no stress tests unless asked).
+MODE='__MODE__'
+STRESS=__STRESS__
 
 T=$(mktemp -d /tmp/dbqc.XXXXXX) || exit 1
 BGPID=''
@@ -47,11 +51,13 @@ post() { curl -s -m 30 -o "$T/resp" -w '%{http_code}' -H 'Content-Type: applicat
 
 say ''
 say '  DB Auto Check (Mac)'
+if [ "$MODE" = troubleshoot ]; then good '  Troubleshoot: diagnostics only. Nothing on this Mac changes until the technician presses Fix.'; fi
 say ''
 
 # ---------------------------------------------------------------- password
 ADMIN=0
-if [ "$QUICK" != 1 ] && [ "$RECONNECT" != 1 ]; then
+# Troubleshoot asks even on a reconnect: its fixes need the password.
+if [ "$QUICK" != 1 ] && { [ "$RECONNECT" != 1 ] || [ "$MODE" = troubleshoot ]; }; then
   say "  Type this Mac's login password and press Enter. It stays on this Mac."
   say '  (Just press Enter to skip - a few checks will then say "could not check".)'
   printf '  Password: '
@@ -357,7 +363,11 @@ background() {
   bgw "{\"stage\":\"done\",\"stage_progress\":100,\"ram\":$RAMJ,\"heat\":$HEATJ,\"disk\":$DISKJ}"
 }
 
-if [ "$RECONNECT" != 1 ]; then
+if [ "$RECONNECT" != 1 ] && [ "$STRESS" != 1 ]; then
+  say ''
+  say '[3/3] Diagnostics ready (no stress tests on a customer computer).'
+  bgw '{"stage":"done","stage_progress":100,"ram":{"skipped":true},"heat":{"skipped":true},"disk":{"skipped_reason":"not run in Troubleshoot"}}'
+elif [ "$RECONNECT" != 1 ]; then
   say ''
   if [ "$HEAT" = 1 ]; then
     say '[3/3] Background tests running: RAM (4 min), heat (3 min), disk (1-2 min).'
@@ -369,6 +379,59 @@ if [ "$RECONNECT" != 1 ]; then
   background &
   BGPID=$!
 fi
+
+# ---------------------------------------------------------------- troubleshoot fixes
+# ONLY these, by name -- the ERP sends just fixes its diagnosis proposed.
+fixprog() {
+  printf '{"progress":"%s","results":[]}' "$(jesc "$1")" > "$T/fixprog.json"
+  curl -s -m 20 -o /dev/null -H 'Content-Type: application/json' --data-binary "@$T/fixprog.json" "$BASE/api/qc-agent/$CODE/fix" 2>/dev/null
+}
+runfixes() {
+  RES=''
+  REBOOT=false
+  for F in $1; do
+    R='not an allowed fix'
+    case "$F" in
+      restart_camera|restart_audio|restart_bluetooth|macos_updates)
+        if [ "$ADMIN" != 1 ]; then
+          R='needs the Mac password: run the line again and type it'
+        else
+          case "$F" in
+            restart_camera)
+              fixprog 'Restarting the camera service'
+              for P in VDCAssistant AppleCameraAssistant appleh13camerad cameracaptured; do sudo -n killall "$P" 2>/dev/null; done
+              R='ok' ;;
+            restart_audio)
+              fixprog 'Restarting the sound service'
+              if sudo -n killall coreaudiod 2>/dev/null; then R='ok'; else R='failed'; fi ;;
+            restart_bluetooth)
+              fixprog 'Restarting Bluetooth'
+              sudo -n pkill bluetoothd 2>/dev/null
+              R='ok' ;;
+            macos_updates)
+              fixprog 'Installing macOS updates (this can take a long time)'
+              OUT=$(sudo -n softwareupdate -i -r 2>&1)
+              RC=$?
+              if [ "$RC" = 0 ]; then
+                R='ok'
+                printf '%s' "$OUT" | grep -qi 'restart' && REBOOT=true
+              else
+                R="failed: $(printf '%s' "$OUT" | tail -1 | cut -c1-120)"
+              fi ;;
+          esac
+        fi ;;
+      mac_wifi_on)
+        fixprog 'Switching Wi-Fi on'
+        WD=$(networksetup -listallhardwareports 2>/dev/null | awk '/Wi-Fi|AirPort/ { getline; print $2; exit }')
+        if [ -n "$WD" ] && networksetup -setairportpower "$WD" on 2>/dev/null; then R='ok'; else R='failed'; fi ;;
+    esac
+    [ -n "$RES" ] && RES="$RES,"
+    RES="$RES{\"id\":\"$(jesc "$F")\",\"result\":\"$(jesc "$R")\"}"
+  done
+  printf '{"final":{"results":[%s],"reboot_required":%s}}' "$RES" "$REBOOT" > "$T/fixfinal.json"
+}
+FIXPID=''
+LASTFIX=''
 
 # ---------------------------------------------------------------- live loop
 usbnow() { ioreg -p IOUSB -w0 2>/dev/null | sed -n 's/^[ |]*+-o \(.*\)@\([0-9a-fA-F]*\)  *<class IOUSB[A-Za-z]*Device,.*/\2|\1/p'; }
@@ -431,6 +494,22 @@ while [ "$(date +%s)" -lt "$END" ]; do
     collect
     if [ -s "$T/report.json" ] && [ "$(post "/api/qc-agent/$CODE/recheck" "$T/report.json")" = 200 ]; then good '  Re-checked. The ERP screen updates in a moment.'; fi
   fi
+  # Troubleshoot fixes from the ERP (run in the background; the live link keeps going).
+  FIXAT=$(sed -n 's/.*"command":{"name":"fix","at":"\([^"]*\)".*/\1/p' "$T/resp" 2>/dev/null)
+  if [ -n "$FIXAT" ] && [ "$FIXAT" != "$LASTFIX" ] && [ -z "$FIXPID" ]; then
+    LASTFIX=$FIXAT
+    FIXIDS=$(sed -n 's/.*"command":{"name":"fix","at":"[^"]*","ids":\[\([^]]*\)\].*/\1/p' "$T/resp" 2>/dev/null | tr -d '"' | tr ',' ' ')
+    say '  Running the fixes chosen in the ERP...'
+    runfixes "$FIXIDS" &
+    FIXPID=$!
+  fi
+  if [ -n "$FIXPID" ] && ! kill -0 "$FIXPID" 2>/dev/null; then
+    FIXPID=''
+    post "/api/qc-agent/$CODE/fix" "$T/fixfinal.json" > /dev/null
+    collect
+    [ -s "$T/report.json" ] && post "/api/qc-agent/$CODE/recheck" "$T/report.json" > /dev/null
+    if grep -q '"reboot_required":true' "$T/fixfinal.json" 2>/dev/null; then warn '  Fixes done. Restart the Mac, run the line again, then press Check again.'; else good '  Fixes done. The ERP screen updates in a moment.'; fi
+  fi
   if [ "$HC" = 410 ]; then say ''; good '  This check was saved in the ERP.'; break; fi
 
   if [ "$STAGE" != "$LAST" ]; then
@@ -472,13 +551,15 @@ rm -f "$F"
 
 const safe = (base: string) => base.replace(/['"\\$\s]/g, '')
 
-export function buildMacScript(opts: { base: string; code: string; heatTest: boolean; quick?: boolean; reconnect?: boolean }): string {
+export function buildMacScript(opts: { base: string; code: string; heatTest: boolean; quick?: boolean; reconnect?: boolean; mode?: 'qc' | 'troubleshoot'; stress?: boolean }): string {
   return SCRIPT
     .replace('__BASE__', safe(opts.base))
     .replace(/__CODE__/g, opts.code)
     .replace('__HEAT__', opts.heatTest ? '1' : '0')
     .replace('__QUICK__', opts.quick ? '1' : '0')
     .replace('__RECONNECT__', opts.reconnect ? '1' : '0')
+    .replace('__MODE__', opts.mode === 'troubleshoot' ? 'troubleshoot' : 'qc')
+    .replace('__STRESS__', opts.stress === false ? '0' : '1')
 }
 
 export function buildMacBootstrap(base: string): string {

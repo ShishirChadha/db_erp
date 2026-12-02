@@ -66,7 +66,8 @@ The script runs only these, and only ones the diagnosis proposed:
 - install Windows updates (opt-in; can take 20–60 minutes).
 
 Mac: restart the camera, sound or Bluetooth service; switch Wi-Fi on; install
-macOS updates. BIOS/firmware stays in the maker updates box, ticked by hand.
+macOS updates. Each needs the Mac's password, which the script asks for even on a
+reconnect; it stays on the Mac. No stress tests run on a customer Mac unless ticked. BIOS/firmware stays in the maker updates box, ticked by hand.
 
 ## How it decides hardware vs software
 

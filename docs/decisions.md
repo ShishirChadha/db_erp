@@ -1409,3 +1409,13 @@ Windows Update had nothing more for the T450s, but Fn+brightness needs Lenovo's 
 - Checked against the real catalogs: EliteBook 840 G5 → Hotkey, Universal Camera, Conexant audio, Intel graphics and Wi-Fi, BIOS 01.31; Latitude 5400 → BIOS 1.43.1, Intel graphics, Realtek audio and card reader. Downloaded files matched the catalogs' SHA-256 for both makers.
 - Duplicate packages for one chip (two HP camera drivers, two Dell graphics drivers) keep only the newest.
 - Other brands get Windows Update plus a support link.
+
+**Mac troubleshoot (phase 3).** The Mac script gets `MODE`/`STRESS`: no stress tests on a customer Mac, and the password is asked even on a reconnect because the fixes need it. The five whitelisted fixes run in a background subshell and report through `/fix` like Windows. They're tested with stubbed commands here; the full Mac run needs a real customer-style Mac at the shop.
+
+| Fix | Command |
+|---|---|
+| Restart camera | `killall VDCAssistant AppleCameraAssistant appleh13camerad cameracaptured` |
+| Restart sound | `killall coreaudiod` |
+| Restart Bluetooth | `pkill bluetoothd` |
+| Wi-Fi on | `networksetup -setairportpower` |
+| macOS updates | `softwareupdate -i -r` |

@@ -43,6 +43,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ code
       code: row.code,
       heatTest: row.options?.heat_test !== false,
       reconnect,
+      mode: row.options?.mode === 'troubleshoot' ? 'troubleshoot' : 'qc',
+      stress: row.options?.mode === 'troubleshoot' ? row.options?.stress === true : true,
       quick: process.env.NODE_ENV !== 'production' && req.nextUrl.searchParams.get('quick') === '1',
     }))
   }
