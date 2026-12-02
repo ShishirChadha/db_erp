@@ -1393,3 +1393,19 @@ The driver stage became one Windows Update search (`IsInstalled=0 and IsHidden=0
 ## 2026-12-01 — Lenovo updates from Lenovo's own catalog (hotkeys, battery, BIOS)
 
 Windows Update had nothing more for the T450s, but Fn+brightness needs Lenovo's hotkey utility (and the BIOS was 1.21). The owner asked for Auto Check to do it. The script now reads `download.lenovo.com/catalog/<MT>_Win10|Win11.xml` and each package descriptor (hardware IDs, top-level `_Bios` levels, `DetectInstall` driver version or BIOS level, title build ranges and bitness). It installs with the descriptor's own extract and install commands after verifying the SHA-1/SHA-256 (both occur: 24 of 96 files on this catalog are SHA-1). Checked by porting the selection to Python against the real 20BU catalog: it picks Base Utility (hotkeys), Power and Battery driver, Lenovo Intel graphics and BIOS 1.37, with the Power Management driver up to date. Drivers/utilities install automatically with the driver option; BIOS/firmware only when ticked on the review screen, with charger, 30% battery and BitLocker suspension checked on the laptop. Lenovo's apps (System Update, Vantage) were rejected because they'd be installed on stock we sell. Progress arrives on `/api/qc-agent/<code>/lenovo` into `background_results.lenovo_install`, which `/live` preserves. Untested on a real Lenovo until the first run.
+
+## 2026-12-02 — Troubleshoot for customers' computers; HP and Dell catalogs
+
+**Troubleshoot (phase 1).** The same engine runs with `options.mode = 'troubleshoot'`.
+- Owner decisions: start from a repair job or standalone (attach later); diagnose first, nothing changes until Fix; Windows and Mac.
+- Diagnosis is pure rules in `lib/qc-agent/troubleshoot.ts`, over the report's new per-feature `devices` (Device Manager code + driver), `privacy`, `services` and `wifi_radio`, plus the test-page answers.
+- Fixes are a fixed whitelist (`isAllowedFix`), sent only when the server's own diagnosis proposes them, and re-checked by the script.
+- Save to repair job only appends to `solution_description`.
+- The end-to-end test writes to no real repair job, and audit rows are never deleted: the job summary is a pure function tested on its own.
+
+**HP and Dell (phase 2).** `$lenScan` became one maker step for Lenovo, HP and Dell, with a shared checksum-verified installer.
+- HP uses the HP Image Assistant reference CAB plus each softpaq's `.cva`.
+- Dell uses the Dell Command Update index, then the per-model catalog. Matching is on the `VEN&DEV` pair, because Dell lists audio codecs as PCI while Windows shows them under `HDAUDIO\`.
+- Checked against the real catalogs: EliteBook 840 G5 → Hotkey, Universal Camera, Conexant audio, Intel graphics and Wi-Fi, BIOS 01.31; Latitude 5400 → BIOS 1.43.1, Intel graphics, Realtek audio and card reader. Downloaded files matched the catalogs' SHA-256 for both makers.
+- Duplicate packages for one chip (two HP camera drivers, two Dell graphics drivers) keep only the newest.
+- Other brands get Windows Update plus a support link.

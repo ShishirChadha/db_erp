@@ -21,7 +21,7 @@ sources:
   - apps/erp/app/api/asset-ledger/[id]/reassign-sku/route.ts
   - apps/erp/app/api/stock-intake/[id]/route.ts
   - supabase/migrations/20261111_rls_lockdown.sql
-updated: 2026-11-25
+updated: 2026-12-02
 ---
 
 ## The three roles
@@ -184,6 +184,12 @@ backup and restore, audit restore, dropdown edit / delete, the staff roster.
 may adopt Auto Check's naming for the SKU that run matched, which merges the old
 SKU into the new one and switches its old model name off in the dropdown. See
 **merge-duplicate-skus** → From Auto Check.
+
+*Troubleshoot (2026-12-02):* the Troubleshoot page and the Repair Job →
+Troubleshoot button need the **repair_jobs** page (or new_entry). Running fixes on
+the customer's computer needs the same; attaching a run to a job and saving the
+result onto the job need the **repair_jobs edit** grant. A troubleshoot run is
+never stocked in or QC'd, so it grants nothing on stock.
 
 **Manager role** adds, on top of an employee: submitting a purchase order, deleting /
 assigning / reassigning / merging lead sets, and (with the Attendance checkbox)

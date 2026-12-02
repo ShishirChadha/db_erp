@@ -7,7 +7,7 @@ routes: []
 keywords: [rules, policy, invariant, must not, redaction, cost price, vendor, margin, approval, employee entry, immediately real, numbering, appointment number generation]
 sources:
   - CLAUDE.md
-updated: 2026-12-01
+updated: 2026-12-02
 ---
 
 ## Entries are immediately real — there is no owner-approval gate
@@ -142,11 +142,19 @@ units and history all move). Whoever runs Auto Check may do this. It is the only
 non-owner merge, and it is limited to the SKU that run matched.
 
 **Firmware is never flashed without a person (2026-12-01):** Auto Check installs
-missing drivers (Windows Update, and Lenovo's own catalog on Lenovos) on its own,
+missing drivers (Windows Update, and the maker's own catalog on Lenovo, HP and
+Dell) on its own,
 but a BIOS or firmware update only when someone ticks it on the review screen;
 the laptop first checks the charger is in, the battery is at least 30%, and
 pauses BitLocker. Windows updates are only listed, never installed. Every
-Lenovo download is checked against Lenovo's published checksum.
+maker download (Lenovo, HP, Dell) is checked against the maker's published
+checksum.
+
+**A customer's computer is diagnosed before anything changes (2026-12-02):**
+Troubleshoot reads a repair-job or walk-in computer and changes nothing until
+the technician presses Fix. Only a fixed list of fixes exists, and only ones
+the diagnosis proposed can be sent. A troubleshoot run is never stocked in,
+QC'd or merged, and saving it to a repair job only adds to the job's notes.
 
 ## A shared document link opens one document, nothing more (2026-11-24)
 

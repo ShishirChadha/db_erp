@@ -698,20 +698,22 @@ $bgFile = Join-Path $env:TEMP ('dbqc_' + $Code + '.json')
 $diskPath = Join-Path $env:TEMP ('dbqc_' + $Code + '_disk.bin')
 Q { Remove-Item $bgFile -Force }
 
-# Lenovo updates, from Lenovo's own per-model catalog (the list Lenovo System
-# Update reads): https://download.lenovo.com/catalog/<machine type>_Win10.xml.
-# Each package says which hardware and BIOS it is for, how to tell it is
-# already installed and how to install it silently. Nothing of Lenovo's is
-# installed to read it. Modes:
+# Maker updates (Lenovo, HP, Dell), from each maker's own official catalog:
+#   Lenovo: download.lenovo.com/catalog/<machine type>_Win10|Win11.xml + package descriptors
+#   HP:     hpia.hpcloud.hp.com/ref/<board>/<board>_64_<os>.<release>.cab + each softpaq's .cva
+#   Dell:   downloads.dell.com/catalog/CatalogIndexPC.cab -> the model's catalog (by system SKU)
+# Each says which hardware / BIOS a package fits and how to tell it's installed.
+# Nothing of the makers' tools is installed. Modes:
 #   list     - only work out what is available
-#   drivers  - also install every available driver / utility (never BIOS/firmware)
-#   selected - install exactly $pick (ids chosen on the ERP screen, may include
-#              the BIOS, which goes last because Lenovo's flasher restarts the PC)
-# Every download is checked against the descriptor's SHA-1 / SHA-256.
+#   drivers  - also install every available driver (never BIOS/firmware)
+#   selected - install exactly $pick (ids chosen on the ERP screen; BIOS/firmware
+#              go last because their flashers restart the computer)
+# Every download is checked against the catalog's SHA-1 / SHA-256.
+# (The variable keeps its first name, $lenScan, because the plumbing uses it.)
 $lenScan = {
   param($mode, $pick, $base, $code)
   $ErrorActionPreference = 'SilentlyContinue'
-  $o = [ordered]@{ mt = $null; catalog = $null; error = $null; bios = $null; packages = @(); results = @(); reboot_required = $false; state = 'done' }
+  $o = [ordered]@{ vendor = $null; mt = $null; catalog = $null; error = $null; bios = $null; packages = @(); results = @(); reboot_required = $false; state = 'done' }
   function Progress($text) {
     if (-not $base) { return }
     $body = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject ([ordered]@{ progress = $text; results = $o.results }) -Depth 5 -Compress))
@@ -719,22 +721,14 @@ $lenScan = {
   }
   try {
     $cs = Get-CimInstance Win32_ComputerSystem
-    if ("$($cs.Manufacturer)" -notmatch 'LENOVO') { $o.error = 'not a Lenovo'; return $o }
-    $model = "$($cs.Model)".Trim()
-    if ($model.Length -lt 4) { $o.error = 'unknown machine type'; return $o }
-    $mt = $model.Substring(0, 4).ToUpper()
-    $o.mt = $mt
+    $man = "$($cs.Manufacturer)".Trim()
     $build = [int](Get-CimInstance Win32_OperatingSystem).BuildNumber
-    $win = 'Win10'
-    if ($build -ge 22000) { $win = 'Win11' }
     $is64 = [Environment]::Is64BitOperatingSystem
     $biosLevel = "$((Get-CimInstance Win32_BIOS).SMBIOSBIOSVersion)".Trim()
     $o.bios = $biosLevel
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $wc = New-Object Net.WebClient
     $wc.Encoding = [Text.Encoding]::UTF8
-    $o.catalog = 'https://download.lenovo.com/catalog/' + $mt + '_' + $win + '.xml'
-    $cat = [xml]($wc.DownloadString($o.catalog).TrimStart([char]0xFEFF))
 
     $hw = New-Object System.Collections.Generic.List[string]
     foreach ($d in (Get-CimInstance Win32_PnPEntity)) { foreach ($h in (@($d.HardwareID) + @($d.CompatibleID))) { if ($h) { $hw.Add("$h".ToUpper()) } } }
@@ -760,94 +754,306 @@ $lenScan = {
       foreach ($x in $list) { $u = "$x".ToUpper(); foreach ($k in $drv.Keys) { if ($k.StartsWith($u)) { $v = $drv[$k]; if (-not $best -or (VerGe $v $best)) { $best = $v } } } }
       return $best
     }
-    function LevelMatch($pats) { foreach ($p in $pats) { $re = '^' + ([regex]::Escape("$p")).Replace('\*', '.*'); if ($biosLevel -match $re) { return $true } }; return $false }
-    $vb = @{ '1507' = 10240; '1511' = 10586; '1607' = 14393; '1703' = 15063; '1709' = 16299; '1803' = 17134; '1809' = 17763; '1903' = 18362; '1909' = 18363; '2004' = 19041 }
-    function TitleFits($t) {
-      if ($is64 -and $t -match '\[32\]') { return $false }
-      if ((-not $is64) -and $t -match '\[64\]') { return $false }
-      $m = [regex]::Match($t, '(\d{4}) (or earlier|or older|only|or later)', 'IgnoreCase')
-      if ($m.Success -and $vb.ContainsKey($m.Groups[1].Value)) {
-        $b = $vb[$m.Groups[1].Value]; $w = $m.Groups[2].Value.ToLower()
-        if (($w -eq 'or earlier' -or $w -eq 'or older') -and $build -gt $b) { return $false }
-        if ($w -eq 'only' -and $build -ne $b) { return $false }
-        if ($w -eq 'or later' -and $build -lt $b) { return $false }
-      }
-      return $true
+    function PresentToken($list) { foreach ($x in $list) { foreach ($h in $hw) { if ($h.Contains($x)) { return $true } } }; return $false }
+    function InstalledToken($list) {
+      $best = $null
+      foreach ($x in $list) { foreach ($k in $drv.Keys) { if ($k.Contains($x)) { $v = $drv[$k]; if (-not $best -or (VerGe $v $best)) { $best = $v } } } }
+      return $best
     }
-    function InstallPkg($dx, $loc) {
-      $root = $loc.Substring(0, $loc.LastIndexOf('/') + 1)
-      $f = $dx.SelectSingleNode('/Package/Files/Installer/File')
-      $name = "$($f.Name)".Trim()
-      $crc = "$($f.CRC)".Trim().ToUpper()
-      if (-not $name) { return 'no installer listed' }
-      $dir = $env:SystemDrive + '\dbqc_len\' + "$($dx.Package.id)"
+    function LevelMatch($pats) { foreach ($p in $pats) { $re = '^' + ([regex]::Escape("$p")).Replace('\*', '.*'); if ($biosLevel -match $re) { return $true } }; return $false }
+    # A maker catalog that ships as a CAB: download, open with Windows' own expand.exe, return the XML.
+    function CabXml($url, $name) {
+      $dir = $env:SystemDrive + '\dbqc_cat\' + $name
       New-Item -ItemType Directory -Force -Path $dir | Out-Null
-      $exe = Join-Path $dir $name
-      try { $wc.DownloadFile($root + $name, $exe) } catch { return 'download failed' }
+      $cab = Join-Path $dir 'c.cab'
+      $wc.DownloadFile($url, $cab)
+      & expand.exe $cab -F:* $dir | Out-Null
+      $f = Get-ChildItem -Path $dir -Filter *.xml | Select-Object -First 1
+      if (-not $f) { return $null }
+      return [xml]([IO.File]::ReadAllText($f.FullName))
+    }
+    # The one installer for every maker: download, checksum, extract, silent install, exit code.
+    function InstallSpec($s) {
+      $dir = $env:SystemDrive + '\dbqc_upd\' + $s.id
+      New-Item -ItemType Directory -Force -Path $dir | Out-Null
+      $exe = Join-Path $dir $s.file
+      try { $wc.DownloadFile($s.url, $exe) } catch { return 'download failed' }
+      $hash = "$($s.hash)".Trim().ToUpper()
       $alg = 'SHA256'
-      if ($crc.Length -eq 40) { $alg = 'SHA1' }
-      if (-not $crc -or (Get-FileHash -Path $exe -Algorithm $alg).Hash.ToUpper() -ne $crc) { Remove-Item $exe -Force; return 'checksum did not match - not installed' }
-      $ext = "$($dx.SelectSingleNode('/Package/ExtractCommand').InnerText)".Replace('%PACKAGEPATH%', $dir).Trim()
-      if ($ext) { $p1 = Start-Process -FilePath 'cmd.exe' -ArgumentList ('/c ' + $ext) -WorkingDirectory $dir -Wait -PassThru -WindowStyle Hidden }
-      $ins = $dx.SelectSingleNode('/Package/Install')
-      $cmd = "$($ins.SelectSingleNode('Cmdline').InnerText)".Replace('%PACKAGEPATH%', $dir).Trim()
+      if ($hash.Length -eq 40) { $alg = 'SHA1' }
+      if (-not $hash -or (Get-FileHash -Path $exe -Algorithm $alg).Hash.ToUpper() -ne $hash) { Remove-Item $exe -Force; return 'checksum did not match - not installed' }
+      if ($s.extract) { $p1 = Start-Process -FilePath 'cmd.exe' -ArgumentList ('/c ' + "$($s.extract)".Replace('%PACKAGEPATH%', $dir)) -WorkingDirectory $dir -Wait -PassThru -WindowStyle Hidden }
+      $cmd = "$($s.cmd)".Replace('%PACKAGEPATH%', $dir).Trim()
       if (-not $cmd) { return 'no install command' }
-      $rcs = @("$($ins.rc)".Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-      if (-not $rcs.Count) { $rcs = @('0') }
       $p2 = Start-Process -FilePath 'cmd.exe' -ArgumentList ('/c ' + $cmd) -WorkingDirectory $dir -Wait -PassThru -WindowStyle Hidden
-      if ($rcs -contains "$($p2.ExitCode)") { return 'ok' }
+      if (@($s.rcs) -contains "$($p2.ExitCode)") { return 'ok' }
       return ('installer returned ' + $p2.ExitCode)
     }
-
+    function Want($item) {
+      if ($item.status -ne 'available') { return $false }
+      if ($mode -eq 'drivers' -and $item.kind -eq 'driver') { return $true }
+      if ($mode -eq 'selected' -and (@($pick) -contains $item.id)) { return $true }
+      return $false
+    }
     $todo = @()
-    foreach ($pkgRef in $cat.packages.package) {
-      $loc = "$($pkgRef.location)".Trim()
-      $dx = $null
-      try { $dx = [xml]($wc.DownloadString($loc).TrimStart([char]0xFEFF)) } catch {}
-      if (-not $dx) { continue }
-      $pk = $dx.Package
-      $title = "$($dx.SelectSingleNode('/Package/Title/Desc').InnerText)".Trim()
-      $ptype = "$($dx.SelectSingleNode('/Package/PackageType').type)"
-      $isBios = ("$($pk.name)" -like 'BIOS_*') -or $ptype -eq '3'
-      $isFw = (-not $isBios) -and ($ptype -eq '4' -or "$($pkgRef.category)" -match 'Firmware' -or $title -match 'Firmware')
-      $kind = 'driver'
-      if ($isBios) { $kind = 'bios' } elseif ($isFw) { $kind = 'firmware' }
-      $item = [ordered]@{ id = "$($pk.id)"; title = $title; version = "$($pk.version)"; category = "$($pkgRef.category)"; kind = $kind; status = 'not_applicable'; installed = $null; reason = $null }
-      if (-not (TitleFits $title)) { $item.reason = 'not for this Windows'; $o.packages += $item; continue }
-      $deps = @($dx.SelectNodes('/Package/Dependencies/And/_Driver/HardwareID | /Package/Dependencies/And/_PnPID | /Package/Dependencies/And/Or/_PnPID | /Package/Dependencies/And/Or/_Driver/HardwareID | /Package/Dependencies/_PnPID | /Package/Dependencies/_Driver/HardwareID') | ForEach-Object { $_.InnerText.Trim() })
-      $vers = @($dx.SelectNodes('/Package/DetectVersion/_PnPID') | ForEach-Object { $_.InnerText.Trim() })
-      $levels = @($dx.SelectNodes('/Package/Dependencies/And/_Bios/Level | /Package/Dependencies/_Bios/Level') | ForEach-Object { $_.InnerText.Trim() })
-      $present = $true
-      if ($deps.Count) { $present = Present $deps } elseif ($vers.Count) { $present = Present $vers }
-      if (-not $present) { $item.reason = 'hardware not in this laptop'; $o.packages += $item; continue }
-      if ($levels.Count -and -not (LevelMatch $levels)) { $item.reason = 'not for this BIOS version'; $o.packages += $item; continue }
-      if ($isBios) {
-        $done = @($dx.SelectNodes('/Package/DetectInstall//_Bios/Level') | ForEach-Object { $_.InnerText.Trim() })
-        $item.installed = $biosLevel
-        if ($done.Count -and (LevelMatch $done)) { $item.status = 'up_to_date' } else { $item.status = 'available' }
-      } else {
-        $det = @($dx.SelectNodes('/Package/DetectInstall//_Driver/HardwareID') | ForEach-Object { $_.InnerText.Trim() })
-        $need = "$($dx.SelectSingleNode('/Package/DetectInstall//_Driver/Version').InnerText)".Trim().TrimEnd('^')
-        if ($det.Count -and $need) {
-          $have = InstalledVer $det
+
+    if ($man -match 'LENOVO') {
+      # ---------------- Lenovo: per-model catalog + package descriptors ----------------
+      $o.vendor = 'lenovo'
+      $model = "$($cs.Model)".Trim()
+      if ($model.Length -lt 4) { $o.error = 'unknown machine type'; return $o }
+      $mt = $model.Substring(0, 4).ToUpper()
+      $o.mt = $mt
+      $win = 'Win10'
+      if ($build -ge 22000) { $win = 'Win11' }
+      $o.catalog = 'https://download.lenovo.com/catalog/' + $mt + '_' + $win + '.xml'
+      $cat = [xml]($wc.DownloadString($o.catalog).TrimStart([char]0xFEFF))
+      $vb = @{ '1507' = 10240; '1511' = 10586; '1607' = 14393; '1703' = 15063; '1709' = 16299; '1803' = 17134; '1809' = 17763; '1903' = 18362; '1909' = 18363; '2004' = 19041 }
+      foreach ($pkgRef in $cat.packages.package) {
+        $loc = "$($pkgRef.location)".Trim()
+        $dx = $null
+        try { $dx = [xml]($wc.DownloadString($loc).TrimStart([char]0xFEFF)) } catch {}
+        if (-not $dx) { continue }
+        $pk = $dx.Package
+        $title = "$($dx.SelectSingleNode('/Package/Title/Desc').InnerText)".Trim()
+        $ptype = "$($dx.SelectSingleNode('/Package/PackageType').type)"
+        $isBios = ("$($pk.name)" -like 'BIOS_*') -or $ptype -eq '3'
+        $isFw = (-not $isBios) -and ($ptype -eq '4' -or "$($pkgRef.category)" -match 'Firmware' -or $title -match 'Firmware')
+        $kind = 'driver'
+        if ($isBios) { $kind = 'bios' } elseif ($isFw) { $kind = 'firmware' }
+        $item = [ordered]@{ id = "$($pk.id)"; title = $title; version = "$($pk.version)"; category = "$($pkgRef.category)"; kind = $kind; status = 'not_applicable'; installed = $null; reason = $null }
+        $fits = $true
+        if ($is64 -and $title -match '\[32\]') { $fits = $false }
+        if ((-not $is64) -and $title -match '\[64\]') { $fits = $false }
+        $m = [regex]::Match($title, '(\d{4}) (or earlier|or older|only|or later)', 'IgnoreCase')
+        if ($m.Success -and $vb.ContainsKey($m.Groups[1].Value)) {
+          $b = $vb[$m.Groups[1].Value]; $w = $m.Groups[2].Value.ToLower()
+          if (($w -eq 'or earlier' -or $w -eq 'or older') -and $build -gt $b) { $fits = $false }
+          if ($w -eq 'only' -and $build -ne $b) { $fits = $false }
+          if ($w -eq 'or later' -and $build -lt $b) { $fits = $false }
+        }
+        if (-not $fits) { $item.reason = 'not for this Windows'; $o.packages += $item; continue }
+        $deps = @($dx.SelectNodes('/Package/Dependencies/And/_Driver/HardwareID | /Package/Dependencies/And/_PnPID | /Package/Dependencies/And/Or/_PnPID | /Package/Dependencies/And/Or/_Driver/HardwareID | /Package/Dependencies/_PnPID | /Package/Dependencies/_Driver/HardwareID') | ForEach-Object { $_.InnerText.Trim() })
+        $vers = @($dx.SelectNodes('/Package/DetectVersion/_PnPID') | ForEach-Object { $_.InnerText.Trim() })
+        $levels = @($dx.SelectNodes('/Package/Dependencies/And/_Bios/Level | /Package/Dependencies/_Bios/Level') | ForEach-Object { $_.InnerText.Trim() })
+        $present = $true
+        if ($deps.Count) { $present = Present $deps } elseif ($vers.Count) { $present = Present $vers }
+        if (-not $present) { $item.reason = 'hardware not in this computer'; $o.packages += $item; continue }
+        if ($levels.Count -and -not (LevelMatch $levels)) { $item.reason = 'not for this BIOS version'; $o.packages += $item; continue }
+        if ($isBios) {
+          $done = @($dx.SelectNodes('/Package/DetectInstall//_Bios/Level') | ForEach-Object { $_.InnerText.Trim() })
+          $item.installed = $biosLevel
+          if ($done.Count -and (LevelMatch $done)) { $item.status = 'up_to_date' } else { $item.status = 'available' }
+        } else {
+          $det = @($dx.SelectNodes('/Package/DetectInstall//_Driver/HardwareID') | ForEach-Object { $_.InnerText.Trim() })
+          $need = "$($dx.SelectSingleNode('/Package/DetectInstall//_Driver/Version').InnerText)".Trim().TrimEnd('^')
+          if ($det.Count -and $need) {
+            $have = InstalledVer $det
+            $item.installed = $have
+            if ($have -and (VerGe $have $need)) { $item.status = 'up_to_date' } else { $item.status = 'available' }
+          } else { $item.status = 'unknown'; $item.reason = 'Lenovo checks this one in a way Auto Check does not read' }
+        }
+        $o.packages += $item
+        if (Want $item) {
+          $f = $dx.SelectSingleNode('/Package/Files/Installer/File')
+          $ins = $dx.SelectSingleNode('/Package/Install')
+          $rcs = @("$($ins.rc)".Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+          if (-not $rcs.Count) { $rcs = @('0') }
+          $spec = [ordered]@{ id = $item.id; file = "$($f.Name)".Trim(); url = $loc.Substring(0, $loc.LastIndexOf('/') + 1) + "$($f.Name)".Trim(); hash = "$($f.CRC)"
+            extract = "$($dx.SelectSingleNode('/Package/ExtractCommand').InnerText)".Trim(); cmd = "$($ins.SelectSingleNode('Cmdline').InnerText)".Trim(); rcs = $rcs
+            reboot = ("$($dx.SelectSingleNode('/Package/Reboot').type)" -ne '0') }
+          $todo += ,@($item, $spec)
+        }
+      }
+    } elseif ($man -match '^HP|Hewlett') {
+      # ---------------- HP: HP Image Assistant reference + each softpaq's CVA ----------------
+      $o.vendor = 'hp'
+      $board = "$((Get-CimInstance Win32_BaseBoard).Product)".Trim().ToLower()
+      $o.mt = $board.ToUpper()
+      if (-not $board) { $o.error = 'HP board ID not found'; return $o }
+      $osv = '10.0'
+      if ($build -ge 22000) { $osv = '11.0' }
+      $dv = "$((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').DisplayVersion)".ToLower()
+      $rels = @($dv)
+      if ($osv -eq '11.0') { $rels += @('24h2', '23h2', '22h2', '21h2') } else { $rels += @('22h2', '21h2', '21h1', '2009') }
+      $x = $null
+      foreach ($rel in ($rels | Where-Object { $_ } | Select-Object -Unique)) {
+        $u = 'https://hpia.hpcloud.hp.com/ref/' + $board + '/' + $board + '_64_' + $osv + '.' + $rel + '.cab'
+        try { $x = CabXml $u ('hp_' + $rel) } catch { $x = $null }
+        if ($x) { $o.catalog = $u; break }
+      }
+      if (-not $x) { $o.error = 'HP has no update list for this model (' + $o.mt + ')'; return $o }
+      $osTag = 'WT64_' + $dv.ToUpper()
+      if ($osv -eq '11.0') { $osTag = 'W11_' + $dv.ToUpper() }
+      function CvaSection($text, $name) {
+        $mm = [regex]::Match($text, '(?ms)^\[' + [regex]::Escape($name) + '\]\s*$(.*?)(?=^\[|\z)')
+        if (-not $mm.Success) { return @() }
+        return @($mm.Groups[1].Value -split '\r?\n' | Where-Object { $_ -match '\S' -and $_ -notmatch '^\s*;' })
+      }
+      $cands = @()
+      foreach ($u in @($x.ImagePal.Solutions.UpdateInfo)) {
+        $cat = "$($u.Category)"
+        if (-not ($cat -match '^Driver' -or $cat -eq 'BIOS' -or ($cat -match '^Firmware'))) { continue }
+        $kind = 'driver'
+        if ($cat -eq 'BIOS') { $kind = 'bios' } elseif ($cat -match '^Firmware') { $kind = 'firmware' }
+        $item = [ordered]@{ id = "$($u.Id)"; title = "$($u.Name)"; version = "$($u.Version)"; category = $cat; kind = $kind; status = 'not_applicable'; installed = $null; reason = $null }
+        $cva = ''
+        try { $cva = $wc.DownloadString('https://' + "$($u.CvaUrl)") } catch {}
+        if (-not $cva) { $item.status = 'unknown'; $item.reason = 'could not read HP package details'; $o.packages += $item; continue }
+        $devs = @(CvaSection $cva 'Devices' | ForEach-Object { ($_ -split '=', 2)[0].Trim() } | Where-Object { $_ })
+        if ($kind -eq 'bios') {
+          $rom = @(CvaSection $cva 'DetailFileInformation' | Where-Object { $_ -match '=ROM,' }) | Select-Object -First 1
+          $fam = $null
+          if ($rom) { $fam = ("$rom" -split ',')[1].Trim() }
+          $item.installed = $biosLevel
+          if (-not $fam -or $biosLevel -notmatch ('^' + [regex]::Escape($fam) + '\b')) { $item.reason = 'not for this BIOS family'; $o.packages += $item; continue }
+          $cur = [regex]::Match($biosLevel, '(\d+\.\d+(\.\d+)?)').Groups[1].Value
+          if ($cur -and (VerGe $cur $item.version)) { $item.status = 'up_to_date' } else { $item.status = 'available' }
+        } else {
+          if (-not $devs.Count) { $item.status = 'unknown'; $item.reason = 'HP lists no hardware for it'; $o.packages += $item; continue }
+          if (-not (Present $devs)) { $item.reason = 'hardware not in this computer'; $o.packages += $item; continue }
+          $lines = @(CvaSection $cva 'DetailFileInformation')
+          $line = @($lines | Where-Object { $_ -match (',' + [regex]::Escape($osTag) + '\s*$') }) | Select-Object -First 1
+          if (-not $line) { $line = $lines | Select-Object -First 1 }
+          $have = $null; $need = $null
+          if ($line -and "$line".Contains('=')) {
+            $fn = ("$line" -split '=', 2)[0].Trim()
+            $parts = @((("$line" -split '=', 2)[1]) -split ',')
+            $dirp = $parts[0].Replace('<WINDIR>', $env:windir).Replace('<DRIVERS>', $env:windir + '\System32\drivers').Replace('<PROGRAMFILES>', $env:ProgramFiles).Replace('<PROGRAMFILESDIR>', $env:ProgramFiles)
+            if ($parts.Count -ge 5) { try { $need = (@($parts[1..4] | ForEach-Object { [Convert]::ToInt32($_.Trim(), 16) }) -join '.') } catch { $need = $null } }
+            $fp = Join-Path $dirp $fn
+            if ($need -and (Test-Path $fp)) { $vi = (Get-Item $fp).VersionInfo; $have = '' + $vi.FileMajorPart + '.' + $vi.FileMinorPart + '.' + $vi.FileBuildPart + '.' + $vi.FilePrivatePart }
+          }
+          if ($have -and $need) {
+            $item.installed = $have
+            if (VerGe $have $need) { $item.status = 'up_to_date' } else { $item.status = 'available' }
+          } else {
+            $dvh = InstalledVer $devs
+            $item.installed = $dvh
+            if (-not $dvh) { $item.status = 'available' }
+            elseif ($item.version -match '^\d+(\.\d+)+$') { if (VerGe $dvh $item.version) { $item.status = 'up_to_date' } else { $item.status = 'available' } }
+            else { $item.status = 'unknown'; $item.reason = 'installed version cannot be compared' }
+          }
+        }
+        $cands += ,@($item, $u, $cva, $devs)
+      }
+      # Several HP packages can cover the same device (e.g. two camera driver
+      # versions): keep only the newest, so an older one never goes on top.
+      $claimed = @{}
+      foreach ($cd in @($cands | Sort-Object { (@(VerParts $_[0].version) | ForEach-Object { '{0:D12}' -f $_ }) -join '.' } -Descending)) {
+        $item = $cd[0]; $u = $cd[1]; $cva = $cd[2]; $devs = $cd[3]
+        if ($item.kind -eq 'driver' -and $item.status -eq 'available') {
+          $dup = $false
+          foreach ($dv2 in $devs) { if ($claimed.ContainsKey($dv2.ToUpper())) { $dup = $true } }
+          if ($dup) { $item.status = 'not_applicable'; $item.reason = 'a newer HP package covers the same hardware' }
+          else { foreach ($dv2 in $devs) { $claimed[$dv2.ToUpper()] = $true } }
+        }
+        $o.packages += $item
+        if (Want $item) {
+          $rcs = @(CvaSection $cva 'ReturnCode' | Where-Object { $_ -match '^\s*(\d+):SUCCESS' } | ForEach-Object { ($_ -split ':', 2)[0].Trim() })
+          if (-not $rcs.Count) { $rcs = @('0', '3010') }
+          $file = $item.id + '.exe'
+          $spec = [ordered]@{ id = $item.id; file = $file; url = 'https://' + "$($u.Url)"; hash = "$($u.SHA256)"
+            extract = ($file + ' /s /e /f "%PACKAGEPATH%"'); cmd = "$($u.SilentInstall)".Trim(); rcs = $rcs; reboot = $true }
+          $todo += ,@($item, $spec)
+        }
+      }
+    } elseif ($man -match 'Dell') {
+      # ---------------- Dell: Dell Command Update catalog (index -> per-model) ----------------
+      $o.vendor = 'dell'
+      $sku = "$((Get-ItemProperty 'HKLM:\HARDWARE\DESCRIPTION\System\BIOS').SystemSKU)".Trim().ToUpper()
+      if (-not $sku) { $sku = "$($cs.SystemSKUNumber)".Trim().ToUpper() }
+      $sku = $sku -replace '^0X', ''
+      $o.mt = $sku
+      if (-not $sku) { $o.error = 'Dell system ID not found'; return $o }
+      $idx = CabXml 'https://downloads.dell.com/catalog/CatalogIndexPC.cab' 'dell_index'
+      $path = $null
+      foreach ($g in @($idx.ManifestIndex.GroupManifest)) {
+        foreach ($mdl in @($g.SupportedSystems.Brand.Model)) { if ("$($mdl.systemID)".ToUpper() -eq $sku) { $path = "$($g.ManifestInformation.path)"; break } }
+        if ($path) { break }
+      }
+      if (-not $path) { $o.error = 'Dell has no update list for this model (' + $sku + ')'; return $o }
+      $o.catalog = 'https://downloads.dell.com/' + $path
+      $mx = CabXml $o.catalog 'dell_model'
+      $osPre = 'W10'
+      if ($build -ge 22000) { $osPre = 'W21' }
+      $best = @{}
+      foreach ($c in @($mx.Manifest.SoftwareComponent)) {
+        $type = "$($c.ComponentType.value)"
+        if ($type -ne 'DRVR' -and $type -ne 'BIOS' -and $type -ne 'FRMW') { continue }
+        $oses = @($c.SupportedOperatingSystems.OperatingSystem | ForEach-Object { "$($_.osCode)" })
+        if ($oses.Count -and -not @($oses | Where-Object { $_.StartsWith($osPre) }).Count) { continue }
+        $disp = @($c.Name.Display)[0]
+        $title = $(if ($disp -is [string]) { $disp } else { "$($disp.InnerText)" }).Trim()
+        # Dell gives chips as PCI vendor/device even when Windows shows them under
+        # HDAUDIO\ or similar, so match the VEN_xxxx&DEV_yyyy pair anywhere in the ID
+        # (the catalog is already this exact model's).
+        $ids = @()
+        foreach ($pi in @($c.SupportedDevices.Device.PCIInfo)) {
+          if (-not $pi -or -not $pi.vendorID) { continue }
+          $ids += ('VEN_' + $pi.vendorID + '&DEV_' + $pi.deviceID).ToUpper()
+        }
+        $kind = 'driver'
+        if ($type -eq 'BIOS') { $kind = 'bios' } elseif ($type -eq 'FRMW') { $kind = 'firmware' }
+        if ($kind -ne 'bios') {
+          if (-not $ids.Count) { continue }
+          if (-not (PresentToken $ids)) { continue }
+        }
+        $key = "$(@($c.SupportedDevices.Device)[0].componentID)"
+        if (-not $key) { $key = $title }
+        $ver = "$($c.vendorVersion)"
+        if ($best.ContainsKey($key) -and (VerGe $best[$key].v $ver)) { continue }
+        $sha = @($c.Cryptography.Hash | Where-Object { $_.algorithm -eq 'SHA256' })[0]
+        $best[$key] = @{ v = $ver; c = $c; title = $title; kind = $kind; ids = $ids; sha = $(if ($sha -is [string]) { $sha } else { "$($sha.'#text')" }) }
+      }
+      # Two catalog entries for the same chip (e.g. two Intel graphics packages):
+      # keep only the newest, so an older driver never goes on top of a newer one.
+      $claimed = @{}
+      $keep = @()
+      # Versions sort as zero-padded numbers, not text (so 27.20 beats 6.0).
+      foreach ($k in @($best.Keys | Sort-Object { (@(VerParts $best[$_].v) | ForEach-Object { '{0:D12}' -f $_ }) -join '.' } -Descending)) {
+        $b = $best[$k]
+        if ($b.kind -eq 'driver') {
+          $dup = $false
+          foreach ($id in $b.ids) { if ($claimed.ContainsKey($id) -and (VerGe $claimed[$id] $b.v)) { $dup = $true } }
+          if ($dup) { continue }
+          foreach ($id in $b.ids) { $claimed[$id] = $b.v }
+        }
+        $keep += $k
+      }
+      foreach ($k in $keep) {
+        $b = $best[$k]
+        $c = $b.c
+        $item = [ordered]@{ id = "$($c.packageID)"; title = $b.title; version = $b.v; category = "$($c.Category.value)"; kind = $b.kind; status = 'available'; installed = $null; reason = $null }
+        if ($b.kind -eq 'bios') {
+          $item.installed = $biosLevel
+          if (VerGe $biosLevel $b.v) { $item.status = 'up_to_date' }
+        } else {
+          $have = InstalledToken $b.ids
           $item.installed = $have
-          if ($have -and (VerGe $have $need)) { $item.status = 'up_to_date' } else { $item.status = 'available' }
-        } else { $item.status = 'unknown'; $item.reason = 'Lenovo checks this one in a way Auto Check does not read' }
+          if ($have -and (VerGe $have $b.v)) { $item.status = 'up_to_date' }
+        }
+        $o.packages += $item
+        if (Want $item) {
+          $p = "$($c.path)"
+          $file = Split-Path $p -Leaf
+          $cmd = '"%PACKAGEPATH%\' + $file + '" /s'
+          if ($b.kind -eq 'bios') { $cmd += ' /r' }
+          $spec = [ordered]@{ id = $item.id; file = $file; url = 'https://downloads.dell.com/' + $p; hash = $b.sha; extract = $null; cmd = $cmd; rcs = @('0', '2', '3', '6'); reboot = $true }
+          $todo += ,@($item, $spec)
+        }
       }
-      $o.packages += $item
-      $want = $false
-      if ($item.status -eq 'available') {
-        if ($mode -eq 'drivers' -and $kind -eq 'driver') { $want = $true }
-        if ($mode -eq 'selected' -and (@($pick) -contains $item.id)) { $want = $true }
-      }
-      if ($want) { $todo += ,@($item, $dx, $loc) }
+    } else {
+      $o.vendor = 'other'
+      $o.error = 'no maker catalog'
+      return $o
     }
 
-    # Drivers first, BIOS last (its flasher restarts the laptop).
-    $ordered = @($todo | Where-Object { $_[0].kind -ne 'bios' }) + @($todo | Where-Object { $_[0].kind -eq 'bios' })
+    # Drivers first, BIOS / firmware last (their flashers restart the computer).
+    $ordered = @($todo | Where-Object { $_[0].kind -eq 'driver' }) + @($todo | Where-Object { $_[0].kind -ne 'driver' })
     foreach ($t in $ordered) {
       $item = $t[0]
-      if ($item.kind -eq 'bios') {
+      if ($item.kind -ne 'driver') {
         Add-Type -AssemblyName System.Windows.Forms
         $pw = [System.Windows.Forms.SystemInformation]::PowerStatus
         $pct = [int]([double]$pw.BatteryLifePercent * 100)
@@ -855,25 +1061,26 @@ $lenScan = {
         if ($pct -lt 30) { $o.results += [ordered]@{ id = $item.id; title = $item.title; result = ('not started: battery at ' + $pct + '%, needs 30%') }; continue }
         $blv = Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction SilentlyContinue
         if ($blv -and "$($blv.ProtectionStatus)" -eq 'On') { Suspend-BitLocker -MountPoint $env:SystemDrive -RebootCount 1 | Out-Null }
-        $o.results += [ordered]@{ id = $item.id; title = $item.title; result = 'flashing: the laptop restarts by itself - do not switch it off' }
+        $o.results += [ordered]@{ id = $item.id; title = $item.title; result = 'flashing: the computer restarts by itself - do not switch it off' }
         $o.state = 'bios'
-        Progress 'Updating the BIOS. The laptop will restart by itself. Do not switch it off.'
+        Progress 'Updating the BIOS / firmware. The computer will restart by itself. Do not switch it off.'
         Start-Sleep -Seconds 6
       } else {
         Progress ('Installing ' + $item.title)
       }
-      $res = InstallPkg $t[1] $t[2]
-      if ($item.kind -ne 'bios' -or $res -ne 'ok') {
+      $res = InstallSpec $t[1]
+      if ($item.kind -eq 'driver' -or $res -ne 'ok') {
         $o.results = @($o.results | Where-Object { $_.id -ne $item.id })
         $o.results += [ordered]@{ id = $item.id; title = $item.title; result = $res }
       }
-      $rb = "$($t[1].SelectSingleNode('/Package/Reboot').type)"
-      if ($res -eq 'ok' -and $rb -ne '0') { $o.reboot_required = $true }
+      if ($res -eq 'ok' -and $t[1].reboot) { $o.reboot_required = $true }
     }
-    Remove-Item ($env:SystemDrive + '\dbqc_len') -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item ($env:SystemDrive + '\dbqc_upd') -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item ($env:SystemDrive + '\dbqc_cat') -Recurse -Force -ErrorAction SilentlyContinue
   } catch { $o.error = $_.Exception.Message }
   $o
 }
+
 $lenScanText = $lenScan.ToString()
 
 # Windows Update scan, shared by the background job and "Check again".

@@ -158,6 +158,7 @@ export interface LenovoPackage {
   installed?: string | null; reason?: string | null
 }
 export interface LenovoScan {
+  vendor?: 'lenovo' | 'hp' | 'dell' | 'other' | null
   mt?: string | null; catalog?: string | null; error?: string | null; bios?: string | null
   packages?: LenovoPackage[]
   /** What this scan installed itself (mode 'drivers' in the background stage). */

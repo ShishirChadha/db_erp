@@ -5,6 +5,7 @@ import { agentCommand, isExpired, SESSION_COLUMNS, AUTO_CHECK_PAGES } from '@/li
 import { evaluateSession, type SessionRow } from '@/lib/qc-agent/evaluate'
 import { diagnose } from '@/lib/qc-agent/troubleshoot'
 import { platformOf } from '@/lib/qc-agent/parse'
+import { supportLink } from '@/lib/qc-agent/vendors'
 
 // What Windows Update found / installed, for the review screen's box. A
 // "Check again" search is newer than the background one.
@@ -30,8 +31,14 @@ function lenovoSummary(row: SessionRow) {
   const bg = (row.background_results || {}) as any
   const scan = bg.lenovo
   if (!scan || scan.error === 'not a Lenovo') return null
+  // No maker catalog (ASUS, Acer...): Windows Update only, plus the maker's support page.
+  if (scan.vendor === 'other') {
+    const man = (row.hardware_report as any)?.system?.manufacturer
+    return { vendor: 'other', manufacturer: man ?? null, support: supportLink(man), mt: null, error: null, bios: scan.bios ?? null, packages: [], background_results: [], install: null }
+  }
   const ok = new Set<string>([...(scan.results || []), ...(bg.lenovo_install?.results || [])].filter((r: any) => r.result === 'ok').map((r: any) => r.id))
   return {
+    vendor: scan.vendor || 'lenovo',
     mt: scan.mt ?? null,
     error: scan.error ?? null,
     bios: scan.bios ?? null,

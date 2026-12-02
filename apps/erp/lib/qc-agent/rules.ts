@@ -13,6 +13,7 @@
 import type { BackgroundResults, HardwareReport, InteractiveResults, LiveSnapshot, SessionOptions } from './types'
 import { CHECKS, checksFor, type CheckDef, type DeviceKind, type Platform } from './checklist'
 import { macModel } from './mac-models'
+import { VENDOR_LABEL } from './vendors'
 import { batteryHealth, batteryUnits, internalDisks, internalMonitor, isPlaceholderSerial, parseCpu } from './parse'
 
 export type VerdictState = 'pass' | 'fail' | 'na' | 'warn' | 'unknown' | 'pending' | 'missing'
@@ -334,21 +335,22 @@ function drivers(def: CheckDef, r: HardwareReport, bg: BackgroundResults | null,
   if (d?.skipped_reason) pre.push(`Driver install skipped: ${d.skipped_reason}.`)
   if (d?.install_skipped && d.found?.length) pre.push(`${d.found.length} driver(s) available on Windows Update, not installed (${d.install_skipped}).`)
   if (d?.firmware?.length) pre.push(`BIOS/firmware update available, NOT installed automatically: ${d.firmware.map((f) => f.title).join('; ')}. Install it yourself only with the charger plugged in.`)
-  // Lenovo's own catalog (hotkeys, power & battery, graphics...).
+  // The maker's own catalog (Lenovo / HP / Dell: hotkeys, power & battery, graphics...).
   const len = bg?.lenovo
+  const maker = VENDOR_LABEL[len?.vendor || 'lenovo'] || 'the maker'
   const lenOk = [...(len?.results || []), ...(bg?.lenovo_install?.results || [])].filter((x) => x.result === 'ok')
   const lenBad = [...(len?.results || []), ...(bg?.lenovo_install?.results || [])].filter((x) => x.result !== 'ok' && !x.result.startsWith('flashing'))
   const lenLeft = (len?.packages || []).filter((p) => p.kind === 'driver' && p.status === 'available' && !lenOk.some((o) => o.id === p.id))
-  if (lenOk.length) pre.push(`Installed from Lenovo: ${lenOk.map((x) => x.title).slice(0, 5).join('; ')}${lenOk.length > 5 ? '…' : ''}.`)
-  if (lenBad.length) pre.push(`Lenovo install problems: ${lenBad.map((x) => `${x.title} (${x.result})`).slice(0, 3).join('; ')}.`)
-  if (bg?.lenovo_install?.reboot_required) pre.push('Lenovo updates need a restart.')
+  if (lenOk.length) pre.push(`Installed from ${maker}: ${lenOk.map((x) => x.title).slice(0, 5).join('; ')}${lenOk.length > 5 ? '…' : ''}.`)
+  if (lenBad.length) pre.push(`${maker} install problems: ${lenBad.map((x) => `${x.title} (${x.result})`).slice(0, 3).join('; ')}.`)
+  if (bg?.lenovo_install?.reboot_required) pre.push(`${maker} updates need a restart.`)
   const lead = pre.length ? pre.join(' ') + ' ' : ''
   // A laptop that died mid-install must not block the save forever.
   const lenRunning = bg?.lenovo_install?.state === 'running' && Date.now() - Date.parse(bg.lenovo_install.at) < 30 * 60_000
-  if (lenRunning) return v(def, 'pending', `${lead}Installing Lenovo updates on the laptop…`)
+  if (lenRunning) return v(def, 'pending', `${lead}Installing maker updates on the laptop…`)
   if (d?.reboot_required || r.windows_update?.reboot_pending || bg?.lenovo_install?.reboot_required) return v(def, 'warn', `${lead}Restart the laptop to finish installing, then reconnect it and press Check again (or run Auto Test from the unit's page).`)
   if (basic) return v(def, 'warn', `${lead}No display driver (Microsoft Basic Display Adapter): brightness and external screens won't work properly. Install the graphics driver from the maker's site and re-check.`)
-  if (lenLeft.length) return v(def, 'warn', `${lead}${lenLeft.length} Lenovo driver(s) available, not installed: ${lenLeft.map((p) => p.title).slice(0, 4).join('; ')}. Tick them in the Lenovo updates box and press Install.`)
+  if (lenLeft.length) return v(def, 'warn', `${lead}${lenLeft.length} ${maker} driver(s) available, not installed: ${lenLeft.map((p) => p.title).slice(0, 4).join('; ')}. Tick them in the ${maker} updates box and press Install.`)
   const brightness = fresh ? d!.brightness_control_after : r.display?.brightness_control
   if (device === 'laptop' && brightness === false) {
     return v(def, 'warn', `${lead}Windows has no brightness control for the built-in screen, so Fn + brightness won't work. Usually a restart after a graphics-driver install fixes it; otherwise the maker's hotkey/graphics driver is missing. Restart, then Check again.`)

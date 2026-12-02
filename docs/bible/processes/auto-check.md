@@ -15,7 +15,7 @@ sources:
   - apps/erp/app/api/qc-agent/**
   - apps/erp/lib/qc-agent/**
   - apps/erp/components/qc-agent/**
-updated: 2026-11-25
+updated: 2026-12-02
 ---
 
 ## What this is
@@ -232,24 +232,30 @@ screen's **Windows Update** box lists drivers installed, drivers still
 available, pending Windows updates, firmware and whether a restart is needed, taking 1–2 minutes with
 no installs.
 
-## Lenovo updates (hotkeys, power & battery, BIOS)
+## Maker updates: Lenovo, HP, Dell (hotkeys, camera, audio, BIOS)
 
-On a Lenovo, after Windows Update the script reads **Lenovo's own update
-catalog** for its machine type (`download.lenovo.com/catalog/<MT>_Win10.xml`,
-the list Lenovo System Update uses; nothing of Lenovo's is installed). Each
-package's descriptor says which hardware and BIOS it fits, how to tell it's
-already installed, and its silent-install command; Auto Check follows those
-and verifies every download against the descriptor's SHA-1 / SHA-256.
-- **Drivers and utilities** (Lenovo Base Utility = Fn hotkeys, Power and
-  Battery driver, Lenovo's graphics build...) install automatically when
-  "Install missing drivers" is on.
-- **BIOS / firmware** are listed in the **Lenovo updates** box on the review
-  screen and installed only when ticked. Before flashing, the laptop checks
-  the charger is in and the battery is at least 30%, and pauses BitLocker for
-  one restart; Lenovo's flasher then restarts the laptop. Afterwards run the
-  line again and press Check again.
-- Anything still available can be ticked and installed from the same box; the
-  "All devices working" check names Lenovo drivers left uninstalled.
+After Windows Update the script reads the **maker's own update catalog**. It
+installs nothing of the maker's tools to do so.
+
+| Maker | Catalog (the one its own tool uses) | Fit and "already installed" |
+|---|---|---|
+| **Lenovo** | `download.lenovo.com/catalog/<MT>_Win10.xml` (System Update) | package descriptors |
+| **HP** | `hpia.hpcloud.hp.com/ref/<board>/<board>_64_<os>.<release>.cab` (HP Image Assistant) | each softpaq's `.cva`: `[Devices]` IDs, `[DetailFileInformation]` file version, BIOS family/version |
+| **Dell** | `downloads.dell.com/catalog/CatalogIndexPC.cab`, then the model's catalog by system SKU (Dell Command Update) | PCI vendor/device pair, driver version |
+
+- CABs are opened with Windows' own `expand.exe`.
+- Every download is verified against the catalog's SHA-1 / SHA-256. This was
+  checked on real HP and Dell files.
+- When several packages cover the same chip, only the newest is offered.
+- **Drivers** install automatically when "Install missing drivers" is on.
+- **BIOS / firmware** are listed in the maker's updates box and installed only
+  when ticked. The laptop first checks:
+  - the charger is in;
+  - the battery is at least 30%;
+  - BitLocker is paused for one restart.
+- **Other brands** (ASUS, Acer, MSI…) have no public catalog. They get Windows
+  Update, plus a link to the maker's support downloads
+  (`lib/qc-agent/vendors.ts`).
 
 ## Browser on Windows
 

@@ -61,7 +61,8 @@ The script runs only these, and only ones the diagnosis proposed:
   Frame Server;
 - switch the Wi-Fi adapter on;
 - network reset (needs a restart);
-- install drivers from Windows Update or the maker's catalog (never BIOS);
+- install drivers from Windows Update or the maker's catalog (Lenovo, HP,
+  Dell; never BIOS);
 - install Windows updates (opt-in; can take 20–60 minutes).
 
 Mac: restart the camera, sound or Bluetooth service; switch Wi-Fi on; install

@@ -7,6 +7,7 @@ import { Copy, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { apiFetch } from '@/lib/api-client'
 import { Checkbox } from '@/components/ui/checkbox'
+import { VENDOR_LABEL } from '@/lib/qc-agent/vendors'
 
 export interface WuItem { title: string; mb?: number; severity?: string; categories?: string }
 export interface WindowsUpdateBox {
@@ -22,6 +23,9 @@ export interface WindowsUpdateBox {
 
 export interface LenovoPkg { id: string; title: string; version: string; kind: 'driver' | 'bios' | 'firmware'; status: 'available' | 'up_to_date' | 'unknown' | 'installed'; installed?: string | null; reason?: string | null }
 export interface LenovoBox {
+  vendor?: 'lenovo' | 'hp' | 'dell' | 'other'
+  manufacturer?: string | null
+  support?: { name: string; url: string } | null
   mt: string | null; error: string | null; bios: string | null
   packages: LenovoPkg[]
   background_results: { id: string; title: string; result: string }[]
@@ -103,10 +107,22 @@ export function LenovoPanel({ lenovo, sessionId, connected, onRefresh }: { lenov
   const bgOk = lenovo.background_results.filter((r) => r.result === 'ok')
   const bgBad = lenovo.background_results.filter((r) => r.result !== 'ok')
   const tag = (p: LenovoPkg) => p.kind === 'bios' ? 'BIOS' : p.kind === 'firmware' ? 'Firmware' : 'Driver'
+  const maker = VENDOR_LABEL[lenovo.vendor || 'lenovo'] || 'Maker'
+  if (lenovo.vendor === 'other') {
+    return (
+      <div className="rounded-md border bg-card p-4 text-sm space-y-1">
+        <div className="font-semibold">Maker updates</div>
+        <p className="text-muted-foreground">{lenovo.manufacturer || 'This maker'} has no public update catalog, so drivers come from Windows Update (box above).</p>
+        {lenovo.support
+          ? <p>For BIOS or anything Windows Update lacks: <a className="underline text-primary" href={lenovo.support.url} target="_blank" rel="noreferrer">{lenovo.support.name} support downloads</a> (search by the serial number).</p>
+          : <p>For BIOS or anything Windows Update lacks, use the maker&apos;s support website with the serial number.</p>}
+      </div>
+    )
+  }
   return (
     <div className="rounded-md border bg-card p-4 text-sm space-y-2">
-      <div className="font-semibold">Lenovo updates {lenovo.mt && <span className="text-xs font-normal text-muted-foreground">(machine type {lenovo.mt}{lenovo.bios ? ` · BIOS ${lenovo.bios}` : ''})</span>}</div>
-      {lenovo.error && <p className="text-warning">Could not read Lenovo&apos;s update list: {lenovo.error}</p>}
+      <div className="font-semibold">{maker} updates {lenovo.mt && <span className="text-xs font-normal text-muted-foreground">({lenovo.vendor === 'hp' ? 'board' : lenovo.vendor === 'dell' ? 'system ID' : 'machine type'} {lenovo.mt}{lenovo.bios ? ` · BIOS ${lenovo.bios}` : ''})</span>}</div>
+      {lenovo.error && <p className="text-warning">Could not read {maker}&apos;s update list: {lenovo.error}</p>}
       {bgOk.length > 0 && <div><div className="font-medium text-success">Installed automatically ({bgOk.length})</div><ul className="list-disc pl-5">{bgOk.map((r) => <li key={r.id}>{r.title}</li>)}</ul></div>}
       {bgBad.length > 0 && <div><div className="font-medium text-destructive">Could not install</div><ul className="list-disc pl-5">{bgBad.map((r) => <li key={r.id}>{r.title} — {r.result}</li>)}</ul></div>}
       {lenovo.install && (
@@ -138,7 +154,7 @@ export function LenovoPanel({ lenovo, sessionId, connected, onRefresh }: { lenov
           {!connected && <span className="ml-2 text-xs text-muted-foreground">Laptop not connected — reconnect it first.</span>}
         </div>
       ) : (
-        !lenovo.error && <p className="text-muted-foreground">Everything Lenovo has for this laptop is installed and current.</p>
+        !lenovo.error && <p className="text-muted-foreground">Everything {maker} has for this computer is installed and current.</p>
       )}
     </div>
   )
