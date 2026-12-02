@@ -19,6 +19,7 @@ Owner always has full view + edit access everywhere; this table covers manager/e
 | Inventory > Accessories | if granted `accessories` | if granted `accessories` |
 | Operations > Live Stock | if granted `live_stock` | if granted `live_stock` |
 | Operations > Repair Jobs | if granted `repair_jobs` | if granted `repair_jobs` |
+| Operations > Troubleshoot | if granted `repair_jobs` | if granted `repair_jobs` |
 | Operations > Replacement Jobs | if granted `replacement_jobs` | if granted `replacement_jobs` |
 | Operations > Trade-ins | if granted `trade_ins` | if granted `trade_ins` |
 | Operations > Rentals | if granted `rentals` | if granted `rentals` |

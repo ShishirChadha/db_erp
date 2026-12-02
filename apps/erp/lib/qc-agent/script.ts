@@ -29,6 +29,10 @@ $Code = '__CODE__'
 $HeatTest = __HEAT__
 $InstallDrivers = __DRIVERS__
 $Reconnect = __RECONNECT__
+# 'qc' (our own stock) or 'troubleshoot' (a customer's computer: diagnose first,
+# change nothing until the technician presses Fix; no stress tests by default).
+$Mode = '__MODE__'
+$Stress = __STRESS__
 
 function Say($text, $color) { if ($color) { Write-Host $text -ForegroundColor $color } else { Write-Host $text } }
 function Q([scriptblock]$b) { try { & $b } catch { $null } }
@@ -52,9 +56,12 @@ function Post($path, $obj) {
 
 Clear-Host
 Say '==============================================' Cyan
-Say ('  Digitalbluez ERP - Auto Check   code ' + $Code) Cyan
+if ($Mode -eq 'troubleshoot') { Say ('  Digitalbluez - Troubleshoot   code ' + $Code) Cyan } else { Say ('  Digitalbluez ERP - Auto Check   code ' + $Code) Cyan }
 Say '==============================================' Cyan
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if ($Mode -eq 'troubleshoot') {
+  Say '  Diagnostics only. Nothing on this computer is changed until the technician presses Fix in the ERP.' Green
+}
 if (-not $isAdmin) {
   Say 'NOT running as administrator.' Yellow
   Say 'Disk wear, BitLocker and security-chip checks will be skipped.' Yellow
@@ -439,6 +446,34 @@ $r.computrace = [ordered]@{ windows_agent = $agent; wpbt_binary = (Test-Path (Jo
 $basic = @(Q { Get-CimInstance Win32_VideoController } | Where-Object { "$($_.Name)" -match 'Basic Display|Basic Render' -or "$($_.PNPDeviceID)" -match '^ROOT\\BASICDISPLAY' }).Count -gt 0
 $bc = @(Q { Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorBrightness }).Count
 $r.display = [ordered]@{ basic_adapter = $basic; brightness_control = ($bc -gt 0) }
+# Devices per feature (camera, audio, Wi-Fi, Bluetooth, keyboard, touchpad,
+# fingerprint, card reader, USB...), with Device Manager state and driver, so
+# Troubleshoot can tell "no driver / disabled" (software) from "not on the bus"
+# (hardware). Also camera/mic privacy switches and the services they need.
+$sigMap = @{}
+foreach ($sd in @(Q { Get-CimInstance Win32_PnPSignedDriver })) { if ($sd.DeviceID) { $sigMap["$($sd.DeviceID)".ToUpper()] = $sd } }
+$devClasses = 'Camera|Image|MEDIA|AudioEndpoint|Net|Bluetooth|Keyboard|Mouse|HIDClass|Biometric|SmartCardReader|SDHost|USB|Display|Monitor|Battery|DiskDrive|SCSIAdapter|HDC'
+$r.devices = @(Q { Get-CimInstance Win32_PnPEntity } | Where-Object { "$($_.PNPClass)" -match ('^(' + $devClasses + ')$') } | Select-Object -First 220 | ForEach-Object {
+  $sg = $sigMap["$($_.DeviceID)".ToUpper()]
+  [ordered]@{ name = "$($_.Name)"; class = "$($_.PNPClass)"; code = [int]$_.ConfigManagerErrorCode; id = "$($_.DeviceID)"
+    driver = $(if ($sg) { "$($sg.DriverVersion)" } else { $null }); provider = $(if ($sg) { "$($sg.DriverProviderName)" } else { $null }) }
+})
+function Consent($k) {
+  $out = [ordered]@{ user = $null; machine = $null }
+  $u = Q { (Get-ItemProperty ('HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\' + $k) -ErrorAction Stop).Value }
+  $m = Q { (Get-ItemProperty ('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\' + $k) -ErrorAction Stop).Value }
+  if ($u) { $out.user = "$u" }
+  if ($m) { $out.machine = "$m" }
+  $out
+}
+$r.privacy = [ordered]@{ camera = (Consent 'webcam'); microphone = (Consent 'microphone') }
+$r.services = [ordered]@{}
+foreach ($sn in 'Audiosrv', 'AudioEndpointBuilder', 'bthserv', 'WlanSvc', 'FrameServer') {
+  $sv = Q { Get-Service -Name $sn -ErrorAction Stop }
+  if ($sv) { $r.services[$sn] = [ordered]@{ status = "$($sv.Status)"; start = "$($sv.StartType)" } }
+}
+$wl = "$(Q { (& netsh.exe wlan show interfaces 2>$null | Out-String) })"
+$r.wifi_radio = $(if ($wl -match 'Software Off') { 'software_off' } elseif ($wl -match 'Hardware Off') { 'hardware_off' } elseif ($wl -match 'State\s*:') { 'on' } else { $null })
 $rbKeys = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')
 $r.windows_update = [ordered]@{ reboot_pending = (@($rbKeys | Where-Object { Test-Path $_ }).Count -gt 0) }
 $r.problem_devices = @(Q { Get-CimInstance Win32_PnPEntity } | Where-Object { $_.ConfigManagerErrorCode -ne 0 -and $_.ConfigManagerErrorCode -ne 45 } |
@@ -844,7 +879,7 @@ $lenScanText = $lenScan.ToString()
 # Windows Update scan, shared by the background job and "Check again".
 # Returns found drivers / Windows updates / firmware, and what it installed.
 $wuScan = {
-  param($install)
+  param($install, $installSoftware)
   $o = [ordered]@{ searched = $false; error = $null; found = @(); software = @(); firmware = @(); installed = @(); reboot_required = $false }
   try {
     $us = New-Object -ComObject Microsoft.Update.Session
@@ -861,9 +896,12 @@ $wuScan = {
         if ("$($u.DriverClass)" -match 'Firmware' -or "$($u.Title)" -match 'Firmware|BIOS') { $o.firmware += $item; continue }
         $o.found += $item
         if ($install) { if (-not $u.EulaAccepted) { try { $u.AcceptEula() } catch {} }; [void]$coll.Add($u) }
-      } else { $o.software += $item }
+      } else {
+        $o.software += $item
+        if ($installSoftware) { if (-not $u.EulaAccepted) { try { $u.AcceptEula() } catch {} }; [void]$coll.Add($u) }
+      }
     }
-    if ($install -and $coll.Count -gt 0) {
+    if (($install -or $installSoftware) -and $coll.Count -gt 0) {
       $dl = $us.CreateUpdateDownloader(); $dl.Updates = $coll; [void]$dl.Download()
       $inst = $us.CreateUpdateInstaller(); $inst.Updates = $coll
       $ir = $inst.Install()
@@ -878,8 +916,95 @@ $wuScan = {
 }
 $wuScanText = $wuScan.ToString()
 
+# Troubleshoot fixes: ONLY these actions, by id, never a free-form command.
+# The ERP sends just fixes its own diagnosis proposed; this checks them again.
+$fixScan = {
+  param($ids, $base, $code, $wuText, $lenText)
+  $ErrorActionPreference = 'SilentlyContinue'
+  $o = [ordered]@{ state = 'done'; results = @(); reboot_required = $false }
+  function Progress($text) {
+    $body = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject ([ordered]@{ progress = $text; results = $o.results }) -Depth 5 -Compress))
+    try { Invoke-RestMethod -Uri ($base + '/api/qc-agent/' + $code + '/fix') -Method Post -Body $body -ContentType 'application/json; charset=utf-8' -TimeoutSec 20 -UseBasicParsing | Out-Null } catch {}
+  }
+  $okSvc = @('Audiosrv', 'AudioEndpointBuilder', 'bthserv', 'WlanSvc', 'FrameServer')
+  $vendorIds = @()
+  foreach ($id in @($ids)) {
+    $t = "$id"
+    $kind = ($t -split ':', 2)[0]
+    $arg = ''
+    if ($t.Contains(':')) { $arg = ($t -split ':', 2)[1] }
+    $res = 'not an allowed fix'
+    try {
+      if ($kind -eq 'enable_device' -and $arg) {
+        Progress ('Switching on ' + $arg)
+        Enable-PnpDevice -InstanceId $arg -Confirm:$false -ErrorAction Stop
+        $res = 'ok'
+      } elseif ($kind -eq 'reinstall_device' -and $arg) {
+        Progress ('Reinstalling ' + $arg)
+        & pnputil.exe /remove-device "$arg" | Out-Null
+        Start-Sleep -Seconds 2
+        & pnputil.exe /scan-devices | Out-Null
+        Start-Sleep -Seconds 5
+        $res = 'ok'
+      } elseif ($kind -eq 'privacy_allow' -and ($arg -eq 'camera' -or $arg -eq 'microphone')) {
+        Progress ('Allowing ' + $arg + ' access')
+        $k = 'microphone'
+        if ($arg -eq 'camera') { $k = 'webcam' }
+        foreach ($root in 'HKCU:', 'HKLM:') {
+          $p = $root + '\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\' + $k
+          if (-not (Test-Path $p)) { New-Item -Path $p -Force | Out-Null }
+          Set-ItemProperty -Path $p -Name Value -Value 'Allow'
+        }
+        $res = 'ok'
+      } elseif ($kind -eq 'restart_service' -and ($okSvc -contains $arg)) {
+        Progress ('Restarting ' + $arg)
+        $svc = Get-Service -Name $arg -ErrorAction Stop
+        if ("$($svc.StartType)" -eq 'Disabled') { Set-Service -Name $arg -StartupType Automatic }
+        Restart-Service -Name $arg -Force -ErrorAction Stop
+        $res = 'ok'
+      } elseif ($kind -eq 'wifi_on') {
+        Progress 'Switching Wi-Fi on'
+        Get-NetAdapter -Physical | Where-Object { "$($_.PhysicalMediaType)" -match '802\.11' -or "$($_.InterfaceDescription)" -match 'Wi-?Fi|Wireless|WLAN' } | Enable-NetAdapter -Confirm:$false
+        $res = 'ok'
+      } elseif ($kind -eq 'network_reset') {
+        Progress 'Resetting the network settings'
+        & netsh.exe winsock reset | Out-Null
+        & netsh.exe int ip reset | Out-Null
+        $o.reboot_required = $true
+        $res = 'ok'
+      } elseif ($kind -eq 'install_drivers' -or $kind -eq 'install_windows_updates') {
+        $sw = ($kind -eq 'install_windows_updates')
+        if ($sw) { Progress 'Installing Windows updates (this can take a long time)' } else { Progress 'Installing drivers from Windows Update' }
+        $w = & ([scriptblock]::Create($wuText)) (-not $sw) $sw
+        if ($w.error) { $res = 'failed: ' + $w.error }
+        else {
+          $okN = @($w.installed | Where-Object { $_.ok }).Count
+          $badN = @($w.installed | Where-Object { -not $_.ok }).Count
+          $res = 'ok'
+          if (-not @($w.installed).Count) { $res = 'ok (nothing to install)' }
+          elseif ($badN) { $res = ('installed ' + $okN + ', failed ' + $badN) }
+          if ($w.reboot_required) { $o.reboot_required = $true }
+        }
+      } elseif ($kind -eq 'vendor' -and $arg) {
+        $vendorIds += $arg
+        $res = $null
+      }
+    } catch { $res = 'failed: ' + $_.Exception.Message }
+    if ($res) { $o.results += [ordered]@{ id = $t; result = $res } }
+  }
+  if ($vendorIds.Count) {
+    Progress 'Installing maker drivers'
+    $l = & ([scriptblock]::Create($lenText)) 'selected' $vendorIds $null $null
+    foreach ($x in @($l.results)) { $o.results += [ordered]@{ id = ('vendor:' + $x.id); result = $x.result } }
+    if ($l.error) { $o.results += [ordered]@{ id = 'vendor'; result = ('failed: ' + $l.error) } }
+    if ($l.reboot_required) { $o.reboot_required = $true }
+  }
+  $o
+}
+$fixScanText = $fixScan.ToString()
+
 $bgScript = {
-  param($csharp, $bgFile, $heatTest, $diskPath, $installDrivers, $isAdmin, $wuScanText, $lenScanText)
+  param($csharp, $bgFile, $heatTest, $diskPath, $installDrivers, $isAdmin, $wuScanText, $lenScanText, $stress)
   $ErrorActionPreference = 'SilentlyContinue'
   Add-Type -AssemblyName System.Windows.Forms
   $bg = [ordered]@{ stage = 'ram'; stage_progress = 0 }
@@ -894,6 +1019,10 @@ $bgScript = {
     $bg.ram = @{ error = $msg }; $bg.heat = @{ error = $msg }; $bg.disk = @{ error = $msg }; $bg.stage = 'done'; Save; return
   }
 
+  # A customer's computer (Troubleshoot) skips the slow stress tests unless asked.
+  if (-not $stress) {
+    $bg.ram = @{ skipped = $true }; $bg.heat = @{ skipped = $true }; $bg.disk = @{ skipped_reason = 'not run in Troubleshoot' }
+  } else {
   # RAM: about 70% of the free memory, capped at 24 GB, for 4 minutes.
   $freeKb = [double](Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory
   $target = [long][math]::Min($freeKb * 1024 * 0.7, 24GB)
@@ -946,6 +1075,7 @@ $bgScript = {
     $dr = [DbQc]::DiskResult
     $bg.disk = [ordered]@{ mb = $dr[0]; write_mbps = $dr[1]; read_mbps = $dr[2]; mismatches = $dr[3]; io_errors = $dr[4]; error = [DbQc]::Error }
   }
+  }
   # Windows Update: one search for everything pending. Drivers are installed
   # when the option is on; firmware / BIOS updates NEVER are (a BIOS flash on
   # the next restart must be a person's decision -- a power cut bricks the
@@ -977,10 +1107,12 @@ $bgScript = {
 $job = $null
 if (-not $Reconnect) {
   Say ''
-  Say '[3/3] Background tests running: RAM (4 min), heat (3 min), disk (1-2 min).'
-  if ($HeatTest) { Say '  Keep the charger plugged in during the heat test.' }
+  if ($Stress) {
+    Say '[3/3] Background tests running: RAM (4 min), heat (3 min), disk (1-2 min).'
+    if ($HeatTest) { Say '  Keep the charger plugged in during the heat test.' }
+  } else { Say '[3/3] Checking drivers and updates in the background...' }
   if ($isAdmin) { Say '  Then: Windows Update check (a few minutes, needs internet).' }
-  $job = Start-Job -ScriptBlock $bgScript -ArgumentList $csharp, $bgFile, $HeatTest, $diskPath, $InstallDrivers, $isAdmin, $wuScanText, $lenScanText
+  $job = Start-Job -ScriptBlock $bgScript -ArgumentList $csharp, $bgFile, $HeatTest, $diskPath, $InstallDrivers, $isAdmin, $wuScanText, $lenScanText, $Stress
 }
 
 function UsbNow {
@@ -991,6 +1123,7 @@ foreach ($u in (UsbNow)) { $baseline[$u.DeviceID] = $true }
 $paths = @{}
 $lastCommand = ''
 $lenJob = $null
+$fixJob = $null
 $discharge = $null
 $backup = $null
 # Runs until the check is saved (410) or the code expires (2 hours).
@@ -1057,6 +1190,10 @@ try {
         Say '  Installing the Lenovo updates chosen in the ERP (keep the charger in)...'
         $lenJob = Start-Job -ScriptBlock { param($t, $ids, $b, $c) & ([scriptblock]::Create($t)) 'selected' $ids $b $c } -ArgumentList $lenScanText, @($resp.command.ids), $Base, $Code
       }
+      if ($resp.command.name -eq 'fix' -and -not $fixJob) {
+        Say '  Running the fixes chosen in the ERP...'
+        $fixJob = Start-Job -ScriptBlock { param($t, $ids, $b, $c, $w, $l) & ([scriptblock]::Create($t)) $ids $b $c $w $l } -ArgumentList $fixScanText, @($resp.command.ids), $Base, $Code, $wuScanText, $lenScanText
+      }
       if ($resp.command.name -eq 'recheck') {
         Say '  Checking again (asked from the ERP)...'
         # Windows Update first (it may install drivers), then re-read everything.
@@ -1072,6 +1209,17 @@ try {
       }
     }
     if ($resp -and $resp.stop) { break }
+    # Fixes finished: report them, then re-read the facts they changed.
+    if ($fixJob -and $fixJob.State -ne 'Running') {
+      $fr = @(Receive-Job $fixJob) | Select-Object -Last 1
+      Remove-Job $fixJob -Force
+      $fixJob = $null
+      [void](Post ('/api/qc-agent/' + $Code + '/fix') ([ordered]@{ final = $fr }))
+      Collect | Out-Null
+      [void](Post ('/api/qc-agent/' + $Code + '/recheck') $holder.r)
+      if ($fr -and $fr.reboot_required) { Say '  Fixes done. Restart the computer, run the line again, then press Check again.' Yellow }
+      else { Say '  Fixes done. The ERP screen updates in a moment.' Green }
+    }
     # A Lenovo install finished: report it, then re-read the facts it may have changed.
     if ($lenJob -and $lenJob.State -ne 'Running') {
       $lr = @(Receive-Job $lenJob) | Select-Object -Last 1
@@ -1099,7 +1247,7 @@ else { Say 'Auto Check stopped on this laptop. If the ERP still needs it, run th
 }
 `
 
-export function buildAgentScript(opts: { base: string; code: string; heatTest: boolean; installDrivers?: boolean; reconnect?: boolean }): string {
+export function buildAgentScript(opts: { base: string; code: string; heatTest: boolean; installDrivers?: boolean; reconnect?: boolean; mode?: 'qc' | 'troubleshoot'; stress?: boolean }): string {
   const safeBase = opts.base.replace(/'/g, '')
   return SCRIPT
     .replace('__BASE__', safeBase)
@@ -1107,6 +1255,8 @@ export function buildAgentScript(opts: { base: string; code: string; heatTest: b
     .replace('__HEAT__', opts.heatTest ? '$true' : '$false')
     .replace('__DRIVERS__', opts.installDrivers ? '$true' : '$false')
     .replace('__RECONNECT__', opts.reconnect ? '$true' : '$false')
+    .replace('__MODE__', opts.mode === 'troubleshoot' ? 'troubleshoot' : 'qc')
+    .replace('__STRESS__', opts.stress === false ? '$false' : '$true')
     // Windows PowerShell 5.1 reads irm's text as-is; CRLF keeps here-strings happy.
     .replace(/\r?\n/g, '\r\n')
 }

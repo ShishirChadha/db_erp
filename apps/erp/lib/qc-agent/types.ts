@@ -128,6 +128,12 @@ export interface HardwareReport {
   bios_password?: { source?: 'lenovo' | 'hp' | 'dell' | null; set?: boolean | null; detail?: string | null }
   computrace?: { windows_agent?: boolean | null; wpbt_binary?: boolean | null; bios_state?: string | null }
   problem_devices?: { name?: string; class?: string; code?: number }[]
+  /** Devices per feature class with Device Manager state + driver (Troubleshoot). */
+  devices?: { name?: string; class?: string; code?: number; id?: string; driver?: string | null; provider?: string | null }[]
+  /** Camera / microphone access switches (Allow | Deny), per user and machine-wide. */
+  privacy?: { camera?: { user?: string | null; machine?: string | null }; microphone?: { user?: string | null; machine?: string | null } }
+  services?: Record<string, { status?: string; start?: string }>
+  wifi_radio?: 'on' | 'software_off' | 'hardware_off' | null
   events?: HwEvent[]
   power?: { on_ac?: boolean | null; percent?: number | null }
 }
@@ -164,6 +170,12 @@ export interface LenovoInstall {
   reboot_required?: boolean; error?: string | null; finished_at?: string
 }
 
+export interface FixRun {
+  at: string; state: 'running' | 'done'
+  progress?: string | null; results: { id: string; result: string }[]
+  reboot_required?: boolean; finished_at?: string
+}
+
 export interface BackgroundResults {
   stage?: 'ram' | 'heat' | 'disk' | 'drivers' | 'done'
   stage_progress?: number    // 0-100 within the current stage
@@ -182,6 +194,7 @@ export interface BackgroundResults {
   backup?: { minutes?: number; percent_drop?: number; hours?: number } | null
   lenovo?: LenovoScan
   lenovo_install?: LenovoInstall
+  fix_run?: FixRun
   /** Windows Update driver install, after the disk test. */
   drivers?: WindowsUpdateScan & {
     skipped_reason?: string | null
@@ -219,7 +232,7 @@ export interface InteractiveResults {
   usb_ports_declared?: number | null
   // A request for the script on the laptop (e.g. step the brightness). The
   // script remembers the last `at` it ran, so this is never cleared.
-  command?: { name: 'brightness_sweep' | 'recheck' | 'lenovo_install'; at: string; scan_updates?: boolean; install_drivers?: boolean; ids?: string[] } | null
+  command?: { name: 'brightness_sweep' | 'recheck' | 'lenovo_install' | 'fix'; at: string; scan_updates?: boolean; install_drivers?: boolean; ids?: string[] } | null
   finished?: boolean
 }
 
@@ -229,6 +242,12 @@ export interface SessionOptions {
   heat_test?: boolean
   /** Windows: install missing drivers from Windows Update after the disk test. */
   install_drivers?: boolean
+  /** 'troubleshoot' = a customer's computer (repair job), never stocked in or QC'd. */
+  mode?: 'qc' | 'troubleshoot'
+  repair_job_id?: string
+  complaints?: string[]
+  /** Troubleshoot: also run the RAM / heat / disk stress tests. */
+  stress?: boolean
   /** Set when the run was started from a unit's own QC tab ("Auto Test"):
    *  the result is saved against this unit only, never stocked in. */
   asset_id?: string

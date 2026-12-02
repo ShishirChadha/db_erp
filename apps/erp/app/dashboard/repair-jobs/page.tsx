@@ -192,6 +192,9 @@ function JobDetailPane({ job, canEdit, isOwner, onDone, onBack }: {
           {canEdit && (
             <div className="flex items-center gap-3">
               <Button variant="link" size="sm" onClick={() => setShowEdit(true)} className="text-primary text-xs">Edit</Button>
+              {!job.is_own_stock && (
+                <Link href={`/dashboard/troubleshoot?job=${job.id}`} className="text-xs text-primary hover:underline" title="Run diagnostics on the customer's computer and fix what software can fix">Troubleshoot</Link>
+              )}
               {job.status !== 'done' && (
                 <Button variant="link" size="sm" onClick={() => markDone()} disabled={marking} className="text-success text-xs flex items-center gap-1">
                   {marking && <Loader2 className="size-3 animate-spin" />}Mark Done

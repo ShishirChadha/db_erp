@@ -226,7 +226,7 @@ Live schema snapshot -- 149 tables. Regenerate with `npm run bible:generate`.
 
 ## activities
 
-~229 rows (estimate)
+~235 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -256,7 +256,7 @@ Live schema snapshot -- 149 tables. Regenerate with `npm run bible:generate`.
 
 ## activity_assignees
 
-~207 rows (estimate)
+~301 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -328,7 +328,7 @@ Live schema snapshot -- 149 tables. Regenerate with `npm run bible:generate`.
 
 ## app_settings
 
-~5 rows (estimate)
+~6 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -416,7 +416,7 @@ Live schema snapshot -- 149 tables. Regenerate with `npm run bible:generate`.
 
 ## asset_qc_checks
 
-~4,434 rows (estimate)
+~4,739 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -474,7 +474,7 @@ Live schema snapshot -- 149 tables. Regenerate with `npm run bible:generate`.
 
 ## assistant_threads
 
-~15 rows (estimate)
+~27 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -488,7 +488,7 @@ Live schema snapshot -- 149 tables. Regenerate with `npm run bible:generate`.
 
 ## assistant_usage
 
-~714 rows (estimate)
+~827 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -511,7 +511,7 @@ Live schema snapshot -- 149 tables. Regenerate with `npm run bible:generate`.
 
 One derived row per staff per IST calendar day. status_source gates whether recompute_attendance_day() may rewrite status, so a manual override, approved leave, holiday or week-off is never silently undone by a later punch or the nightly scan.
 
-~147 rows (estimate)
+~161 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1442,7 +1442,7 @@ Acknowledges a doc_series_gap number as one that was genuinely raised and cancel
 
 Heading-level chunks of a kb_chapters row, for search-hit highlighting/deep-linking within a chapter.
 
-~659 rows (estimate)
+~666 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1663,7 +1663,7 @@ Singleton config for the marketing content generator (brand voice, default CTA/c
 
 Findings from ops_health_reports. Owner approves/rejects on System Health; the "Apply approved health fixes" routine turns approved code findings into GitHub PRs.
 
-~62 rows (estimate)
+~65 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2029,7 +2029,7 @@ Blocks writes dated on or before locked_through_date for a module. Enforced in t
 
 ## qc_agent_sessions
 
-~10 rows (estimate)
+~29 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2212,7 +2212,7 @@ One rental deal: a customer takes N units from ordinary sellable stock for a per
 
 ## repair_jobs
 
-~142 rows (estimate)
+~152 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2300,7 +2300,7 @@ One rental deal: a customer takes N units from ordinary sellable stock for a per
 
 ## sale_payments
 
-~636 rows (estimate)
+~713 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2671,7 +2671,7 @@ Owner-requested restart/shutdown of the self-hosted ProDesk, polled and executed
 
 ## server_metrics
 
-~39,264 rows (estimate)
+~39,234 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2808,7 +2808,7 @@ Owner-requested restart/shutdown of the self-hosted ProDesk, polled and executed
 
 ## sku_master
 
-~458 rows (estimate)
+~462 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -3017,7 +3017,7 @@ Shift timings, grace, half/full-day worked-minute thresholds and weekly offs. A 
 
 ## user_sessions
 
-~180 rows (estimate)
+~184 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -3134,7 +3134,7 @@ Shift timings, grace, half/full-day worked-minute thresholds and weekly offs. A 
 
 Anonymous real-visitor Core Web Vitals from both apps (POST /api/vitals). Summarised by ops_web_vitals_summary() for the daily health report. 30-day retention.
 
-~6,578 rows (estimate)
+~6,683 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -3150,7 +3150,7 @@ Anonymous real-visitor Core Web Vitals from both apps (POST /api/vitals). Summar
 
 ## website_health_checks
 
-~4,249 rows (estimate)
+~4,278 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|

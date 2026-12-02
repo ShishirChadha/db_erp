@@ -4,6 +4,7 @@ import { getSessionUser, hasPageAccess, isManagerOrAbove } from '@/lib/auth/sess
 import { agentCommand, CODE_TTL_MS, newCode, AUTO_CHECK_PAGES } from '@/lib/qc-agent/session'
 import { RE_QC_STATUSES } from '@/lib/qc-agent/checklist'
 import { resolveEffectiveSkuId } from '@/lib/effective-sku'
+import { FEATURE_BY_KEY } from '@/lib/qc-agent/troubleshoot-features'
 
 // Auto Check runs, started from the engineer's own ERP screen.
 // A new unit (stock in + QC) needs new_entry, the grant /api/stock-intake checks.
@@ -16,6 +17,21 @@ export async function POST(req: NextRequest) {
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
   const body = await req.json().catch(() => ({}))
+
+  // Troubleshoot: a customer's computer (repair job or walk-in). Never stocked
+  // in or QC'd; nothing changes on it until the technician presses Fix.
+  if (body?.mode === 'troubleshoot') {
+    if (!hasPageAccess(user, ['repair_jobs', 'new_entry'])) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    const complaints = (Array.isArray(body.complaints) ? body.complaints : []).map(String).filter((k: string) => FEATURE_BY_KEY[k as keyof typeof FEATURE_BY_KEY]).slice(0, 20)
+    const tOptions: Record<string, unknown> = { mode: 'troubleshoot', complaints, stress: body.stress === true, heat_test: body.stress === true, install_drivers: false }
+    if (typeof body.repair_job_id === 'string' && body.repair_job_id) {
+      const { data: job } = await supabaseAdmin.from('repair_jobs').select('id').eq('id', body.repair_job_id).maybeSingle()
+      if (!job) return NextResponse.json({ error: 'Repair job not found' }, { status: 404 })
+      tOptions.repair_job_id = job.id
+    }
+    return insertRun(req, user.id, tOptions)
+  }
+
   const assetId = typeof body?.asset_id === 'string' && body.asset_id ? body.asset_id : null
   if (!hasPageAccess(user, assetId ? ['live_stock', 'stock'] : 'new_entry')) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
@@ -34,12 +50,15 @@ export async function POST(req: NextRequest) {
     }
     options.asset_id = assetId
   }
+  return insertRun(req, user.id, options)
+}
 
+async function insertRun(req: NextRequest, userId: string, options: Record<string, unknown>) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const code = newCode()
     const { data, error } = await supabaseAdmin
       .from('qc_agent_sessions')
-      .insert({ code, created_by: user.id, expires_at: new Date(Date.now() + CODE_TTL_MS).toISOString(), options })
+      .insert({ code, created_by: userId, expires_at: new Date(Date.now() + CODE_TTL_MS).toISOString(), options })
       .select('id, code, expires_at, options')
       .single()
     if (!error) {
@@ -58,12 +77,16 @@ export async function GET(req: NextRequest) {
 
   let query = supabaseAdmin
     .from('qc_agent_sessions')
-    .select('id, code, created_at, expires_at, status, reported_at, hardware_report->system->>manufacturer, hardware_report->system->>model, hardware_report->bios->>serial, asset_id:options->>asset_id')
+    .select('id, code, created_at, expires_at, status, reported_at, hardware_report->system->>manufacturer, hardware_report->system->>model, hardware_report->bios->>serial, asset_id:options->>asset_id, repair_job_id:options->>repair_job_id')
     .neq('status', 'completed')
     .gt('expires_at', new Date().toISOString())
     .order('created_at', { ascending: false })
     .limit(10)
   if (!isManagerOrAbove(user)) query = query.eq('created_by', user.id)
+  // Auto Check and Troubleshoot keep separate lists.
+  query = req.nextUrl.searchParams.get('mode') === 'troubleshoot'
+    ? query.eq('options->>mode', 'troubleshoot')
+    : query.or('options->>mode.is.null,options->>mode.neq.troubleshoot')
   const { data, error } = await query
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   return NextResponse.json((data || []).map((s: any) => ({ ...s, command: agentCommand(req.nextUrl.origin, s.code) })))

@@ -14,6 +14,7 @@ import { AnswerButtons } from '@/components/qc-agent/AnswerButtons'
 import { ColourTest, BleedTest, TouchGrid, describeMark, type ScreenMark } from '@/components/qc-agent/ScreenTest'
 import { KeyboardTest } from '@/components/qc-agent/KeyboardTest'
 import { TrackpadTest, SpeakerTest, MicTest, CameraTest } from '@/components/qc-agent/MediaTests'
+import { stepsFor } from '@/lib/qc-agent/troubleshoot-features'
 import { CHECK_BY_KEY, COSMETIC_AREAS, COSMETIC_LEVELS, type DeviceKind } from '@/lib/qc-agent/checklist'
 import type { GuidedAnswer, InteractiveResults, LiveSnapshot } from '@/lib/qc-agent/types'
 
@@ -21,7 +22,7 @@ interface TestState {
   code: string
   reported: boolean
   script_connected: boolean
-  options: { heat_test?: boolean }
+  options: { heat_test?: boolean; mode?: 'qc' | 'troubleshoot'; complaints?: string[] }
   machine: null | {
     device: DeviceKind; name: string; serial: string; touch: boolean
     has_camera: boolean; has_battery: boolean; has_lan: boolean; bios_password_known: boolean
@@ -359,6 +360,13 @@ export default function QcTestPage() {
         </>
       ),
     })
+    // Troubleshoot (a customer's computer): only the hands-on steps for the
+    // complaints the technician picked; no stock-only steps (locks, cosmetic grade).
+    if (state?.options.mode === 'troubleshoot') {
+      const wanted = stepsFor(state.options.complaints)
+      const stockOnly = new Set(['locks', 'physical', 'cosmetic', 'fan'])
+      return list.filter((s) => !stockOnly.has(s.id) && (!wanted || wanted.has(s.id)))
+    }
     return list
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [m, device, isMac, answers, state?.interactive.cosmetic, state?.script_connected, state?.background.stage, state?.options.heat_test, live, screenMarks, chargerMsg])

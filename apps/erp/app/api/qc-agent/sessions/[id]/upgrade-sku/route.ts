@@ -36,6 +36,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const row = data as SessionRow | null
   if (!row || (row.created_by !== user.id && !isManagerOrAbove(user))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   if (row.status === 'completed') return NextResponse.json({ error: 'This check is already saved.' }, { status: 409 })
+  if (row.options?.mode === 'troubleshoot') return NextResponse.json({ error: 'A Troubleshoot run never changes SKUs.' }, { status: 400 })
 
   const body = await req.json().catch(() => ({}))
   const ev = await evaluateSession(row)

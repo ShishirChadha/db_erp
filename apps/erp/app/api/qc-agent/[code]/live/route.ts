@@ -46,7 +46,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ cod
   // arrives on /lenovo), so keep it across live updates.
   if (parsed.body.background && typeof parsed.body.background === 'object') {
     const prevBg = (row.background_results || {}) as Record<string, unknown>
-    update.background_results = { ...parsed.body.background, ...(prevBg.lenovo_install ? { lenovo_install: prevBg.lenovo_install } : {}) }
+    update.background_results = { ...parsed.body.background, ...(prevBg.lenovo_install ? { lenovo_install: prevBg.lenovo_install } : {}), ...(prevBg.fix_run ? { fix_run: prevBg.fix_run } : {}) }
   }
 
   const { error } = await supabaseAdmin.from('qc_agent_sessions').update(update).eq('id', row.id)

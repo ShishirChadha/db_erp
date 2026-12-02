@@ -68,6 +68,12 @@
     "ownerOnly": false
   },
   {
+    "label": "Operations > Troubleshoot",
+    "route": "/dashboard/troubleshoot",
+    "pageKey": "repair_jobs",
+    "ownerOnly": false
+  },
+  {
     "label": "Operations > Replacement Jobs",
     "route": "/dashboard/replacement-jobs",
     "pageKey": "replacement_jobs",

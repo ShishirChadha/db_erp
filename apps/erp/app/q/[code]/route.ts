@@ -50,7 +50,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ code
     base: req.nextUrl.origin,
     code: row.code,
     heatTest: row.options?.heat_test !== false,
-    installDrivers: row.options?.install_drivers === true,
+    installDrivers: row.options?.mode !== 'troubleshoot' && row.options?.install_drivers === true,
     reconnect,
+    mode: row.options?.mode === 'troubleshoot' ? 'troubleshoot' : 'qc',
+    stress: row.options?.mode === 'troubleshoot' ? row.options?.stress === true : true,
   }))
 }

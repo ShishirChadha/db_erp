@@ -3,6 +3,8 @@ import { supabaseAdmin } from '@/lib/supabase/service'
 import { getSessionUser, hasPageAccess, isManagerOrAbove } from '@/lib/auth/session'
 import { agentCommand, isExpired, SESSION_COLUMNS, AUTO_CHECK_PAGES } from '@/lib/qc-agent/session'
 import { evaluateSession, type SessionRow } from '@/lib/qc-agent/evaluate'
+import { diagnose } from '@/lib/qc-agent/troubleshoot'
+import { platformOf } from '@/lib/qc-agent/parse'
 
 // What Windows Update found / installed, for the review screen's box. A
 // "Check again" search is newer than the background one.
@@ -71,6 +73,16 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     recheck_for_at: (row.hardware_report as any)?.recheck_for ?? null,
     windows_update: windowsUpdateSummary(row),
     lenovo: lenovoSummary(row),
+    mode: row.options?.mode === 'troubleshoot' ? 'troubleshoot' : 'qc',
+    troubleshoot: row.options?.mode === 'troubleshoot'
+      ? {
+          repair_job_id: row.options?.repair_job_id ?? null,
+          complaints: row.options?.complaints || [],
+          cards: diagnose({ report: row.hardware_report, background: row.background_results, interactive: row.interactive_results, live: row.live, complaints: row.options?.complaints, platform: platformOf(row.hardware_report) }),
+          fix_run: row.background_results?.fix_run ?? null,
+          saved_to_job_at: (row.options as any)?.saved_to_job_at ?? null,
+        }
+      : null,
     script_connected: liveAgeMs != null && liveAgeMs < 20_000,
     background: {
       stage: row.background_results?.stage ?? null,
