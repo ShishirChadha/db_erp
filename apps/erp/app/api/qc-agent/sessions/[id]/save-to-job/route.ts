@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase/service'
-import { getSessionUser, canEditPage, isManagerOrAbove } from '@/lib/auth/session'
+import { getSessionUser, canEditPage } from '@/lib/auth/session'
 import { logAuditEvent } from '@/lib/audit-log'
-import { SESSION_COLUMNS } from '@/lib/qc-agent/session'
+import { SESSION_COLUMNS, canSeeRun } from '@/lib/qc-agent/session'
 import type { SessionRow } from '@/lib/qc-agent/evaluate'
 import { diagnose, jobSummary } from '@/lib/qc-agent/troubleshoot'
 import { parseBrand, parseModel, platformOf } from '@/lib/qc-agent/parse'
@@ -21,7 +21,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const { data } = await supabaseAdmin.from('qc_agent_sessions').select(SESSION_COLUMNS).eq('id', id).maybeSingle()
   const row = data as SessionRow | null
-  if (!row || (row.created_by !== user.id && !isManagerOrAbove(user))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if (!row || !canSeeRun(user, row)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   if (row.options?.mode !== 'troubleshoot') return NextResponse.json({ error: 'Only Troubleshoot runs save to repair jobs.' }, { status: 400 })
   const jobId = row.options?.repair_job_id
   if (!jobId) return NextResponse.json({ error: 'Attach this run to a repair job first.' }, { status: 400 })

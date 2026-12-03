@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase/service'
-import { getSessionUser, hasPageAccess, isManagerOrAbove } from '@/lib/auth/session'
-import { isExpired, SESSION_COLUMNS } from '@/lib/qc-agent/session'
+import { getSessionUser, hasPageAccess } from '@/lib/auth/session'
+import { isExpired, SESSION_COLUMNS, canSeeRun } from '@/lib/qc-agent/session'
 import type { SessionRow } from '@/lib/qc-agent/evaluate'
 import { diagnose, proposedFixes } from '@/lib/qc-agent/troubleshoot'
 import { isAllowedFix } from '@/lib/qc-agent/troubleshoot-features'
@@ -18,7 +18,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const { data } = await supabaseAdmin.from('qc_agent_sessions').select(SESSION_COLUMNS).eq('id', id).maybeSingle()
   const row = data as SessionRow | null
-  if (!row || (row.created_by !== user.id && !isManagerOrAbove(user))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if (!row || !canSeeRun(user, row)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   if (row.options?.mode !== 'troubleshoot') return NextResponse.json({ error: 'Fixes are for Troubleshoot runs only.' }, { status: 400 })
   if (row.status === 'completed' || isExpired(row)) return NextResponse.json({ error: 'This run has ended.' }, { status: 409 })
 

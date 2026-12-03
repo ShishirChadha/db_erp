@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase/service'
-import { getSessionUser, hasPageAccess, isManagerOrAbove } from '@/lib/auth/session'
+import { getSessionUser, hasPageAccess } from '@/lib/auth/session'
 import { logAuditEvent } from '@/lib/audit-log'
 import { resolveOrCreateSku } from '@/lib/sku-resolver'
 import { getCustomOptionsCategory } from '@/lib/sku-field-options'
 import { normalizeForComparison } from '@/lib/text-normalize'
-import { SESSION_COLUMNS } from '@/lib/qc-agent/session'
+import { SESSION_COLUMNS, canSeeRun } from '@/lib/qc-agent/session'
 import { canUpgradeSku, evaluateSession, type SessionRow } from '@/lib/qc-agent/evaluate'
 
 // POST -- "Upgrade to Auto Check naming" on the review screen, before stock-in.
@@ -34,7 +34,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const { data } = await supabaseAdmin.from('qc_agent_sessions').select(SESSION_COLUMNS).eq('id', id).maybeSingle()
   const row = data as SessionRow | null
-  if (!row || (row.created_by !== user.id && !isManagerOrAbove(user))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if (!row || !canSeeRun(user, row)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   if (row.status === 'completed') return NextResponse.json({ error: 'This check is already saved.' }, { status: 409 })
   if (row.options?.mode === 'troubleshoot') return NextResponse.json({ error: 'A Troubleshoot run never changes SKUs.' }, { status: 400 })
 

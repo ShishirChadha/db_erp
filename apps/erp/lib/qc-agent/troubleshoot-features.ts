@@ -69,4 +69,15 @@ export function isAllowedFix(id: string): boolean {
 }
 
 /** Fixes that need a restart before they take effect. */
+// Fixes a pen-drive Troubleshoot run applies BY ITSELF (the person at the laptop
+// chose the problem). Everything else -- network reset, Windows / macOS update
+// installs, and any BIOS/firmware (never offered as a fix at all) -- still
+// needs someone to press Fix in the ERP.
+const NEVER_AUTO = new Set(['network_reset', 'install_windows_updates', 'macos_updates'])
+export function isAutoSafeFix(id: string): boolean {
+  return isAllowedFix(id) && !NEVER_AUTO.has(id)
+}
+/** How many times re-running the line may trigger another round of automatic fixes. */
+export const AUTO_FIX_MAX_ROUNDS = 3
+
 export const FIX_NEEDS_RESTART = new Set<FixKind>(['network_reset'])

@@ -249,6 +249,20 @@ export interface SessionOptions {
   complaints?: string[]
   /** Troubleshoot: also run the RAM / heat / disk stress tests. */
   stress?: boolean
+  /** Started by a shop pen drive (lib/qc-agent/usb-keys.ts). */
+  source?: 'usb'
+  usb_key_id?: string
+  usb_serial?: string
+  usb_purpose?: 'entry' | 'check' | 'troubleshoot'
+  /** Pen drive "just check": looked at only, never stocked in (unless switched). */
+  check_only?: boolean
+  /** Pen-drive Troubleshoot: apply the safe fixes by itself (isAutoSafeFix). */
+  auto_fix?: boolean
+  auto_fix_at?: string
+  auto_fix_ids?: string[]
+  auto_fix_rounds?: number
+  /** Earlier rounds' fix results, kept when the line is run again. */
+  fix_history?: { at: string; results: { id: string; result: string }[] }[]
   /** Set when the run was started from a unit's own QC tab ("Auto Test"):
    *  the result is saved against this unit only, never stocked in. */
   asset_id?: string

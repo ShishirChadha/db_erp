@@ -15,7 +15,7 @@ sources:
   - apps/erp/app/api/qc-agent/sessions/[id]/save-to-job/route.ts
   - apps/erp/app/api/qc-agent/[code]/fix/route.ts
   - apps/erp/components/qc-agent/UpdatePanels.tsx
-updated: 2026-12-02
+updated: 2026-12-03
 ---
 
 ## What this is
@@ -89,3 +89,12 @@ reconnect; it stays on the Mac. No stress tests run on a customer Mac unless tic
   - not charging on a known-good charger.
 - It's evidence, not certainty: a loose cable and a dead module look the same
   to software.
+
+## From a shop pen drive (fixes by itself)
+
+A troubleshoot run can also start from the laptop itself, with a shop pen drive
+(option 3 on the `/q/go` line). Choosing the problem there is the go-ahead, so
+the safe fixes run by themselves, and the result shows on the laptop's screen.
+Network reset and Windows updates still need the Fix button here. See
+**pen-drive**.
+

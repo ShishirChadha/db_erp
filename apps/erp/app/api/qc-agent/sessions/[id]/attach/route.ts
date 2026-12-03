@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase/service'
-import { getSessionUser, canEditPage, isManagerOrAbove } from '@/lib/auth/session'
+import { canSeeRun } from '@/lib/qc-agent/session'
+import { getSessionUser, canEditPage } from '@/lib/auth/session'
 
 // POST { repair_job_id } -- link a standalone Troubleshoot run to a repair job
 // later (the customer's job). Needs the repair_jobs edit grant.
@@ -11,7 +12,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!canEditPage(user, 'repair_jobs')) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
   const { data: row } = await supabaseAdmin.from('qc_agent_sessions').select('id, created_by, options').eq('id', id).maybeSingle()
-  if (!row || (row.created_by !== user.id && !isManagerOrAbove(user))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if (!row || !canSeeRun(user, row)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   if ((row.options as any)?.mode !== 'troubleshoot') return NextResponse.json({ error: 'Only Troubleshoot runs attach to repair jobs.' }, { status: 400 })
 
   const body = await req.json().catch(() => ({}))

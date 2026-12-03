@@ -34,7 +34,7 @@ interface TView {
     fix_run: { at: string; state: 'running' | 'done'; progress?: string | null; results: { id: string; result: string }[]; reboot_required?: boolean } | null
   } | null
 }
-interface OpenRun { id: string; code: string; created_at: string; manufacturer: string | null; model: string | null; serial: string | null; repair_job_id: string | null }
+interface OpenRun { id: string; code: string; created_at: string; manufacturer: string | null; model: string | null; serial: string | null; repair_job_id: string | null; source?: string | null }
 
 const STATE_UI: Record<Card['state'], { text: string; tone: string; icon: React.ReactNode }> = {
   ok: { text: 'Working', tone: 'border-success/40 bg-success/5 text-success', icon: <CheckCircle2 className="size-4" /> },
@@ -145,7 +145,7 @@ function TroubleshootPage() {
             <div className="font-medium">Open troubleshoot runs</div>
             {open.map((o) => (
               <Link key={o.id} href={`/dashboard/troubleshoot?s=${o.id}`} className="flex justify-between rounded border px-3 py-2 hover:bg-muted">
-                <span><span className="font-mono font-bold mr-2">{o.code}</span>{[o.manufacturer, o.model].filter(Boolean).join(' ') || 'Waiting for the computer'}{o.serial ? ` · ${o.serial}` : ''}</span>
+                <span><span className="font-mono font-bold mr-2">{o.code}</span>{[o.manufacturer, o.model].filter(Boolean).join(' ') || 'Waiting for the computer'}{o.serial ? ` · ${o.serial}` : ''}{o.source === 'usb' && <span className="ml-1 text-xs text-info">(from pen drive — fixes by itself)</span>}</span>
                 <span className="text-muted-foreground">{new Date(o.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
               </Link>
             ))}
@@ -220,6 +220,9 @@ function RunView({ view, onRefresh, canEditJobs }: { view: TView; onRefresh: () 
         {ended && <p className="text-sm text-muted-foreground">This run has ended{view.status === 'completed' ? ' (saved to the repair job)' : ' (code expired)'}.</p>}
       </div>
 
+      {(view as any).options?.auto_fix && (
+        <p className="text-xs text-muted-foreground">Started from a shop pen drive: the safe fixes run by themselves once the scans finish. Network reset and Windows updates still need you to press Fix.</p>
+      )}
       {/* fixes in progress */}
       {t.fix_run && (
         <div className={`rounded-md border p-3 text-sm ${fixRunning ? 'border-primary/40 bg-primary/5' : ''}`}>

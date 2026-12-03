@@ -40,7 +40,7 @@ interface SessionView {
   status: 'waiting' | 'running' | 'completed'
   expired: boolean
   expires_at: string
-  options: { heat_test?: boolean; install_drivers?: boolean; asset_id?: string }
+  options: { heat_test?: boolean; install_drivers?: boolean; asset_id?: string; check_only?: boolean; source?: string }
   reported_at: string | null
   windows_update?: WindowsUpdateBox | null
   lenovo?: LenovoBox | null
@@ -53,7 +53,7 @@ interface SessionView {
   evaluation: Evaluation | null
 }
 
-interface OpenSession { id: string; code: string; created_at: string; reported_at: string | null; manufacturer: string | null; model: string | null; serial: string | null; asset_id: string | null }
+interface OpenSession { id: string; code: string; created_at: string; reported_at: string | null; manufacturer: string | null; model: string | null; serial: string | null; asset_id: string | null; source?: string | null; check_only?: string | null }
 
 const STAGES = [
   { key: 'ram', label: 'RAM test' },
@@ -163,6 +163,7 @@ function AutoCheckPage() {
                     <span className="font-mono font-semibold">{s.code}</span>{' '}
                     {s.reported_at ? `${s.manufacturer || ''} ${s.model || ''} · ${s.serial || ''}` : <span className="text-muted-foreground">waiting for the laptop</span>}
                     {s.asset_id && <span className="ml-1 text-xs text-info">(re-test of a stocked unit)</span>}
+                    {s.source === 'usb' && <span className="ml-1 text-xs text-info">(from pen drive{s.check_only === 'true' ? ', check only' : ''})</span>}
                   </span>
                   <Link href={`/dashboard/entry/auto-check?s=${s.id}`} className="underline shrink-0">Open</Link>
                 </li>
@@ -181,7 +182,7 @@ function AutoCheckPage() {
     return (
       <Shell>
         <div className="rounded-md border border-success bg-success/10 p-4 space-y-2">
-          <div className="font-semibold">Saved.</div>
+          <div className="font-semibold">{view.asset_id ? 'Saved.' : view.options.check_only ? 'Check closed — nothing was stocked in.' : 'Saved.'}</div>
           <div className="flex flex-wrap gap-4 text-sm">
             {view.asset_id && <Link className="underline" href={`/dashboard/stock/${view.asset_id}`}>Open this unit</Link>}
             <Link className="underline" href="/dashboard/live-stock">Go to Live Stock</Link>
@@ -777,6 +778,7 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
       </div>
 
       {/* save */}
+      {view.options.check_only ? <CheckOnlyBar view={view} onDone={onSaved} onRefresh={onRefresh} /> : (
       <div className="rounded-md border bg-card p-4 space-y-3 sticky bottom-2 shadow-sm">
         {blockers.length > 0 ? (
           <ul className="text-sm text-warning list-disc pl-5">{blockers.map((b) => <li key={b}>{b}</li>)}</ul>
@@ -808,6 +810,39 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
           </button>
           <button type="button" title="Refresh" className="text-muted-foreground" onClick={() => location.reload()}><RefreshCw className="size-4" /></button>
         </div>
+      </div>
+      )}
+    </div>
+  )
+}
+
+// A pen drive's "Just check this laptop": look only, no stock entry.
+function CheckOnlyBar({ view, onDone, onRefresh }: { view: SessionView; onDone: () => void; onRefresh: () => Promise<void> | void }) {
+  const [busy, setBusy] = useState<string | null>(null)
+  const act = async (action: 'close' | 'to_entry') => {
+    if (action === 'close' && !confirm('Close this check? Nothing will be stocked in, and the script on the laptop stops.')) return
+    setBusy(action)
+    try {
+      const res = await apiFetch(`/api/qc-agent/sessions/${view.id}/close`, { method: 'POST', body: JSON.stringify({ action }) })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(json.error || 'Could not do that')
+      if (action === 'close') { toast.success('Check closed.'); onDone() } else { toast.success('Now a stock entry — fill in and save below.'); await onRefresh() }
+    } catch (e: any) {
+      toast.error(e.message)
+    } finally {
+      setBusy(null)
+    }
+  }
+  return (
+    <div className="rounded-md border bg-card p-4 space-y-3 sticky bottom-2 shadow-sm">
+      <div className="text-sm"><b>Check only</b> — started from a pen drive to look at this laptop. It will not be stocked in.</div>
+      <div className="flex flex-wrap gap-3">
+        <button type="button" onClick={() => act('close')} disabled={!!busy} className="bg-primary text-primary-foreground px-5 py-2 rounded font-medium disabled:opacity-50">
+          {busy === 'close' && <Loader2 className="inline size-4 animate-spin mr-1" />}Close check (no entry)
+        </button>
+        <button type="button" onClick={() => act('to_entry')} disabled={!!busy} className="border px-4 py-2 rounded font-medium disabled:opacity-50">
+          {busy === 'to_entry' && <Loader2 className="inline size-4 animate-spin mr-1" />}Switch to stock entry
+        </button>
       </div>
     </div>
   )

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase/service'
-import { getSessionUser, hasPageAccess, isManagerOrAbove } from '@/lib/auth/session'
-import { isExpired, SESSION_COLUMNS, AUTO_CHECK_PAGES } from '@/lib/qc-agent/session'
+import { getSessionUser, hasPageAccess } from '@/lib/auth/session'
+import { isExpired, SESSION_COLUMNS, AUTO_CHECK_PAGES, canSeeRun } from '@/lib/qc-agent/session'
 import type { SessionRow } from '@/lib/qc-agent/evaluate'
 
 // POST -- "Check again" on the review screen. Asks the script on the laptop to
@@ -16,7 +16,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const { data } = await supabaseAdmin.from('qc_agent_sessions').select(SESSION_COLUMNS).eq('id', id).maybeSingle()
   const row = data as SessionRow | null
-  if (!row || (row.created_by !== user.id && !isManagerOrAbove(user))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if (!row || !canSeeRun(user, row)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   if (row.status === 'completed') return NextResponse.json({ error: 'This check is already saved.' }, { status: 409 })
   if (isExpired(row)) return NextResponse.json({ error: 'This code has expired.' }, { status: 409 })
 

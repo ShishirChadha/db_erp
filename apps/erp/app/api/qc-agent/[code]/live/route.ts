@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase/service'
 import { liveSessionByCode, readJsonLimited } from '@/lib/qc-agent/session'
-import type { LiveSnapshot } from '@/lib/qc-agent/types'
+import type { LiveSnapshot, BackgroundResults } from '@/lib/qc-agent/types'
+import { diagnose, proposedFixes } from '@/lib/qc-agent/troubleshoot'
+import { isAutoSafeFix } from '@/lib/qc-agent/troubleshoot-features'
+import { platformOf } from '@/lib/qc-agent/parse'
 
 // POST -- the script's heartbeat every ~3 s while the laptop is being tested:
 // what is plugged in right now + the background tests' progress. Answers with
@@ -49,11 +52,35 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ cod
     update.background_results = { ...parsed.body.background, ...(prevBg.lenovo_install ? { lenovo_install: prevBg.lenovo_install } : {}), ...(prevBg.fix_run ? { fix_run: prevBg.fix_run } : {}) }
   }
 
+  // A command the script already finished (its re-read came back with
+  // recheck_for = that command) is not handed out again -- otherwise a script
+  // that reconnects would repeat it (e.g. run the fixes twice).
+  const cmd = row.interactive_results?.command
+  const cmdDone = !!cmd && (row.hardware_report as any)?.recheck_for === cmd.at
+  let command: unknown = cmdDone ? null : cmd ?? null
+
+  // Pen-drive Troubleshoot: once the scans on the laptop are done, apply the
+  // safe fixes the server's own diagnosis proposes, by itself -- the person at
+  // the laptop chose the problem. One round per run of the line.
+  const opts = row.options || {}
+  const newBg = (update.background_results ?? row.background_results) as BackgroundResults | null
+  if (opts.auto_fix && opts.mode === 'troubleshoot' && !opts.auto_fix_at && newBg?.stage === 'done' && (!cmd || cmdDone)) {
+    const cards = diagnose({ report: row.hardware_report, background: newBg, interactive: row.interactive_results, live, complaints: opts.complaints, platform: platformOf(row.hardware_report) })
+    const ids = [...proposedFixes(cards)].filter(isAutoSafeFix).slice(0, 30)
+    const at = new Date().toISOString()
+    update.options = { ...opts, auto_fix_at: at, auto_fix_ids: ids, auto_fix_rounds: (opts.auto_fix_rounds || 0) + 1 }
+    if (ids.length) {
+      command = { name: 'fix', at, ids }
+      update.interactive_results = { ...(row.interactive_results || {}), command }
+      update.background_results = { ...(newBg as object), fix_run: { at, state: 'running', progress: 'Fixing by itself…', results: [] } }
+    }
+  }
+
   const { error } = await supabaseAdmin.from('qc_agent_sessions').update(update).eq('id', row.id)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
   return NextResponse.json({
-    command: row.interactive_results?.command ?? null,
+    command,
     page_finished: !!row.interactive_results?.finished,
     stop: false,
   })

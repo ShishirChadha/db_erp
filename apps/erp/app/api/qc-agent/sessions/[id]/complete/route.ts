@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase/service'
-import { getSessionUser, hasPageAccess, isManagerOrAbove } from '@/lib/auth/session'
-import { AUTO_CHECK_PAGES } from '@/lib/qc-agent/session'
+import { getSessionUser, hasPageAccess } from '@/lib/auth/session'
+import { AUTO_CHECK_PAGES, canSeeRun } from '@/lib/qc-agent/session'
 
 // ---------- POST: link the saved unit and close the run ----------
 // Called by the review screen AFTER it has stocked the unit in and saved its QC
@@ -18,7 +18,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!assetId) return NextResponse.json({ error: 'asset_id is required' }, { status: 400 })
 
   const { data: row } = await supabaseAdmin.from('qc_agent_sessions').select('id, created_by, status, options').eq('id', id).maybeSingle()
-  if (!row || (row.created_by !== user.id && !isManagerOrAbove(user))) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if (!row || !canSeeRun(user, row)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   // A customer's computer (Troubleshoot) is never linked to stock.
   if ((row.options as any)?.mode === 'troubleshoot') return NextResponse.json({ error: 'A Troubleshoot run is never stocked in.' }, { status: 400 })
   const targetId = (row.options as any)?.asset_id

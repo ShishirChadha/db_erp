@@ -1429,3 +1429,15 @@ Windows Update had nothing more for the T450s, but Fn+brightness needs Lenovo's 
 - What stays blocking: serial, wrong laptop, permissions, required SKU fields, and a hard fail turned into a pass without a reason (skipping it is allowed instead).
 - The hand checklist on the unit page brings the skipped items back for an incomplete unit, so it can finish the QC.
 - **Same day, owner:** skipping *only* "Windows up to date" counts as a full pass (`qc_status = 'passed'`, sellable), so updates can wait without holding the unit back. The server decides this from the skipped labels (`CHECK_BY_KEY.windows_updates.label`).
+
+## 2026-12-03 — Shop pen drive: start Auto Check / check only / troubleshoot with no code
+
+**Owner decisions:** a shop token on a pen drive is OK; the stick should also work on laptops that already have Windows (QC for entry, or just check); troubleshoot should fix by itself (e.g. brightness).
+- **Key, not a login.** `qc_usb_keys` (service-role only) stores only sha256 of a per-stick key, made and revoked by the owner in Settings. `POST /q/usb/start` is the only thing it unlocks, and it only *starts* runs (`createRun`, extracted from the sessions route). Runs belong to the key's maker but are visible to anyone with the page (`canSeeRun`), because nobody logged in started them.
+- **Nothing on the stick runs.** `/q/go` only reads `db\key.txt` from a non-system drive. That sidesteps the Defender block that removed the `.cmd` launcher (2026-11-30).
+- **Check only** (`options.check_only`): no drivers installed, no stock entry. `sessions/[id]/close` either closes it or switches it to an entry.
+- **Auto-fix** happens server-side in `/live` when the scans reach `done`. There's no script change: the command goes into the same slot and job as the ERP's Fix button. `isAutoSafeFix` excludes network reset and update installs. Up to 3 rounds per run, one per run of the line. `/report` keeps the last round's results in `options.fix_history`, and auto-fix runs never "reconnect only", so a re-run after a restart diagnoses again.
+- **Bug fixed on the way:** `/live` handed out a command the laptop had already finished (on reconnect it would repeat fixes or installs). It now skips a command whose `recheck_for` matches, and `/report` clears the leftover command.
+- The brightness card also offers the maker's hotkey/base utility, not just the graphics driver.
+- **Phase B (install Windows from the stick) is next.** It ends by starting a phase A entry run.
+

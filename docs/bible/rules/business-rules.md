@@ -144,6 +144,12 @@ merges it into an Auto Check-named SKU (photos, listing and URL, price, stock,
 units and history all move). Whoever runs Auto Check may do this. It is the only
 non-owner merge, and it is limited to the SKU that run matched.
 
+**Shop pen drives (2026-12-03):** a pen drive's key (`db\key.txt`) can only
+*start* an Auto Check run: QC for entry, check only, or troubleshoot. It never
+saves stock or QC. Keys are per stick, revocable, and stored hashed. A pen-drive
+troubleshoot run applies only the safe fixes by itself; network reset and
+Windows updates still need the Fix button. See **pen-drive**.
+
 **Firmware is never flashed without a person (2026-12-01):** Auto Check installs
 missing drivers (Windows Update, and the maker's own catalog on Lenovo, HP and
 Dell) on its own,

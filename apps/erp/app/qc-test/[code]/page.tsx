@@ -15,6 +15,7 @@ import { ColourTest, BleedTest, TouchGrid, describeMark, type ScreenMark } from 
 import { KeyboardTest } from '@/components/qc-agent/KeyboardTest'
 import { TrackpadTest, SpeakerTest, MicTest, CameraTest } from '@/components/qc-agent/MediaTests'
 import { stepsFor } from '@/lib/qc-agent/troubleshoot-features'
+import { TroubleshootResult, type TroubleshootBox } from '@/components/qc-agent/TroubleshootResult'
 import { CHECK_BY_KEY, COSMETIC_AREAS, COSMETIC_LEVELS, type DeviceKind } from '@/lib/qc-agent/checklist'
 import type { GuidedAnswer, InteractiveResults, LiveSnapshot } from '@/lib/qc-agent/types'
 
@@ -22,7 +23,8 @@ interface TestState {
   code: string
   reported: boolean
   script_connected: boolean
-  options: { heat_test?: boolean; mode?: 'qc' | 'troubleshoot'; complaints?: string[] }
+  options: { heat_test?: boolean; mode?: 'qc' | 'troubleshoot'; complaints?: string[]; check_only?: boolean; source?: string }
+  troubleshoot?: TroubleshootBox | null
   machine: null | {
     device: DeviceKind; name: string; serial: string; touch: boolean
     has_camera: boolean; has_battery: boolean; has_lan: boolean; bios_password_known: boolean
@@ -427,6 +429,7 @@ export default function QcTestPage() {
           </div>
         )}
         {saveErr && <div className="rounded-lg border border-destructive bg-destructive/10 text-destructive p-3 text-sm">{saveErr}</div>}
+        {state.troubleshoot && <TroubleshootResult t={state.troubleshoot} scansDone={bgStage === 'done'} />}
         {!onFinish && current ? (
           <>
             <div className="flex items-baseline justify-between">
@@ -450,7 +453,11 @@ export default function QcTestPage() {
             ) : (
               <div className="rounded-xl border border-success bg-success/10 p-4">
                 All checks on this laptop are answered. {bgStage === 'done' ? 'The background tests have finished too.' : 'Leave it running until the background tests finish.'}
-                <div className="font-semibold mt-1">Now review and save on your ERP screen.</div>
+                <div className="font-semibold mt-1">
+                  {state.options.mode === 'troubleshoot' ? 'The result is above and in the ERP (Troubleshoot).'
+                    : state.options.check_only ? 'The result is in the ERP (Auto Check → this laptop, "Check only").'
+                    : 'Now review and save on your ERP screen.'}
+                </div>
               </div>
             )}
           </div>

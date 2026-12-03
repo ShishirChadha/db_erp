@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase/service'
 import { getSessionUser, hasPageAccess, isManagerOrAbove } from '@/lib/auth/session'
-import { agentCommand, CODE_TTL_MS, newCode, AUTO_CHECK_PAGES } from '@/lib/qc-agent/session'
+import { agentCommand, createRun, AUTO_CHECK_PAGES } from '@/lib/qc-agent/session'
 import { RE_QC_STATUSES } from '@/lib/qc-agent/checklist'
 import { resolveEffectiveSkuId } from '@/lib/effective-sku'
 import { FEATURE_BY_KEY } from '@/lib/qc-agent/troubleshoot-features'
@@ -54,19 +54,9 @@ export async function POST(req: NextRequest) {
 }
 
 async function insertRun(req: NextRequest, userId: string, options: Record<string, unknown>) {
-  for (let attempt = 0; attempt < 5; attempt++) {
-    const code = newCode()
-    const { data, error } = await supabaseAdmin
-      .from('qc_agent_sessions')
-      .insert({ code, created_by: userId, expires_at: new Date(Date.now() + CODE_TTL_MS).toISOString(), options })
-      .select('id, code, expires_at, options')
-      .single()
-    if (!error) {
-      return NextResponse.json({ ...data, command: agentCommand(req.nextUrl.origin, data.code) }, { status: 201 })
-    }
-    if (error.code !== '23505') return NextResponse.json({ error: error.message }, { status: 500 })
-  }
-  return NextResponse.json({ error: 'Could not allocate a code, try again.' }, { status: 500 })
+  const made = await createRun(userId, options)
+  if ('error' in made) return NextResponse.json({ error: made.error }, { status: 500 })
+  return NextResponse.json({ ...made.row, command: agentCommand(req.nextUrl.origin, made.row.code) }, { status: 201 })
 }
 
 // ---------- GET: my recent unfinished runs (to resume after a reload) ----------
@@ -77,14 +67,20 @@ export async function GET(req: NextRequest) {
 
   let query = supabaseAdmin
     .from('qc_agent_sessions')
-    .select('id, code, created_at, expires_at, status, reported_at, hardware_report->system->>manufacturer, hardware_report->system->>model, hardware_report->bios->>serial, asset_id:options->>asset_id, repair_job_id:options->>repair_job_id')
+    .select('id, code, created_at, expires_at, status, reported_at, hardware_report->system->>manufacturer, hardware_report->system->>model, hardware_report->bios->>serial, asset_id:options->>asset_id, repair_job_id:options->>repair_job_id, source:options->>source, check_only:options->>check_only')
     .neq('status', 'completed')
     .gt('expires_at', new Date().toISOString())
     .order('created_at', { ascending: false })
     .limit(10)
-  if (!isManagerOrAbove(user)) query = query.eq('created_by', user.id)
+  const troubleshootList = req.nextUrl.searchParams.get('mode') === 'troubleshoot'
+  // Your own runs, plus runs a shop pen drive started (nobody logged in started
+  // those) when you have the page they belong to -- the same rule as canSeeRun.
+  if (!isManagerOrAbove(user)) {
+    const seesUsb = hasPageAccess(user, troubleshootList ? ['repair_jobs', 'new_entry'] : 'new_entry')
+    query = seesUsb ? query.or(`created_by.eq.${user.id},options->>source.eq.usb`) : query.eq('created_by', user.id)
+  }
   // Auto Check and Troubleshoot keep separate lists.
-  query = req.nextUrl.searchParams.get('mode') === 'troubleshoot'
+  query = troubleshootList
     ? query.eq('options->>mode', 'troubleshoot')
     : query.or('options->>mode.is.null,options->>mode.neq.troubleshoot')
   const { data, error } = await query

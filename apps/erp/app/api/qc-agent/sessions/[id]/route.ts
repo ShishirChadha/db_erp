@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase/service'
-import { getSessionUser, hasPageAccess, isManagerOrAbove } from '@/lib/auth/session'
-import { agentCommand, isExpired, SESSION_COLUMNS, AUTO_CHECK_PAGES } from '@/lib/qc-agent/session'
+import { getSessionUser, hasPageAccess } from '@/lib/auth/session'
+import { agentCommand, isExpired, SESSION_COLUMNS, AUTO_CHECK_PAGES, canSeeRun } from '@/lib/qc-agent/session'
 import { evaluateSession, type SessionRow } from '@/lib/qc-agent/evaluate'
 import { diagnose } from '@/lib/qc-agent/troubleshoot'
 import { platformOf } from '@/lib/qc-agent/parse'
@@ -62,7 +62,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   if (!data) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const row = data as SessionRow
-  if (row.created_by !== user.id && !isManagerOrAbove(user)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if (!canSeeRun(user, row)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
   const evaluation = await evaluateSession(row)
   const liveAgeMs = row.live_at ? Date.now() - new Date(row.live_at).getTime() : null

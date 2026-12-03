@@ -1,9 +1,18 @@
+import { FEATURES } from './troubleshoot-features'
+
 // The fixed Windows line, the same for every laptop:
 //   irm https://erp.digitalbluez.com/q/go | iex     (in an Admin PowerShell)
 //     --> runs  GET /q/go  (this GO script)
 //     --> asks for the 6-letter code from the engineer's phone, checks it
 //         with  GET /q/<code>?check=1  and re-asks on a typo
 //     --> runs the normal Auto Check script for that code (GET /q/<code>).
+//
+// A shop pen drive (2026-12-03): if any drive but Windows' own has
+// \db\key.txt, no code is asked for. A menu offers 1 QC for stock entry,
+// 2 just check (no entry), 3 troubleshoot (pick the problems here), and the
+// key starts the run itself via POST /q/usb/start. The key is only READ from the
+// stick -- nothing on the stick is ever executed, and it is never copied to
+// the laptop. See lib/qc-agent/usb-keys.ts.
 //
 // (A double-click .cmd launcher on a pen drive was tried and removed
 // 2026-11-30: Windows Defender blocks a file that elevates itself and runs
@@ -19,19 +28,81 @@ $isAdmin = $false
 try { $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) } catch {}
 Write-Host ''
 Write-Host '  DB Auto Check' -ForegroundColor Cyan
-Write-Host '  On your phone: New Entry > Auto Check > Start. It shows a 6-letter code.'
-if (-not $isAdmin) { Write-Host '  (Not running as admin - some checks will be skipped. Use the launcher, or Terminal (Admin).)' -ForegroundColor Yellow }
+if (-not $isAdmin) { Write-Host '  (Not running as admin - some checks will be skipped. Use Terminal (Admin) / PowerShell (Admin).)' -ForegroundColor Yellow }
 Write-Host ''
 $c = ''
-while ($true) {
-  $c = Read-Host '  Type the code and press Enter'
-  $c = ("$c" -replace '[^A-Za-z0-9]', '').ToUpper()
-  if ($c.Length -ne 6) { Write-Host '  The code has 6 letters/numbers. Try again.' -ForegroundColor Yellow; continue }
+
+$usbKey = $null
+try {
+  foreach ($d in [IO.DriveInfo]::GetDrives()) {
+    if (-not $d.IsReady) { continue }
+    if ($d.Name.TrimEnd('\') -eq $env:SystemDrive) { continue }
+    $f = Join-Path $d.RootDirectory.FullName 'db\key.txt'
+    if (Test-Path -LiteralPath $f) {
+      $t = ('' + (Get-Content -LiteralPath $f -TotalCount 1)).Trim().ToUpper()
+      if ($t -match '^DBK-[A-Z2-9]{32}$') { $usbKey = $t; break }
+    }
+  }
+} catch {}
+
+if ($usbKey) {
+  $features = @(__FEATURES__)
+  Write-Host '  Shop pen drive found - no code needed.' -ForegroundColor Green
+  Write-Host ''
+  Write-Host '    1  QC for stock entry'
+  Write-Host '    2  Just check this laptop (no stock entry, nothing installed)'
+  Write-Host '    3  Troubleshoot a problem (it fixes what it safely can by itself)'
+  Write-Host '    0  Use a 6-letter code from the ERP instead'
+  Write-Host ''
+  $purpose = $null
+  while ($null -eq $purpose) {
+    $a = ('' + (Read-Host '  Choose 1, 2, 3 or 0')).Trim()
+    if ($a -eq '1') { $purpose = 'entry' } elseif ($a -eq '2') { $purpose = 'check' } elseif ($a -eq '3') { $purpose = 'troubleshoot' } elseif ($a -eq '0') { $purpose = '' }
+  }
+  if ($purpose) {
+    $complaints = @()
+    if ($purpose -eq 'troubleshoot') {
+      Write-Host ''
+      Write-Host '  What is wrong? Type the numbers, e.g. 8 or 1,3'
+      for ($i = 0; $i -lt $features.Count; $i++) { Write-Host ('    ' + ($i + 1) + '  ' + $features[$i].Split('|')[1]) }
+      while ($complaints.Count -eq 0) {
+        $a = '' + (Read-Host '  Numbers')
+        foreach ($n in ($a -split '[^0-9]+')) {
+          if ($n -ne '') { $k = [int]$n; if ($k -ge 1 -and $k -le $features.Count) { $complaints += $features[$k - 1].Split('|')[0] } }
+        }
+        if ($complaints.Count -eq 0) { Write-Host '  Type at least one number from the list.' -ForegroundColor Yellow }
+      }
+    }
+    $sn = ''; $mf = ''; $md = ''
+    try { $sn = '' + (Get-CimInstance Win32_BIOS -ErrorAction Stop).SerialNumber } catch { try { $sn = '' + (Get-WmiObject Win32_BIOS).SerialNumber } catch {} }
+    try { $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop; $mf = '' + $cs.Manufacturer; $md = '' + $cs.Model } catch { try { $cs = Get-WmiObject Win32_ComputerSystem; $mf = '' + $cs.Manufacturer; $md = '' + $cs.Model } catch {} }
+    $body = @{ key = $usbKey; purpose = $purpose; serial = $sn.Trim(); manufacturer = $mf.Trim(); model = $md.Trim(); complaints = ($complaints -join ',') } | ConvertTo-Json -Compress
+    while (-not $c) {
+      try {
+        $r = Invoke-RestMethod -Method Post -Uri ($Base + '/q/usb/start') -ContentType 'application/json' -Body $body -UseBasicParsing -TimeoutSec 30
+        $c = '' + $r.code
+      } catch {
+        $msg = ''
+        try { $msg = '' + ($_.ErrorDetails.Message | ConvertFrom-Json).error } catch {}
+        if (-not $msg) { $msg = 'Cannot reach the ERP. Check the Wi-Fi / internet.' }
+        Write-Host ('  ' + $msg) -ForegroundColor Yellow
+        $a = Read-Host '  Press Enter to try again, or type 0 to use a code instead'
+        if (('' + $a).Trim() -eq '0') { break }
+      }
+    }
+  }
+}
+
+if (-not $c) { Write-Host '  On your phone: New Entry > Auto Check > Start. It shows a 6-letter code.' }
+while (-not $c) {
+  $typed = Read-Host '  Type the code and press Enter'
+  $typed = ("$typed" -replace '[^A-Za-z0-9]', '').ToUpper()
+  if ($typed.Length -ne 6) { Write-Host '  The code has 6 letters/numbers. Try again.' -ForegroundColor Yellow; continue }
   $ans = $null
-  try { $ans = Invoke-RestMethod -Uri ($Base + '/q/' + $c + '?check=1') -UseBasicParsing -TimeoutSec 20 }
+  try { $ans = Invoke-RestMethod -Uri ($Base + '/q/' + $typed + '?check=1') -UseBasicParsing -TimeoutSec 20 }
   catch { Write-Host '  Cannot reach the ERP. Check the Wi-Fi / internet and try again.' -ForegroundColor Yellow; continue }
   $ans = "$ans".Trim()
-  if ($ans -eq 'OK') { break }
+  if ($ans -eq 'OK') { $c = $typed; break }
   Write-Host ('  ' + $ans) -ForegroundColor Yellow
 }
 Write-Host ('  Code ' + $c + ' OK - starting.') -ForegroundColor Green
@@ -43,6 +114,9 @@ Invoke-Expression $agent
 const crlf = (s: string) => s.replace(/\r?\n/g, '\r\n')
 const safe = (base: string) => base.replace(/['"%^&|<>]/g, '')
 
+// The troubleshoot menu, as PowerShell 'key|Label' strings (ASCII only).
+const featureList = () => FEATURES.map((f) => `'${f.key}|${f.label.replace(/[^\x20-\x7E]/g, '').replace(/'/g, '')}'`).join(',')
+
 export function buildGoScript(base: string): string {
-  return crlf(GO_SCRIPT.replace('__BASE__', safe(base)))
+  return crlf(GO_SCRIPT.replace('__BASE__', safe(base)).replace('__FEATURES__', featureList()))
 }

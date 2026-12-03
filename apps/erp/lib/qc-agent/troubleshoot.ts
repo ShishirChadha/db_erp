@@ -97,6 +97,11 @@ function winCard(key: FeatureKey, input: TroubleshootInput): Card {
       if (p.kind === 'driver' && p.status === 'available' && words.test(`${p.title} ${p.category || ''}`)) offers.push({ id: `vendor:${p.id}`, label: `Install ${p.title} v${p.version} (maker)` })
     }
   }
+  // Maker packages by title, for features whose fix lives in another category
+  // (brightness keys: the hotkey / base utility, filed under keyboard).
+  const makerOffers = (re: RegExp): Fix[] => (bg?.lenovo?.packages || [])
+    .filter((p) => p.kind === 'driver' && p.status === 'available' && re.test(`${p.title} ${p.category || ''}`))
+    .map((p) => ({ id: `vendor:${p.id}`, label: `Install ${p.title} v${p.version} (maker)` }))
   const evidence: string[] = []
   const fixes: Fix[] = []
   const add = (f: Fix) => { if (!fixes.some((x) => x.id === f.id)) fixes.push(f) }
@@ -213,6 +218,7 @@ function winCard(key: FeatureKey, input: TroubleshootInput): Card {
       if (bad) return bad
       if (r.display?.brightness_control === false && (r.monitors || []).some((m) => m.internal)) {
         offers.forEach(add)
+        makerOffers(/hotkey|base utility|hotkeypack|system interface|hp hotkey/i).forEach(add)
         return card(key, 'software', 'Windows has no brightness control for the built-in screen.', { evidence: [...evidence, 'Usually the graphics driver or the maker\'s hotkey/power utility; a restart after installing often fixes it.'], fixes })
       }
       if (answers.screen_dots?.result === 'fail') return card(key, 'hardware', 'Dead pixels, lines or marks on the screen.', { part: 'screen panel', evidence: [answers.screen_dots.note || 'Seen on the colour test.'], fixes: [] })

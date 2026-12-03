@@ -36,7 +36,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ code
   // Run again after the script stopped (window closed, laptop slept): if the
   // background tests already finished, only reconnect the live link -- a new
   // hardware report would wipe those results.
-  const reconnect = (row.background_results as { stage?: string } | null)?.stage === 'done'
+  // A pen-drive Troubleshoot run always starts fresh, so a re-run after the
+  // restart a fix needed diagnoses the laptop again.
+  const reconnect = (row.background_results as { stage?: string } | null)?.stage === 'done' && !row.options?.auto_fix
   if (req.nextUrl.searchParams.get('os') === 'mac') {
     return psText(buildMacScript({
       base: req.nextUrl.origin,

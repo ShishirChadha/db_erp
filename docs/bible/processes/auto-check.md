@@ -357,3 +357,11 @@ policies, anon/authenticated revoked).
 ## Related
 
 **qc-a-unit**, **receive-stock**, **live-stock-qc**, **create-and-edit-a-sku**.
+
+## Pen drive: no code to type (2026-12-03)
+
+With a shop pen drive plugged in, the `/q/go` line skips the code. It offers QC
+for stock entry, **check only** (no entry, nothing installed) or troubleshoot.
+Check-only runs show **Close check (no entry)** and **Switch to stock entry** on
+the review screen. See **pen-drive**.
+

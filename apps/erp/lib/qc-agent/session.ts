@@ -10,6 +10,7 @@
 import { randomInt } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase/service'
+import { hasPageAccess, isManagerOrAbove, type SessionUser } from '@/lib/auth/session'
 import type { SessionRow } from './evaluate'
 import { publicOrigin } from './origin'
 
@@ -73,3 +74,37 @@ export async function readJsonLimited(req: NextRequest): Promise<{ body: any } |
     return { error: NextResponse.json({ error: 'Invalid JSON' }, { status: 400 }) }
   }
 }
+
+/** Pen-drive runs stay open longer: the review often happens later that day. */
+export const USB_CODE_TTL_MS = 12 * 60 * 60 * 1000
+
+/**
+ * Insert a new run with a fresh code (retrying on the rare code collision).
+ * Shared by the ERP's Start button and the pen drive's /q/usb/start.
+ */
+export async function createRun(userId: string, options: Record<string, unknown>, ttlMs = CODE_TTL_MS):
+  Promise<{ row: { id: string; code: string; expires_at: string; options: Record<string, unknown> } } | { error: string }> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const code = newCode()
+    const { data, error } = await supabaseAdmin
+      .from('qc_agent_sessions')
+      .insert({ code, created_by: userId, expires_at: new Date(Date.now() + ttlMs).toISOString(), options })
+      .select('id, code, expires_at, options')
+      .single()
+    if (!error) return { row: data as any }
+    if (error.code !== '23505') return { error: error.message }
+  }
+  return { error: 'Could not allocate a code, try again.' }
+}
+
+/**
+ * Who may open a run in the ERP: its starter, a manager/owner, or -- for a run
+ * started by a shop pen drive (nobody logged in started it) -- anyone with the
+ * page that run belongs to (New Entry for QC; Repair Jobs/New Entry for Troubleshoot).
+ */
+export function canSeeRun(user: SessionUser, row: { created_by: string; options?: any }): boolean {
+  if (row.created_by === user.id || isManagerOrAbove(user)) return true
+  if (row.options?.source !== 'usb') return false
+  return hasPageAccess(user, row.options?.mode === 'troubleshoot' ? ['repair_jobs', 'new_entry'] : 'new_entry')
+}
+

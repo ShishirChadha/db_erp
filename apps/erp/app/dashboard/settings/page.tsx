@@ -32,6 +32,7 @@ const NavigationManager = dynamic(() => import('@/components/NavigationManager')
 const AuditLogPage = dynamic(() => import('./audit-log/page'), { ssr: false })
 const BackupPageGuarded = dynamic(() => import('./backup/page'), { ssr: false })
 const ListPageSizeManager = dynamic(() => import('@/components/ListPageSizeManager'), { ssr: false })
+const UsbKeysManager = dynamic(() => import('@/components/qc-agent/UsbKeysManager'), { ssr: false })
 const AssistantSettingsManager = dynamic(() => import('@/components/assistant/AssistantSettingsManager'), { ssr: false })
 
 interface AssetCounter {
@@ -76,6 +77,7 @@ const CATEGORIES = [
   { key: 'marketing', label: 'Marketing', ownerOnly: true },
   { key: 'backup', label: 'Backup', ownerOnly: true },
   { key: 'list_page_size', label: 'List Page Size', ownerOnly: true },
+  { key: 'usb_keys', label: 'Auto Check Pen Drives', ownerOnly: true },
   // Shown only to DB's master -- see dbMaster below, not just ownerOnly.
   { key: 'db_assistant', label: 'DB Assistant', ownerOnly: true },
 ] as const
@@ -102,7 +104,7 @@ const GROUPS: { key: string; label: string; icon: typeof Building2; iconClass: s
   {
     key: 'setup', label: 'Setup & Configurations', icon: SlidersHorizontal,
     iconClass: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-400',
-    items: ['asset_numbering', 'dropdown_options', 'sku_categories', 'sac_codes', 'attendance', 'list_page_size'],
+    items: ['asset_numbering', 'dropdown_options', 'sku_categories', 'sac_codes', 'attendance', 'list_page_size', 'usb_keys'],
   },
   {
     key: 'customization', label: 'Customization', icon: Paintbrush,
@@ -401,6 +403,7 @@ function SettingsPage() {
       {category === 'marketing' && <MarketingSettingsManager />}
       {category === 'backup' && <BackupPageGuarded />}
       {category === 'list_page_size' && <ListPageSizeManager />}
+      {category === 'usb_keys' && <UsbKeysManager />}
       {category === 'db_assistant' && <AssistantSettingsManager />}
       {category === 'attendance' && <AttendanceSettingsManager />}
     </div>

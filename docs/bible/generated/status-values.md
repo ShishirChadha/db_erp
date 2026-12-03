@@ -161,6 +161,8 @@ Every CHECK constraint in `public` -- this is where asset status, PO status, pay
 | purchases | purchase_type | purchases_purchase_type_check | `CHECK ((purchase_type = ANY (ARRAY['Cash'::text, 'GST'::text])))` |
 | qc_agent_sessions | code | qc_agent_sessions_code_check | `CHECK ((code ~ '^[A-Z2-9]{6}$'::text))` |
 | qc_agent_sessions | status | qc_agent_sessions_status_check | `CHECK ((status = ANY (ARRAY['waiting'::text, 'running'::text, 'completed'::text])))` |
+| qc_usb_keys | label | qc_usb_keys_label_check | `CHECK (((length(label) >= 1) AND (length(label) <= 60)))` |
+| qc_usb_keys | token_hash | qc_usb_keys_token_hash_check | `CHECK ((token_hash ~ '^[0-9a-f]{64}$'::text))` |
 | recon_sessions | status | recon_sessions_status_check | `CHECK ((status = ANY (ARRAY['open'::text, 'in_progress'::text, 'closed'::text])))` |
 | recurring_expense_rules | interval_unit | recurring_expense_rules_interval_unit_check | `CHECK ((interval_unit = ANY (ARRAY['weekly'::text, 'monthly'::text, 'yearly'::text])))` |
 | recurring_expense_rules | payment_account | recurring_expense_rules_payment_account_check | `CHECK ((payment_account = ANY (ARRAY['Digitalbluez'::text, 'Techtenth'::text, 'Cash'::text])))` |
