@@ -113,7 +113,11 @@ interface AssetDetail {
   // everywhere else -- see CLAUDE.md). PO number / vendor / unit cost this unit was
   // purchased under; unit_price falls back to asset_ledger.cost_price for legacy-door
   // rows with no PO link.
-  purchase_info: { po_number: string | null; vendor_name: string | null; unit_price: number | null } | null
+  purchase_info: {
+    po_number: string | null; vendor_name: string | null; unit_price: number | null
+    gst_percentage: number | null; cgst_amount: number | null; sgst_amount: number | null
+    igst_amount: number | null; gst_amount: number | null; total: number | null
+  } | null
   purchase_order_items: {
     sku_master: {
       full_sku_code: string
@@ -668,6 +672,33 @@ export function AssetQCPage({ assetId: assetIdProp, embedded, templates: templat
                   {asset.purchase_info.unit_price != null && ` · ₹${asset.purchase_info.unit_price.toFixed(2)}`}
                 </p>
               )}
+              {isOwner && asset.purchase_info && asset.purchase_info.unit_price != null && (() => {
+                const pi = asset.purchase_info!
+                const inr = (v: number | null) => `₹${(v ?? 0).toFixed(2)}`
+                const rows: [string, string][] = [['Base price', inr(pi.unit_price)]]
+                const hasSplit = pi.gst_amount != null
+                if (hasSplit) {
+                  const pct = pi.gst_percentage != null ? ` (${pi.gst_percentage}%)` : ''
+                  if ((pi.igst_amount ?? 0) > 0) rows.push([`IGST${pct}`, inr(pi.igst_amount)])
+                  else if ((pi.cgst_amount ?? 0) > 0 || (pi.sgst_amount ?? 0) > 0) {
+                    rows.push([`CGST${pct ? ` (${(pi.gst_percentage! / 2)}%)` : ''}`, inr(pi.cgst_amount)])
+                    rows.push([`SGST${pct ? ` (${(pi.gst_percentage! / 2)}%)` : ''}`, inr(pi.sgst_amount)])
+                  } else rows.push([`GST${pct}`, inr(pi.gst_amount)])
+                }
+                return (
+                  <div className="mt-2 pt-2 border-t text-sm space-y-0.5">
+                    <p className="text-xs font-medium text-muted-foreground">Purchase amount</p>
+                    {rows.map(([l, v]) => (
+                      <div key={l} className="flex justify-between"><span className="text-muted-foreground">{l}</span><span className="tabular-nums">{v}</span></div>
+                    ))}
+                    {hasSplit ? (
+                      <div className="flex justify-between font-medium border-t pt-0.5"><span>Total</span><span className="tabular-nums">{inr(pi.total ?? ((pi.unit_price ?? 0) + (pi.gst_amount ?? 0)))}</span></div>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">No GST breakdown on record (no purchase order line).</p>
+                    )}
+                  </div>
+                )
+              })()}
             </div>
           )}
 

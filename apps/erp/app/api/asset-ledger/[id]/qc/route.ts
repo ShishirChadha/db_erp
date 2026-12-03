@@ -31,7 +31,7 @@ export async function GET(
       screen_condition, keyboard_condition, body_condition, included_accessories,
       po_id, po_item_id, sku_id, current_sku_id, vendor_id, cost_price, trade_in_value, traded_in_at,
       purchase_order_items (
-        unit_price,
+        unit_price, base_price, gst_percentage, gst_amount, cgst_amount, sgst_amount, igst_amount, line_total,
         sku_master ( full_sku_code, sku_description, category, brand, model_name, specifications ),
         purchase_orders ( po_number, vendor_name )
       )
@@ -47,7 +47,11 @@ export async function GET(
   // else in the app (CLAUDE.md: cost/vendor/margin never shown to employees). Legacy-
   // door rows (no purchase_order_items link) fall back to asset_ledger's own
   // vendor_id/cost_price, same fallback /api/stock already uses.
-  let purchaseInfo: { po_number: string | null; vendor_name: string | null; unit_price: number | null } | null = null
+  let purchaseInfo: {
+    po_number: string | null; vendor_name: string | null; unit_price: number | null
+    gst_percentage: number | null; cgst_amount: number | null; sgst_amount: number | null
+    igst_amount: number | null; gst_amount: number | null; total: number | null
+  } | null = null
   if (isOwner(sessionUser)) {
     const poItem = (asset as any).purchase_order_items
     const po = poItem?.purchase_orders
@@ -62,6 +66,15 @@ export async function GET(
       po_number: po?.po_number || null,
       vendor_name: tradeIn ? 'Customer trade-in' : vendorName,
       unit_price: tradeIn ? Number((asset as any).trade_in_value) : poItem?.unit_price ?? asset.cost_price ?? null,
+      // Tax split exists only on a real PO line; legacy/trade-in units have base cost only.
+      ...(() => {
+        const n = (v: any) => (v == null ? null : Number(v))
+        if (tradeIn || !poItem) return { gst_percentage: null, cgst_amount: null, sgst_amount: null, igst_amount: null, gst_amount: null, total: null }
+        return {
+          gst_percentage: n(poItem.gst_percentage), cgst_amount: n(poItem.cgst_amount), sgst_amount: n(poItem.sgst_amount),
+          igst_amount: n(poItem.igst_amount), gst_amount: n(poItem.gst_amount), total: n(poItem.line_total),
+        }
+      })(),
     }
   }
 
@@ -163,7 +176,7 @@ export async function GET(
   // route's own gating bugs (purchase_info itself is already null for non-owners).
   const { vendor_id: _vendorId, cost_price: _costPrice, trade_in_value: _tradeInValue, ...assetWithoutCostFields } = asset as any
   if (assetWithoutCostFields.purchase_order_items) {
-    const { unit_price: _unitPrice, purchase_orders: _po, ...restPoItem } = assetWithoutCostFields.purchase_order_items
+    const { unit_price: _unitPrice, base_price: _bp, gst_percentage: _gp, gst_amount: _ga, cgst_amount: _ca, sgst_amount: _sa, igst_amount: _ia, line_total: _lt, purchase_orders: _po, ...restPoItem } = assetWithoutCostFields.purchase_order_items
     assetWithoutCostFields.purchase_order_items = restPoItem
   }
 
