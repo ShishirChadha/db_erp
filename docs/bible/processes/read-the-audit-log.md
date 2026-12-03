@@ -14,7 +14,7 @@ sources:
   - apps/erp/app/api/audit-log/[id]/restore-hard-delete/route.ts
   - apps/erp/app/api/audit-log/field-corrections/[correctionId]/revert/route.ts
   - apps/erp/lib/audit-log-restore.ts
-updated: 2026-11-22
+updated: 2026-12-03
 ---
 
 ## What this is

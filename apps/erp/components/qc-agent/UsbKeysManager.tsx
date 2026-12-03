@@ -7,7 +7,7 @@ import { apiFetch } from '@/lib/api-client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { CopyLine } from '@/components/qc-agent/UpdatePanels'
-import { windowsCommand } from '@/lib/qc-agent/origin'
+import { windowsCommand, publicOrigin } from '@/lib/qc-agent/origin'
 
 // Settings → Auto Check pen drive (owner-only). One key per shop pen drive:
 // the stick carries it in \db\key.txt and can then start Auto Check / Check only /
@@ -99,6 +99,22 @@ export default function UsbKeysManager() {
           </div>
         )}
       </div>
+
+      <details className="rounded-md border bg-card p-4 text-sm">
+        <summary className="cursor-pointer font-semibold">Full install pen drive: Windows 10/11 Pro + Microsoft 365 + Chrome, then Auto Check</summary>
+        <div className="mt-3 space-y-2 text-muted-foreground">
+          <p>Makes a pen drive that installs Windows on a blank or wiped laptop, then installs Microsoft 365 (not activated) and Chrome (as the default browser), joins the shop Wi-Fi and starts Auto Check by itself. The shop account is <b>DB</b>, password <b>1234</b>.</p>
+          <ol className="list-decimal pl-5 space-y-1.5">
+            <li>On a shop Windows PC, download the <b>Windows 11 ISO</b> (and, for older laptops, the <b>Windows 10 ISO</b>) from microsoft.com/software-download.</li>
+            <li>Make a key above. Plug in a <b>32 GB or bigger USB 3 pen drive</b>.</li>
+            <li>Open <b>Terminal (Admin)</b> and type this line. It asks for the key, the ISO files and which pen drive to use. The first time takes 1–2 hours (it downloads about 7 GB); later pen drives are much quicker.
+              <div className="mt-1.5"><CopyLine text={`irm ${publicOrigin(origin)}/q/usb-maker | iex`} /></div>
+            </li>
+          </ol>
+          <p><b>On each laptop:</b> plug in, power on, press the boot-menu key (Lenovo / Dell F12, HP F9), pick the pen drive, press <b>1</b> (Windows 11) or <b>2</b> (Windows 10) — this erases the laptop&apos;s disk — and pull the pen drive out when it beeps (3–4 minutes). The laptop finishes by itself and shows up in Auto Check as &quot;from pen drive&quot;.</p>
+          <p className="text-xs">No disk found on a newer Intel laptop? In the BIOS set storage to AHCI, or put the Intel RST driver in the pen drive&apos;s <span className="font-mono">db\drivers</span> folder.</p>
+        </div>
+      </details>
 
       <div className="rounded-md border bg-card">
         <div className="px-4 py-2 text-sm font-semibold border-b">Pen drives</div>

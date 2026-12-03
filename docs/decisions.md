@@ -1440,4 +1440,10 @@ Windows Update had nothing more for the T450s, but Fn+brightness needs Lenovo's 
 - **Bug fixed on the way:** `/live` handed out a command the laptop had already finished (on reconnect it would repeat fixes or installs). It now skips a command whose `recheck_for` matches, and `/report` clears the leftover command.
 - The brightness card also offers the maker's hotkey/base utility, not just the graphics driver.
 - **Phase B (install Windows from the stick) is next.** It ends by starting a phase A entry run.
+- **Phase B (install Windows from the stick), same day.** It's made on a shop Windows PC by `/q/usb-maker` (ADK + WinPE with PowerShell/WMI/Storage/TPM components, Pro-only images split to 3.8 GB `.swm` for FAT32, Office Deployment Tool download, Chrome enterprise MSI, the shop Wi-Fi profile).
+  - **One stick, many laptops:** WinPE `deploy.ps1` copies everything to the laptop's disk first and says to pull the stick, then applies from the local copy.
+  - **Owner choices:** the screen suggests 11 or 10 and asks every time; account DB/1234.
+  - **Chrome default:** a `DefaultAssociationsConfiguration` policy, removed by a one-shot logon task 10 minutes after a sign-in, so it never locks the customer in.
+  - **Office:** Microsoft 365 for home (`O365HomePremRetail`) or business (`O365BusinessRetail`), picked in the maker; never activated.
+  - **Untested on real hardware** at the time of writing; built only from Microsoft's documented tools.
 

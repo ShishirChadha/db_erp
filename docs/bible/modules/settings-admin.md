@@ -7,7 +7,7 @@ routes: [/dashboard/settings]
 keywords: [settings, admin, configure, dropdown options, users, business profiles, tags, sku categories, digests]
 sources:
   - apps/erp/app/dashboard/settings/page.tsx
-updated: 2026-11-22
+updated: 2026-12-03
 ---
 
 ## What lives here
@@ -56,3 +56,11 @@ set up:
 
 See **attendance**, **set-up-shifts-work-week-and-holidays** and
 **configure-office-punch-networks**.
+
+## Auto Check Pen Drives (2026-12-03)
+
+An owner-only tab under Setup & Configurations. It makes and revokes the keys for
+the shop's Auto Check pen drives, one key per stick. It also shows the line that
+builds the full install pen drive (Windows + Microsoft 365 + Chrome). See
+**pen-drive**.
+

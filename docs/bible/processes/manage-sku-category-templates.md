@@ -12,7 +12,7 @@ sources:
   - apps/erp/components/SkuCategoryTemplatesManager.tsx
   - apps/erp/app/dashboard/settings/page.tsx
   - apps/erp/app/dashboard/sku-master/page.tsx
-updated: 2026-11-22
+updated: 2026-12-03
 ---
 
 ## What this is

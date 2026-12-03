@@ -9,7 +9,7 @@ keywords: [asset numbering, asset counter, asset number, DBAS, TTAS, CSAS, OTHR,
 sources:
   - apps/erp/app/dashboard/settings/page.tsx
   - apps/erp/app/api/settings/asset-counters/route.ts
-updated: 2026-11-22
+updated: 2026-12-03
 ---
 
 ## What this is
