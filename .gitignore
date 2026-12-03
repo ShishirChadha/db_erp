@@ -55,3 +55,7 @@ backups/*_data_backup.sql
 migration/**/*.dump
 migration/**/07_extras.txt
 migration/**/storage/
+
+# Windows ISOs for the pen-drive bundle (copied to the office server, never committed)
+/iso/
+*.iso
