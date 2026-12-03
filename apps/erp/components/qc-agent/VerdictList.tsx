@@ -7,8 +7,11 @@ import type { Verdict } from '@/lib/qc-agent/rules'
 // what the script / test page decided and lets the engineer settle it.
 // Nothing here is pre-filled as pass unless the check itself passed, and a
 // hard fail can only be turned into a pass with a written reason.
+// Any row can be SKIPPED (owner decision 2026-12-03): a skipped check is never
+// saved as passed -- it is left out of the report, and the save becomes a
+// partial QC that never puts the unit on sale.
 
-export interface Decision { result: 'pass' | 'fail' | 'na'; note?: string; reason?: string }
+export interface Decision { result: 'pass' | 'fail' | 'na' | 'skip'; note?: string; reason?: string }
 
 const SETTLED = new Set(['pass', 'fail', 'na'])
 
@@ -29,6 +32,7 @@ export interface RecheckProps {
 
 /** What will be saved for a check, or null if the engineer still has to decide. */
 export function effectiveDecision(v: Verdict, override: Decision | undefined): Decision | null {
+  if (override?.result === 'skip') return override
   if (v.state === 'pending') return null
   if (override) return override
   if (SETTLED.has(v.state)) return { result: v.state as Decision['result'], note: v.note }
@@ -57,13 +61,16 @@ const STATE_UI: Record<string, { icon: React.ReactNode; text: string; tone: stri
   pending: { icon: <Loader2 className="size-4 animate-spin" />, text: 'Running', tone: 'text-muted-foreground' },
 }
 
+const SKIPPED_UI = { icon: <MinusCircle className="size-4" />, text: 'Skipped — check later', tone: 'text-muted-foreground' }
+
 function Row({ v, override, onChange, recheck }: { v: Verdict; override?: Decision; onChange: (d: Decision | null) => void; recheck?: RecheckProps }) {
   const eff = effectiveDecision(v, override)
-  const ui = STATE_UI[v.state]
+  const skipped = eff?.result === 'skip'
+  const ui = skipped ? SKIPPED_UI : STATE_UI[v.state]
   const seg = (result: Decision['result'], label: string, tone: string) => (
     <button
       type="button"
-      disabled={v.state === 'pending'}
+      disabled={v.state === 'pending' && result !== 'skip'}
       onClick={() => {
         if (override?.result === result) { onChange(null); return }
         onChange({ result, note: override?.note, reason: override?.reason })
@@ -106,9 +113,10 @@ function Row({ v, override, onChange, recheck }: { v: Verdict; override?: Decisi
           {seg('pass', 'Pass', 'bg-success text-success-foreground border-success')}
           {seg('fail', 'Fail', 'bg-destructive text-destructive-foreground border-destructive')}
           {(v.naLabel || v.state === 'na' || v.key.startsWith('tpl:')) && seg('na', 'N/A', 'bg-foreground text-background border-foreground')}
+          {seg('skip', 'Skip', 'bg-muted text-foreground border-foreground/40')}
         </div>
       </div>
-      {override && (override.result === 'fail' || needsReason || (v.hard && v.state === 'fail' && override.result === 'pass')) && (
+      {override && override.result !== 'skip' && (override.result === 'fail' || needsReason || (v.hard && v.state === 'fail' && override.result === 'pass')) && (
         <input
           value={(v.hard && v.state === 'fail' && override.result === 'pass' ? override.reason : override.note) || ''}
           onChange={(e) => onChange(

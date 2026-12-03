@@ -1419,3 +1419,13 @@ Windows Update had nothing more for the T450s, but Fn+brightness needs Lenovo's 
 | Restart Bluetooth | `pkill bluetoothd` |
 | Wi-Fi on | `networksetup -setairportpower` |
 | macOS updates | `softwareupdate -i -r` |
+
+## 2026-12-03 — Auto Check: skip checks and save a partial QC
+
+**Owner decision:** sometimes a unit just needs to be in the ERP now, with the full QC or the Windows updates done later. Auto Check used to block the save until every check was answered.
+- Every QC row has **Skip**, and the save bar can skip everything still unanswered or running in one click. Nothing is skipped implicitly.
+- A skipped check is never saved as passed: it is left out of `asset_qc_checks`, and `qc_notes` lists it.
+- `PUT /api/asset-ledger/[id]/qc` takes `partial: true` (+ `skipped`). It sets `qc_status = 'in_progress'`, an existing allowed value, so no migration. It allows an empty check list, replaces only the answered checks, and never promotes the unit: a new unit stays `qc_pending`, which is not in `SELLABLE_STATUSES`, and a fail still makes it `faulty`. A partial re-test of a unit whose QC already passed keeps `passed`, because its earlier answers stay on the report.
+- What stays blocking: serial, wrong laptop, permissions, required SKU fields, and a hard fail turned into a pass without a reason (skipping it is allowed instead).
+- The hand checklist on the unit page brings the skipped items back for an incomplete unit, so it can finish the QC.
+

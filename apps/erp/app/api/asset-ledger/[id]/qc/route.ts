@@ -196,7 +196,7 @@ export async function PUT(
 
   const { data: asset } = await supabaseAdmin
     .from('asset_ledger')
-    .select('status, warranty_type, warranty_start_date')
+    .select('status, qc_status, warranty_type, warranty_start_date')
     .eq('id', id)
     .single()
 
@@ -217,6 +217,8 @@ export async function PUT(
     warranty_duration_months,
   } = body as {
     checks: { check_item: string; result: 'pass' | 'fail' | 'na'; notes?: string }[]
+    partial?: boolean
+    skipped?: string[]
     qc_grade: string | null
     qc_notes: string | null
     battery_health_percent?: number | null
@@ -233,15 +235,32 @@ export async function PUT(
     return NextResponse.json({ error: 'SSD health must be a whole number from 0 to 100' }, { status: 400 })
   }
 
-  if (!checks || checks.length === 0) {
+  // A PARTIAL QC (owner decision 2026-12-03): the engineer skipped some checks
+  // to get the unit into the ERP now and finish QC later. Skipped checks are
+  // never saved as passed, and a partial QC never puts a unit on sale.
+  const partial = body?.partial === true
+  const skipped: string[] = Array.isArray(body?.skipped) ? body.skipped.filter((x: unknown) => typeof x === 'string').slice(0, 200) : []
+  const checkList = Array.isArray(checks) ? checks : []
+  if (checkList.some((c) => !['pass', 'fail', 'na'].includes(c?.result) || typeof c?.check_item !== 'string')) {
+    return NextResponse.json({ error: 'Each check needs a name and a result of pass, fail or N/A' }, { status: 400 })
+  }
+  if (checkList.length === 0 && !partial) {
     return NextResponse.json({ error: 'At least one checklist item is required' }, { status: 400 })
   }
 
-  // Replace any prior checklist for this asset with this submission
-  await supabaseAdmin.from('asset_qc_checks').delete().eq('asset_id', id)
+  // A full QC replaces the prior checklist. A partial one only replaces the
+  // checks it actually answered: whatever was answered before for a skipped
+  // check stays on the report until it is checked again.
+  if (partial) {
+    if (checkList.length) {
+      await supabaseAdmin.from('asset_qc_checks').delete().eq('asset_id', id).in('check_item', checkList.map((c) => c.check_item))
+    }
+  } else {
+    await supabaseAdmin.from('asset_qc_checks').delete().eq('asset_id', id)
+  }
 
-  const { error: insertErr } = await supabaseAdmin.from('asset_qc_checks').insert(
-    checks.map((c) => ({
+  const { error: insertErr } = checkList.length === 0 ? { error: null } : await supabaseAdmin.from('asset_qc_checks').insert(
+    checkList.map((c) => ({
       asset_id: id,
       check_item: c.check_item,
       result: c.result,
@@ -251,11 +270,14 @@ export async function PUT(
   )
   if (insertErr) return NextResponse.json({ error: insertErr.message }, { status: 500 })
 
-  const anyFail = checks.some((c) => c.result === 'fail')
-  const qcStatus = anyFail ? 'failed' : 'passed'
+  const anyFail = checkList.some((c) => c.result === 'fail')
+  // A partial re-test of a unit that already passed a full QC keeps 'passed':
+  // its earlier answers for the skipped checks are still on the report.
+  const qcStatus = anyFail ? 'failed' : partial ? (asset.qc_status === 'passed' ? 'passed' : 'in_progress') : 'passed'
   // A re-QC that passes keeps a unit already on sale on sale; a fail always
-  // takes it off sale (faulty).
-  const newStatus = anyFail ? 'faulty' : asset.status === 'ready_for_sale' ? 'ready_for_sale' : 'qc_passed'
+  // takes it off sale (faulty). A partial QC never promotes a unit: a new one
+  // stays qc_pending (not sellable), anything else keeps its status.
+  const newStatus = anyFail ? 'faulty' : partial ? asset.status : asset.status === 'ready_for_sale' ? 'ready_for_sale' : 'qc_passed'
 
   // The compute_warranty_expiry trigger only fires off warranty_start_date +
   // warranty_duration_months -- set a start date (today, if none already on
@@ -299,7 +321,7 @@ export async function PUT(
     module: 'stock',
     tableName: 'asset_ledger',
     recordId: id,
-    metadata: { from: asset.status, to: newStatus, qc_status: qcStatus, qc_grade: qc_grade || null },
+    metadata: { from: asset.status, to: newStatus, qc_status: qcStatus, qc_grade: qc_grade || null, ...(partial ? { partial: true, skipped } : {}) },
   })
 
   return NextResponse.json({ success: true, qc_status: qcStatus, status: newStatus })

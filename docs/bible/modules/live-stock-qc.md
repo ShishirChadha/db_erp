@@ -9,7 +9,7 @@ sources:
   - apps/erp/app/api/asset-ledger/**
   - apps/erp/app/dashboard/live-stock/page.tsx
   - apps/erp/app/dashboard/stock/[id]/page.tsx
-updated: 2026-11-25
+updated: 2026-12-03
 ---
 
 ## What this covers
@@ -84,7 +84,9 @@ on the unit's page, which binds the run to that unit and blocks a different
 machine as "wrong laptop". A known serial only replaces that unit's QC report;
 it is never stocked in a second time. A passing re-QC keeps a unit that is on
 sale `ready_for_sale`; a fail makes it `faulty`. Out on rent, reserved, sold or
-scrapped units can't be re-QC'd.
+scrapped units can't be re-QC'd. Checks can be skipped (2026-12-03): the save is
+then a partial QC (`qc_status = 'in_progress'`) that never promotes the unit, so
+a new unit stays QC pending until its QC is finished.
 
 **One QC list (2026-11-24).** The Laptop and Desktop checklists below were
 replaced by the Auto Check points (40 for laptops, 27 for desktops, migration

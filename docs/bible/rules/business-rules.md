@@ -122,8 +122,11 @@ can write only into its own `qc_agent_sessions` row (service-role only) —
 no-login write routes, and they never touch stock, SKUs or QC. Those are
 written by the engineer's logged-in save through the unchanged
 `/api/stock-intake` and `/api/asset-ledger/[id]/qc`. A warning, an unknown
-(a check that couldn't run) or an unanswered guided check blocks the save, and
-a hard fail passes only with a written reason. An existing SKU is matched on
+(a check that couldn't run) or an unanswered guided check blocks the save until
+it is answered or explicitly skipped, and a hard fail passes only with a written
+reason. **Skipped checks (2026-12-03)** are never saved as passed: the save is a
+partial QC (`qc_status = 'in_progress'`) that never promotes a unit — a new unit
+stays QC pending (not sellable) until its QC is finished. An existing SKU is matched on
 price-relevant fields, never on every detected spec (exact matching would mint
 duplicates). A serial already in our stock is never stocked in again: the run
 only replaces that unit's QC report (re-QC is allowed for any unit physically

@@ -9,7 +9,7 @@ keywords: [qc, quality check, grading, grade, testing, checklist, battery health
 sources:
   - apps/erp/app/api/asset-ledger/[id]/qc/route.ts
   - apps/erp/app/dashboard/stock/[id]/page.tsx
-updated: 2026-11-24
+updated: 2026-12-03
 ---
 
 ## What this is
@@ -45,8 +45,15 @@ them like a manual QC. Nothing in that flow starts as "pass". See **auto-check**
 Anyone with Live Stock or Stock access can, for any unit that is with us
 (received, QC pending/passed, ready for sale, faulty, back from RMA — not on
 rent, reserved, sold or scrapped). The new report **replaces** the old one
-(the QC route always deletes the previous rows). A ready-for-sale unit that
-passes stays on sale; any failed check takes it off sale as faulty. The QC
+(the QC route deletes the previous rows). A ready-for-sale unit that
+passes stays on sale; any failed check takes it off sale as faulty.
+
+**Partial QC (2026-12-03):** Auto Check lets the engineer skip checks to get a
+unit into the ERP now. Skipped checks are left off the report (never passed),
+`qc_status` becomes `in_progress` ("Incomplete"), and the unit is not promoted:
+a new one stays QC pending. A partial save replaces only the checks it answered.
+Re-running the hand checklist on an incomplete unit brings the skipped items
+back so the QC can be finished. The QC
 summary on the unit page lists every recorded check with its result and note.
 
 ## A failed check needs a part replaced (e.g. dead RAM, broken keyboard)

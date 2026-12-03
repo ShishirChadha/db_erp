@@ -318,13 +318,22 @@ export function AssetQCPage({ assetId: assetIdProp, embedded, templates: templat
     setWarrantyDurationMonths(data.warranty_duration_months != null ? String(data.warranty_duration_months) : '')
     // Pre-fill from existing checks if present, else default checklist
     if (data.checks.length > 0) {
-      setCheckResults(
-        data.checks.map((c) => ({
-          check_item: c.check_item,
-          result: c.result as 'pass' | 'fail' | 'na',
-          notes: c.notes || '',
-        }))
-      )
+      const answered = data.checks.map((c) => ({
+        check_item: c.check_item,
+        result: c.result as 'pass' | 'fail' | 'na',
+        notes: c.notes || '',
+      }))
+      // A partial QC (checks skipped in Auto Check) left some items off the
+      // report -- bring them back so finishing the QC here covers them.
+      if (data.qc_status === 'in_progress') {
+        const have = new Set(answered.map((c) => c.check_item))
+        const rest = checklistFor(data.purchase_order_items?.sku_master?.category, templatesRef.current, data.purchase_order_items?.sku_master?.brand)
+          .filter((item) => !have.has(item))
+          .map((item) => ({ check_item: item, result: 'pass' as const, notes: '' }))
+        setCheckResults([...answered, ...rest])
+      } else {
+        setCheckResults(answered)
+      }
     } else {
       const category = data.purchase_order_items?.sku_master?.category
       setCheckResults(
@@ -509,7 +518,9 @@ export function AssetQCPage({ assetId: assetIdProp, embedded, templates: templat
         </div>
         <div>
           <span className="text-muted-foreground">QC Status:</span>{' '}
-          <span className="font-medium capitalize">{asset.qc_status}</span>
+          <span className={`font-medium capitalize ${asset.qc_status === 'in_progress' ? 'text-warning' : ''}`}>
+            {asset.qc_status === 'in_progress' ? 'Incomplete — some checks skipped' : asset.qc_status}
+          </span>
         </div>
         {asset.qc_grade && (
           <div>

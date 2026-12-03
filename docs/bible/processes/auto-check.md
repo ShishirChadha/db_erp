@@ -15,7 +15,7 @@ sources:
   - apps/erp/app/api/qc-agent/**
   - apps/erp/lib/qc-agent/**
   - apps/erp/components/qc-agent/**
-updated: 2026-12-02
+updated: 2026-12-03
 ---
 
 ## What this is
@@ -65,9 +65,24 @@ The whole run is roughly 10–12 minutes per laptop, mostly unattended.
   and the engineer taps where any dot is. Also hinges, cracks, signs of the case
   being opened, liquid damage, and the cosmetic grade.
 - **Nothing starts as pass.** A check that couldn't run, a warning, or an
-  unanswered question blocks the save. A failed check marks the unit **faulty**
-  (the existing QC rule). Turning a hard fail into a pass needs a written reason,
-  which is saved in that item's note as `OVERRIDE by engineer: …`.
+  unanswered question blocks the save until it is answered **or skipped**. A
+  failed check marks the unit **faulty** (the existing QC rule). Turning a hard
+  fail into a pass needs a written reason, which is saved in that item's note as
+  `OVERRIDE by engineer: …`.
+- **Skip and finish later (2026-12-03).** Every row has a **Skip** button, and
+  the save bar offers "Skip the N unanswered / running checks and save now", so
+  a unit can be stocked in before its QC, Windows updates or tests are done.
+  - A skipped check is left off the report. It is never saved as passed, and the
+    QC notes list it as "skipped (check later)".
+  - The save is a **partial QC**: `qc_status = 'in_progress'` (shown as
+    "Incomplete" on the unit page). It never promotes a unit. A new one stays
+    **QC pending**, which is not sellable and appears in Pending Tasks. Any other
+    unit keeps its status. A failed check still makes it faulty.
+  - A partial save only replaces the checks it answered. Earlier answers for the
+    skipped checks stay on the report, so a partial re-test of a unit that
+    already passed keeps it passed.
+  - Finish it with **QC & Spec → Auto Test** on the unit, or the hand checklist,
+    which brings the skipped items back.
 - Thresholds (battery 70/60 %, SSD wear 80 %, heat 90/75 % of base clock, …) live
   in one place: `THRESHOLDS` in `lib/qc-agent/rules.ts`.
 

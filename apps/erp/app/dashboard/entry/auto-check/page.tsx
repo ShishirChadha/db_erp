@@ -380,6 +380,14 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
   const undecided = decisions.filter(({ v, d }) => !d && v.state !== 'pending')
   const missingReasons = decisions.filter(({ v, d }) => overrideMissingReason(v, d))
   const failing = decisions.filter(({ d }) => d?.result === 'fail')
+  // Skipped checks are left out of the report; the save becomes a partial QC.
+  const skipped = decisions.filter(({ d }) => d?.result === 'skip')
+  const openChecks = decisions.filter(({ d }) => !d)
+  const skipOpen = () => setOverrides((o) => {
+    const n = { ...o }
+    for (const { v } of openChecks) n[v.key] = { result: 'skip' }
+    return n
+  })
   const flags = verdicts.filter((v) => (v.state === 'fail' && v.hard) || v.state === 'warn')
 
   // ----- grade + conditions -----
@@ -408,8 +416,9 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
   if (existing?.serial_mismatch) blockers.push(`Wrong laptop: ${existing.serial_mismatch}`)
   if (!existing && !canStockIn) blockers.push('This laptop is not in the ERP yet, and your account cannot stock in (needs New Entry access)')
   if (missingRequired.length) blockers.push(`Fill in: ${missingRequired.join(', ')}`)
-  if (pending.length) blockers.push(`${pending.length} test(s) still running: ${pending.map(({ v }) => v.label).join(', ')}`)
-  if (undecided.length) blockers.push(`${undecided.length} check(s) need your answer`)
+  const pendingOpen = pending.filter(({ d }) => !d)
+  if (pendingOpen.length) blockers.push(`${pendingOpen.length} test(s) still running: ${pendingOpen.map(({ v }) => v.label).join(', ')} — wait, or skip`)
+  if (undecided.length) blockers.push(`${undecided.length} check(s) need your answer — answer them, or skip`)
   if (missingReasons.length) blockers.push('Write a reason for each failed check you are passing')
   if (!canSaveQc) blockers.push('Your account can stock in but not save QC (needs Live Stock or Stock access) — ask the owner')
 
@@ -471,18 +480,23 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
       }
 
       // 2) QC.
-      const checks = decisions.map(({ v, d }) => ({ check_item: v.label, result: d!.result, notes: savedNote(v, d!) || undefined }))
+      const checks = decisions
+        .filter(({ d }) => d && d.result !== 'skip')
+        .map(({ v, d }) => ({ check_item: v.label, result: d!.result, notes: savedNote(v, d!) || undefined }))
       const highlights = [
         `Auto Check ${view.code}`,
         ev.battery_health_percent != null ? `battery ${ev.battery_health_percent}%` : null,
         numOrNull(storageValue) != null ? `SSD health ${numOrNull(storageValue)}%` : null,
         ramVerdict?.d ? `RAM test ${ramVerdict.d.result === 'pass' ? 'passed' : ramVerdict.d.result}` : null,
-        failing.length ? `failed: ${failing.map(({ v }) => v.label).join(', ')}` : 'all checks passed',
+        failing.length ? `failed: ${failing.map(({ v }) => v.label).join(', ')}` : skipped.length ? 'QC incomplete' : 'all checks passed',
+        skipped.length ? `skipped (check later): ${skipped.map(({ v }) => v.label).join(', ')}` : null,
       ].filter(Boolean).join(' · ')
       const qcRes = await apiFetch(`/api/asset-ledger/${assetId}/qc`, {
         method: 'PUT',
         body: JSON.stringify({
           checks,
+          partial: skipped.length > 0,
+          skipped: skipped.map(({ v }) => v.label),
           qc_grade: effectiveGrade || null,
           qc_notes: highlights,
           battery_health_percent: ev.device === 'laptop' ? numOrNull(battery ?? String(ev.battery_health_percent ?? '')) : undefined,
@@ -500,7 +514,9 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
 
       // 3) Close the run (kills the code on the laptop).
       await apiFetch(`/api/qc-agent/sessions/${view.id}/complete`, { method: 'POST', body: JSON.stringify({ asset_id: assetId }) })
-      toast.success(failing.length ? 'Saved — marked FAULTY (failed checks).' : 'Saved — QC passed.')
+      toast.success(failing.length ? 'Saved — marked FAULTY (failed checks).'
+        : skipped.length ? `Saved — QC incomplete (${skipped.length} skipped). Finish it later with Auto Test on the unit.`
+        : 'Saved — QC passed.')
       onSaved()
     } catch (e: any) {
       setSaveErr(e.message)
@@ -762,9 +778,16 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
         {blockers.length > 0 ? (
           <ul className="text-sm text-warning list-disc pl-5">{blockers.map((b) => <li key={b}>{b}</li>)}</ul>
         ) : (
-          <div className={`text-sm font-medium ${failing.length ? 'text-destructive' : 'text-success'}`}>
-            {failing.length ? `${failing.length} check(s) failed — the unit will be saved as FAULTY.` : 'Every check passed — the unit will be saved as QC passed.'}
+          <div className={`text-sm font-medium ${failing.length ? 'text-destructive' : skipped.length ? 'text-warning' : 'text-success'}`}>
+            {failing.length ? `${failing.length} check(s) failed — the unit will be saved as FAULTY.`
+              : skipped.length ? `${skipped.length} check(s) skipped — saved as QC incomplete. ${existing?.qcable && existing.status !== 'qc_pending' ? `The unit stays "${existing.status.replace(/_/g, ' ')}".` : 'The unit stays QC pending (not on sale) until a full QC.'}`
+              : 'Every check passed — the unit will be saved as QC passed.'}
           </div>
+        )}
+        {openChecks.length > 0 && (
+          <button type="button" onClick={skipOpen} className="text-sm underline text-muted-foreground hover:text-foreground">
+            Skip the {openChecks.length} unanswered / running check{openChecks.length === 1 ? '' : 's'} and save now (QC later)
+          </button>
         )}
         {saveErr && <div className="text-sm text-destructive">{saveErr}</div>}
         <div className="flex items-center gap-3">
@@ -775,7 +798,9 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
             className="bg-primary text-primary-foreground px-5 py-2 rounded font-medium disabled:opacity-50"
           >
             {saving && <Loader2 className="inline size-4 animate-spin mr-1" />}
-            {savedAssetId && !existing?.qcable ? 'Retry saving QC' : existing?.qcable ? 'Save QC (replaces old report)' : 'Stock in + Save QC'}
+            {savedAssetId && !existing?.qcable ? 'Retry saving QC'
+              : existing?.qcable ? (skipped.length ? 'Save partial QC' : 'Save QC (replaces old report)')
+              : skipped.length ? 'Stock in + Save partial QC' : 'Stock in + Save QC'}
           </button>
           <button type="button" title="Refresh" className="text-muted-foreground" onClick={() => location.reload()}><RefreshCw className="size-4" /></button>
         </div>
