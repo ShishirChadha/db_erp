@@ -31,16 +31,11 @@ echo.
 rem Storage drivers some newer Intel laptops need (RST / VMD): .inf files in db\drivers
 if exist "%DB%\drivers\" for /r "%DB%\drivers" %%f in (*.inf) do drvload "%%f" >nul 2>&1
 
-rem ---- the laptop ----
-set "MAKER=" & set "MODEL=" & set "SERIAL="
-rem (wmic output ends lines with an extra CR; the inner for /f strips it)
-set "MVER="
-for /f "tokens=1,* delims==" %%a in ('wmic csproduct get vendor^,name^,version /value 2^>nul ^| find "="') do for /f "delims=" %%c in ("%%b") do (
-  if /i "%%a"=="Vendor" set "MAKER=%%c"
-  if /i "%%a"=="Name" set "MODEL=%%c"
-  if /i "%%a"=="Version" set "MVER=%%c"
-)
-for /f "tokens=1,* delims==" %%a in ('wmic bios get serialnumber /value 2^>nul ^| find "="') do for /f "delims=" %%c in ("%%b") do set "SERIAL=%%c"
+rem ---- the laptop (Setup's boot system has no wmic: read the BIOS strings from the registry) ----
+set "MAKER=" & set "MODEL=" & set "MVER=" & set "SERIAL=(shown in Auto Check)"
+for /f "tokens=2,*" %%a in ('reg query HKLM\HARDWARE\DESCRIPTION\System\BIOS /v SystemManufacturer 2^>nul ^| find "REG_SZ"') do set "MAKER=%%b"
+for /f "tokens=2,*" %%a in ('reg query HKLM\HARDWARE\DESCRIPTION\System\BIOS /v SystemProductName 2^>nul ^| find "REG_SZ"') do set "MODEL=%%b"
+for /f "tokens=2,*" %%a in ('reg query HKLM\HARDWARE\DESCRIPTION\System\BIOS /v SystemVersion 2^>nul ^| find "REG_SZ"') do set "MVER=%%b"
 
 rem ---- UEFI or legacy BIOS ----
 wpeutil UpdateBootInfo >nul 2>&1
@@ -57,7 +52,8 @@ rem ---- internal disks: not USB, at least 60 GB ----
 :finddisks
 set /a NDISK=0
 echo list disk> "%TEMP%\dl.txt"
-for /f "tokens=2,4,5" %%a in ('diskpart /s "%TEMP%\dl.txt" ^| findstr /r /c:"^  Disk [0-9]"') do (
+rem (no findstr in Setup's boot system; the header line "Disk ###" is skipped by the GB/TB check)
+for /f "tokens=2,4,5" %%a in ('diskpart /s "%TEMP%\dl.txt" ^| find "  Disk "') do (
   set "DN=%%a" & set "DS=%%b" & set "DU=%%c"
   set "OKSIZE="
   if /i "!DU!"=="TB" set "OKSIZE=1"
@@ -65,7 +61,7 @@ for /f "tokens=2,4,5" %%a in ('diskpart /s "%TEMP%\dl.txt" ^| findstr /r /c:"^  
   if defined OKSIZE (
     (echo select disk !DN!& echo detail disk)> "%TEMP%\dd.txt"
     set "DT="
-    for /f "tokens=1,2,*" %%x in ('diskpart /s "%TEMP%\dd.txt" ^| findstr /b /c:"Type"') do set "DT=%%z"
+    for /f "tokens=1,2,*" %%x in ('diskpart /s "%TEMP%\dd.txt" ^| find " : "') do if /i "%%x"=="Type" set "DT=%%z"
     if /i not "!DT!"=="USB" if /i not "!DT!"=="File Backed Virtual" (
       set /a NDISK+=1
       set "DISK!NDISK!=!DN!" & set "DISKDESC!NDISK!=Disk !DN!, !DS! !DU!, !DT!"
