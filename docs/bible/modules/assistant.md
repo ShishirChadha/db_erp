@@ -14,6 +14,7 @@ sources:
   - apps/web/app/d/**
   - apps/web/lib/document-share.ts
   - supabase/migrations/20261124b_document_share_links.sql
+  - supabase/migrations/20261203_share_links_invoices.sql
   - apps/erp/lib/assistant/tools.ts
   - apps/erp/lib/assistant/data.ts
   - apps/erp/lib/assistant/loop.ts
@@ -106,7 +107,9 @@ look-alike letters) and works for **30 days**; opens are counted on the PDF butt
 the page (WhatsApp's preview fetcher loads the page). `document_share_links` is
 service-role only; the page is `noindex`. The same `shareSalesDocument()` also backs the
 **WhatsApp** button on a Quotation/PI's own page (`POST /api/sales-documents/[id]/share`),
-and its message signs off with the issuing entity (Techtenth or Digitalbluez).
+and its message signs off with the issuing entity (Techtenth or Digitalbluez). Invoices and
+credit notes have the same button via `shareInvoice()` (`POST /api/invoices/[id]/share`,
+`document_share_links.invoice_id`, 2026-12-03).
 
 ## Photos
 

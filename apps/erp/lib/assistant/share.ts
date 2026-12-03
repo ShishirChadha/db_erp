@@ -1,5 +1,6 @@
 import { supabaseAdmin } from '@/lib/supabase/service'
 import { renderSalesDocumentPdf } from '@/lib/documents/renderSalesDocumentPdf'
+import { renderInvoicePdf } from '@/lib/documents/renderInvoicePdf'
 import { buildWhatsAppDirectLink, buildWhatsAppShareLink } from '@/lib/marketing/share-links'
 import { randomInt } from 'crypto'
 
@@ -19,15 +20,15 @@ const CODE_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789'
 const newCode = () => Array.from({ length: 10 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('')
 
 // A short digitalbluez.com/d/<code> link to a PDF already in the private
-// `documents` bucket. Used for PIs/quotations and customer ledgers.
+// `documents` bucket. Used for PIs/quotations, invoices and customer ledgers.
 export async function createShareLink(opts: {
-  storagePath: string; title: string; documentId?: string | null; customerId?: string | null; createdBy?: string | null
+  storagePath: string; title: string; documentId?: string | null; invoiceId?: string | null; customerId?: string | null; createdBy?: string | null
 }): Promise<string> {
   let code = ''
   for (let attempt = 0; attempt < 3 && !code; attempt++) {
     const candidate = newCode()
     const { error } = await supabaseAdmin.from('document_share_links').insert({
-      code: candidate, document_id: opts.documentId ?? null, customer_id: opts.customerId ?? null,
+      code: candidate, document_id: opts.documentId ?? null, invoice_id: opts.invoiceId ?? null, customer_id: opts.customerId ?? null,
       storage_path: opts.storagePath, title: opts.title,
       expires_at: new Date(Date.now() + LINK_DAYS * 86400_000).toISOString(),
       created_by: opts.createdBy ?? null,
@@ -75,6 +76,46 @@ export async function shareSalesDocument(documentId: string, createdBy: string |
     whatsapp_to_customer: customerPhone ? buildWhatsAppDirectLink(customerPhone, message) : null,
     // "Send it to me first": the same message, choose the chat yourself.
     whatsapp_pick_chat: buildWhatsAppShareLink(message),
+    customer_has_phone: !!customerPhone,
+  }
+}
+
+const ENTITY_SIGN_OFF: Record<string, string> = { techtenth: 'Techtenth', digitalbluez: 'Digitalbluez', cash: 'Digitalbluez' }
+
+// Same as a PI/quotation, for an issued invoice or credit note (Invoices ->
+// WhatsApp). The mobile is the invoice's own snapshot, falling back to the
+// customer record's when the invoice has none.
+export async function shareInvoice(invoiceId: string, createdBy: string | null = null) {
+  const rendered = await renderInvoicePdf(invoiceId)
+  if (!rendered) throw new Error('Invoice not found.')
+  const inv = rendered.invoice
+
+  const path = `invoice-shares/${inv.id}/${rendered.filename}`
+  const { error: upErr } = await supabaseAdmin.storage.from('documents')
+    .upload(path, rendered.buffer, { contentType: 'application/pdf', upsert: true })
+  if (upErr) throw new Error(upErr.message)
+  const label = inv.invoice_type === 'credit_note' ? 'Credit Note' : 'Invoice'
+  const link = await createShareLink({ storagePath: path, title: `${label} ${inv.invoice_number}`, invoiceId: inv.id, createdBy })
+
+  let phone: string | null = inv.customer_phone || null
+  if (!whatsappNumber(phone) && inv.customer_id) {
+    const { data: cust } = await supabaseAdmin.from('customers').select('phone').eq('id', inv.customer_id).maybeSingle()
+    phone = cust?.phone || phone
+  }
+
+  const total = Math.abs(Number(inv.grand_total || 0)).toLocaleString('en-IN', { maximumFractionDigits: 2 })
+  const message =
+    `Dear ${inv.customer_name || 'Customer'},\n\n` +
+    `Please find our ${label} ${inv.invoice_number} for ₹${total}:\n${link}\n\n` +
+    `Thank you,\n${ENTITY_SIGN_OFF[inv.entity_key] || 'Digitalbluez'}`
+
+  const customerPhone = whatsappNumber(phone)
+  return {
+    invoice_number: inv.invoice_number as string,
+    pdf_url: link,
+    whatsapp_to_customer: customerPhone ? buildWhatsAppDirectLink(customerPhone, message) : null,
+    whatsapp_pick_chat: buildWhatsAppShareLink(message),
+    customer_phone: phone,
     customer_has_phone: !!customerPhone,
   }
 }

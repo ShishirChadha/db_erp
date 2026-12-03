@@ -11,7 +11,7 @@ sources:
   - apps/erp/app/api/invoices/**
   - apps/erp/lib/sales-entry.ts
   - apps/erp/lib/invoice-finalize.ts
-updated: 2026-11-23
+updated: 2026-12-03
 ---
 
 ## What this covers
@@ -43,6 +43,18 @@ reads the counter without incrementing it, so an abandoned form burns no
 number; the real number is still minted atomically on save. An entity in Zoho
 transition mode (`invoicing_mode = 'external'`) can't mint invoice numbers from
 the manual form at all — see **raise-a-gst-invoice**.
+
+## Sharing an invoice on WhatsApp
+
+The invoice page's **WhatsApp** button (and the WhatsApp icon next to the
+Bill To phone) works like the Quotation/PI one: `POST /api/invoices/[id]/share`
+(anyone with `invoices` page access, same as the PDF download) renders the
+PDF, stores it in the private `documents` bucket behind a 30-day
+`digitalbluez.com/d/<code>` link (`document_share_links.invoice_id`) and
+returns **Send to <customer> (<phone>)** — the invoice's phone, else the
+customer record's — plus **Choose chat** and **Copy link**. The message names
+the invoice (or credit note), its total and signs off with the issuing entity.
+Nothing is sent until someone presses send in WhatsApp.
 
 ## Payments are an append-only ledger
 

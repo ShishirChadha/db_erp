@@ -7,7 +7,7 @@ routes: []
 keywords: [rules, policy, invariant, must not, redaction, cost price, vendor, margin, approval, employee entry, immediately real, numbering, appointment number generation]
 sources:
   - CLAUDE.md
-updated: 2026-12-02
+updated: 2026-12-03
 ---
 
 ## Entries are immediately real — there is no owner-approval gate
@@ -158,7 +158,7 @@ QC'd or merged, and saving it to a repair job only adds to the job's notes.
 
 ## A shared document link opens one document, nothing more (2026-11-24)
 
-A PI or quotation sent on WhatsApp is a short link, `digitalbluez.com/d/<code>`.
+A PI, quotation, invoice or credit note sent on WhatsApp is a short link, `digitalbluez.com/d/<code>`.
 The code (`document_share_links`, service-role only, 30 days) is the only
 credential and opens exactly that one PDF through a fresh 10-minute signed URL;
 the page shows only the document's title. See **assistant** → WhatsApp links.

@@ -89,6 +89,12 @@ for a standalone invoice that isn't generated from a sale (its lines carry no
   generated from sales are created `approved`) uses the same form with the
   entity locked.
 
+## Sending it
+
+From the invoice page: **Email** (owner), **Download PDF**, or **WhatsApp**,
+which makes a 30-day short link to the PDF and opens WhatsApp pre-filled to
+the customer's mobile (or Choose chat / Copy link) — see **sales-invoicing**.
+
 ## Related
 
 **sales-invoicing**, **finance-gst-reports**, **business-rules** (numbering

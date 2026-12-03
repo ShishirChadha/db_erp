@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ArrowLeft, Edit, Printer, FileText, Mail, Eye, Building2, User, Landmark, X, Truck, Pencil, Copy } from "lucide-react";
+import { ArrowLeft, Edit, Printer, FileText, Mail, Eye, Building2, User, Landmark, X, Truck, Pencil, Copy, MessageCircle } from "lucide-react";
 import { format } from "date-fns";
 import { apiFetch } from "@/lib/api-client";
 import RequirePageAccess from "@/components/RequirePageAccess";
@@ -218,6 +218,19 @@ export function ViewInvoicePage({ invoiceId, embedded }: { invoiceId?: string; e
     }
   });
 
+  // WhatsApp: the server makes the PDF + a short digitalbluez.com/d/<code> link and
+  // hands back wa.me links that pre-fill the message (same as Quotations/PI).
+  // Nothing is sent until someone presses send in WhatsApp.
+  const [share, setShare] = useState<{ whatsapp_to_customer: string | null; whatsapp_pick_chat: string; pdf_url: string; customer_phone: string | null } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const { run: shareWhatsApp, pending: sharing } = useAsyncAction(async () => {
+    setCopied(false);
+    const res = await apiFetch(`/api/invoices/${id}/share`, { method: "POST" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { alert(data.error || "Could not create the WhatsApp link."); return; }
+    setShare(data);
+  });
+
   if (loading) return <div className="p-6 text-muted-foreground">Loading...</div>;
   if (!invoice) return <div className="p-6 text-muted-foreground">Invoice not found</div>;
 
@@ -263,6 +276,9 @@ export function ViewInvoicePage({ invoiceId, embedded }: { invoiceId?: string; e
           <Button variant="outline" onClick={() => handleEmail()} loading={emailing}>
             <Mail className="mr-2 h-4 w-4" /> Email
           </Button>
+          <Button variant="outline" onClick={() => shareWhatsApp()} loading={sharing} title="Send this invoice to the customer on WhatsApp">
+            <MessageCircle className="mr-2 h-4 w-4 text-success" /> WhatsApp
+          </Button>
           <Button variant="outline" onClick={() => window.print()}>
             <Printer className="mr-2 h-4 w-4" /> Print
           </Button>
@@ -273,6 +289,29 @@ export function ViewInvoicePage({ invoiceId, embedded }: { invoiceId?: string; e
           )}
         </div>
       </div>
+
+      {share && (
+        <div className="rounded-md border border-success/40 bg-success/5 p-3 text-sm flex flex-wrap items-center gap-2">
+          <MessageCircle className="h-4 w-4 text-success shrink-0" />
+          {share.whatsapp_to_customer ? (
+            <a href={share.whatsapp_to_customer} target="_blank" rel="noopener noreferrer"
+              className="inline-flex items-center rounded-md bg-success text-success-foreground px-3 py-1.5 text-sm font-medium hover:opacity-90">
+              Send to {invoice.customer_name || "customer"}{share.customer_phone ? ` (${share.customer_phone})` : ""}
+            </a>
+          ) : (
+            <span className="text-muted-foreground">No valid mobile number for this customer —</span>
+          )}
+          <a href={share.whatsapp_pick_chat} target="_blank" rel="noopener noreferrer" className="underline">Choose chat</a>
+          <button type="button" className="underline"
+            onClick={() => { navigator.clipboard?.writeText(share.pdf_url).then(() => setCopied(true)).catch(() => {}); }}>
+            {copied ? "Link copied" : "Copy link"}
+          </button>
+          <span className="text-xs text-muted-foreground">Link works for 30 days.</span>
+          <button type="button" onClick={() => setShare(null)} className="ml-auto text-muted-foreground hover:text-foreground" title="Close">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {invoice?.invoice_type === "credit_note" && (
         <div className="rounded-md border border-warning/40 bg-warning/5 p-3 text-sm">
@@ -433,7 +472,14 @@ export function ViewInvoicePage({ invoiceId, embedded }: { invoiceId?: string; e
               <p className="text-base font-medium">{invoice.customer_name}</p>
               {invoice.customer_address && <p className="text-sm text-muted-foreground mt-0.5">{invoice.customer_address}</p>}
               {invoice.customer_gst && <p className="text-sm text-muted-foreground mt-0.5">GSTIN: {invoice.customer_gst}</p>}
-              {invoice.customer_phone && <p className="text-sm text-muted-foreground mt-0.5">Phone: {invoice.customer_phone}</p>}
+              {invoice.customer_phone && (
+                <p className="text-sm text-muted-foreground mt-0.5 flex items-center gap-1.5">
+                  Phone: {invoice.customer_phone}
+                  <button type="button" onClick={() => shareWhatsApp()} disabled={sharing} title="Send this invoice on WhatsApp" className="text-success hover:opacity-80 disabled:opacity-50">
+                    <MessageCircle className="h-4 w-4" />
+                  </button>
+                </p>
+              )}
               {invoice.customer_email && <p className="text-sm text-muted-foreground mt-0.5">Email: {invoice.customer_email}</p>}
             </div>
             {invoice.shipping_address ? (

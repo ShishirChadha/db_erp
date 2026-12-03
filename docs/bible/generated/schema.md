@@ -416,7 +416,7 @@ Live schema snapshot -- 149 tables. Regenerate with `npm run bible:generate`.
 
 ## asset_qc_checks
 
-~4,739 rows (estimate)
+~4,982 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1040,7 +1040,7 @@ Row-per-action audit trail across every module -- distinct from the unrelated ac
 
 Short WhatsApp links to a PI/quotation PDF (digitalbluez.com/d/<code>). Service role only.
 
-~1 rows (estimate)
+~5 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1054,6 +1054,7 @@ Short WhatsApp links to a PI/quotation PDF (digitalbluez.com/d/<code>). Service 
 | last_opened_at | timestamp with time zone | yes |  |  |  |
 | created_at | timestamp with time zone | no | `now()` |  |  |
 | customer_id | uuid | yes |  | FK -> customers.id |  |
+| invoice_id | uuid | yes |  | FK -> invoices.id |  |
 
 ## expense_reimbursements
 
@@ -2029,7 +2030,7 @@ Blocks writes dated on or before locked_through_date for a module. Enforced in t
 
 ## qc_agent_sessions
 
-~29 rows (estimate)
+~31 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2808,7 +2809,7 @@ Owner-requested restart/shutdown of the self-hosted ProDesk, polled and executed
 
 ## sku_master
 
-~462 rows (estimate)
+~469 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
