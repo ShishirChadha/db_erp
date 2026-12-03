@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { useParams, useRouter } from 'next/navigation'
-import { ArrowLeft, Pencil, Send, CheckCircle2, XCircle, Ban, Eye, FileText, Mail, Printer, User, Copy } from 'lucide-react'
+import { ArrowLeft, Pencil, Send, CheckCircle2, XCircle, Ban, Eye, FileText, Mail, Printer, User, Copy, MessageCircle, X } from 'lucide-react'
 import { apiFetch } from '@/lib/api-client'
 import RequirePageAccess from '@/components/RequirePageAccess'
 import { useAsyncAction } from '@/lib/useAsyncAction'
@@ -84,7 +84,20 @@ export function ViewSalesDocumentPage({ docId, embedded, onUpdated, onCloned }: 
   // user saves it, and Cancel leaves no trace and consumes no number.
   const [cloning, setCloning] = useState(false)
 
-  const busy = changingStatus || downloading || previewing || emailing
+  // WhatsApp: the server makes the PDF + a short digitalbluez.com/d/<code> link and
+  // returns pre-filled wa.me links. Shown as links to tap (not auto-opened) because a
+  // window opened after an await is blocked as a pop-up. Nothing sends by itself.
+  const [share, setShare] = useState<{ whatsapp_to_customer: string | null; whatsapp_pick_chat: string; pdf_url: string; customer_has_phone: boolean } | null>(null)
+  const [copied, setCopied] = useState(false)
+  const { run: shareWhatsApp, pending: sharing } = useAsyncAction(async () => {
+    setCopied(false)
+    const res = await apiFetch(`/api/sales-documents/${id}/share`, { method: 'POST' })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { alert(data.error || 'Could not create the WhatsApp link.'); return }
+    setShare(data)
+  })
+
+  const busy = changingStatus || downloading || previewing || emailing || sharing
 
   const convertLine = (item: any) => {
     const params = new URLSearchParams({
@@ -159,11 +172,37 @@ export function ViewSalesDocumentPage({ docId, embedded, onUpdated, onCloned }: 
           <Button variant="outline" onClick={() => emailDoc()} disabled={busy} loading={emailing}>
             <Mail className="mr-2 h-4 w-4" /> Email
           </Button>
+          <Button variant="outline" onClick={() => shareWhatsApp()} disabled={busy} loading={sharing} title="Send this document to the customer on WhatsApp">
+            <MessageCircle className="mr-2 h-4 w-4 text-success" /> WhatsApp
+          </Button>
           <Button variant="outline" onClick={() => window.print()}>
             <Printer className="mr-2 h-4 w-4" /> Print
           </Button>
         </div>
       </div>
+
+      {share && (
+        <div className="rounded-md border border-success/40 bg-success/5 p-3 text-sm flex flex-wrap items-center gap-2">
+          <MessageCircle className="h-4 w-4 text-success shrink-0" />
+          {share.whatsapp_to_customer ? (
+            <a href={share.whatsapp_to_customer} target="_blank" rel="noopener noreferrer"
+              className="inline-flex items-center rounded-md bg-success text-success-foreground px-3 py-1.5 text-sm font-medium hover:opacity-90">
+              Send to {doc.customer_name || 'customer'}{doc.customer_phone ? ` (${doc.customer_phone})` : ''}
+            </a>
+          ) : (
+            <span className="text-muted-foreground">No valid mobile number on this document —</span>
+          )}
+          <a href={share.whatsapp_pick_chat} target="_blank" rel="noopener noreferrer" className="underline">Choose chat</a>
+          <button type="button" className="underline"
+            onClick={() => { navigator.clipboard?.writeText(share.pdf_url).then(() => setCopied(true)).catch(() => {}) }}>
+            {copied ? 'Link copied' : 'Copy link'}
+          </button>
+          <span className="text-xs text-muted-foreground">Link works for 30 days.</span>
+          <button type="button" onClick={() => setShare(null)} className="ml-auto text-muted-foreground hover:text-foreground" title="Close">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {/* ---------- Document sheet ---------- */}
       <div className="relative border rounded-xl bg-card shadow-sm overflow-hidden">
@@ -198,7 +237,15 @@ export function ViewSalesDocumentPage({ docId, embedded, onUpdated, onCloned }: 
               <p className="text-base font-medium">{doc.customer_name}</p>
               {doc.customer_address && <p className="text-sm text-muted-foreground mt-0.5">{doc.customer_address}</p>}
               {doc.customer_gst && <p className="text-sm text-muted-foreground mt-0.5">GSTIN: {doc.customer_gst}</p>}
-              {doc.customer_phone && <p className="text-sm text-muted-foreground mt-0.5">Phone: {doc.customer_phone}</p>}
+              {doc.customer_phone && (
+                <p className="text-sm text-muted-foreground mt-0.5 flex items-center gap-1.5">
+                  Phone: {doc.customer_phone}
+                  <button type="button" onClick={() => shareWhatsApp()} disabled={busy} title="Send this document on WhatsApp"
+                    className="text-success hover:opacity-80 disabled:opacity-50">
+                    <MessageCircle className="h-4 w-4" />
+                  </button>
+                </p>
+              )}
               {doc.customer_email && <p className="text-sm text-muted-foreground mt-0.5">Email: {doc.customer_email}</p>}
             </div>
             <div className="border rounded-lg p-4">

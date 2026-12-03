@@ -48,7 +48,7 @@ sources:
   - apps/erp/lib/assistant/permissions.ts
   - apps/erp/app/api/assistant/avatar/route.ts
   - apps/erp/lib/assistant/stock-in.ts
-updated: 2026-11-24
+updated: 2026-12-03
 ---
 
 ## What it is
@@ -104,7 +104,9 @@ PI2026/27-00072 · Digitalbluez" — and a **View / download PDF** button that o
 10-minute signed link to the private `documents` bucket. The code is 10 characters (no
 look-alike letters) and works for **30 days**; opens are counted on the PDF button, not
 the page (WhatsApp's preview fetcher loads the page). `document_share_links` is
-service-role only; the page is `noindex`.
+service-role only; the page is `noindex`. The same `shareSalesDocument()` also backs the
+**WhatsApp** button on a Quotation/PI's own page (`POST /api/sales-documents/[id]/share`),
+and its message signs off with the issuing entity (Techtenth or Digitalbluez).
 
 ## Photos
 

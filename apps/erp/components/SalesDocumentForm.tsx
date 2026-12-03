@@ -22,11 +22,14 @@ export interface SalesDocLineItem {
   quantity: number
   rate: number
   gst_rate: number
+  // Set only when the rate was typed as a tax-paid (incl. GST) price: then a GST %
+  // change keeps that price fixed and re-derives `rate`. Never sent as the rate --
+  // `rate` is always the pre-GST figure the server stores.
+  incl_rate?: number
 }
 
-// 'exclusive' = rates are typed before GST (what the server stores);
-// 'inclusive' = rates are typed GST-included and reduced to their pre-GST base
-// on save -- same Before GST / After GST choice as the Sell page.
+// Drafts autosaved before per-line pre/post-GST entry carried a document-wide
+// mode; an 'inclusive' one held tax-paid rates, converted back on restore.
 export type PriceMode = 'exclusive' | 'inclusive'
 
 interface SalesDocumentDefaults {
@@ -51,8 +54,8 @@ const toInclusive = (rate: number, gstRate: number) => round2(rate * (1 + gstRat
 // One line's base / tax split / total, computed exactly like computeLineGst() in
 // lib/sales-documents.ts (same rounding) from the pre-GST rate the server will
 // store -- so what the form shows per line is what gets saved, in either mode.
-function lineBreakdown(it: SalesDocLineItem, inclusive: boolean, isGstRegistered: boolean, isIntraState: boolean) {
-  const base = it.quantity * (inclusive ? toExclusive(it.rate, it.gst_rate) : it.rate)
+function lineBreakdown(it: SalesDocLineItem, isGstRegistered: boolean, isIntraState: boolean) {
+  const base = it.quantity * it.rate
   const gst = isGstRegistered ? Math.round(base * it.gst_rate * 100) / 10000 : 0
   const cgst = isGstRegistered && isIntraState ? gst / 2 : 0
   const igst = isGstRegistered && !isIntraState ? gst : 0
@@ -68,13 +71,44 @@ const money = (n: number) => `₹${n.toFixed(2)}`
 const GRID_WITH_TAX = '@2xl:grid-cols-[minmax(0,1fr)_5rem_7.5rem_6.5rem_7rem_2rem]'
 const GRID_NO_TAX = '@2xl:grid-cols-[minmax(0,1fr)_5rem_7.5rem_7rem_2rem]'
 
+// A line's rate as two linked boxes -- before GST and incl. GST -- so a price can
+// be typed either way per line. The box being typed in keeps its raw text (no
+// reformatting mid-typing); the other one follows. Non-GST entities get one box.
+function DualRateInput({ it, showGst, onRate }: {
+  it: SalesDocLineItem
+  showGst: boolean
+  onRate: (rate: number, inclRate?: number) => void
+}) {
+  const [editing, setEditing] = useState<'pre' | 'incl' | null>(null)
+  const [text, setText] = useState('')
+  const fmt = (n: number) => (n ? String(round2(n)) : '')
+  const pre = editing === 'pre' ? text : fmt(it.rate)
+  const incl = editing === 'incl' ? text : fmt(it.incl_rate ?? toInclusive(it.rate, it.gst_rate))
+  const box = 'border p-1.5 rounded text-sm text-right tabular-nums w-full'
+  if (!showGst) {
+    return <input type="number" step="0.01" value={pre} placeholder="0.00" className={box}
+      onFocus={() => { setEditing('pre'); setText(fmt(it.rate)) }} onBlur={() => setEditing(null)}
+      onChange={(e) => { setText(e.target.value); onRate(Number(e.target.value) || 0) }} />
+  }
+  return (
+    <div className="space-y-1">
+      <input type="number" step="0.01" value={pre} placeholder="before GST" title="Rate before GST" className={box}
+        onFocus={() => { setEditing('pre'); setText(fmt(it.rate)) }} onBlur={() => setEditing(null)}
+        onChange={(e) => { setText(e.target.value); onRate(Number(e.target.value) || 0) }} />
+      <input type="number" step="0.01" value={incl} placeholder="incl. GST" title="Rate including GST" className={cn(box, 'bg-muted/40')}
+        onFocus={() => { setEditing('incl'); setText(fmt(it.incl_rate ?? toInclusive(it.rate, it.gst_rate))) }} onBlur={() => setEditing(null)}
+        onChange={(e) => { setText(e.target.value); const v = Number(e.target.value) || 0; onRate(toExclusive(v, it.gst_rate), v) }} />
+    </div>
+  )
+}
+
 // ---------- Shared entry-form fields ----------
 // Used by every way a quotation/proforma is entered (New, Edit, Clone) via
 // SalesDocumentEditorDialog below, so all three look and behave identically.
 export function DocumentFormFields({
   docType, documentNumber, numberIsPreview, isGstRegistered, isIntraState, entityKey, setEntityKey, customerId, setCustomerId,
   validUntil, setValidUntil, notes, setNotes, terms, setTerms, items, setItems, shippingAddress, setShippingAddress,
-  priceMode, setPriceMode, showErrors,
+  showErrors,
 }: {
   docType: SalesDocType
   documentNumber: string | null
@@ -88,7 +122,6 @@ export function DocumentFormFields({
   terms: string; setTerms: (v: string) => void
   items: SalesDocLineItem[]; setItems: React.Dispatch<React.SetStateAction<SalesDocLineItem[]>>
   shippingAddress: string; setShippingAddress: (v: string) => void
-  priceMode: PriceMode; setPriceMode: (v: PriceMode) => void
   showErrors: boolean
 }) {
   // Billing is shown read-only (it's the customer record's address, snapshotted
@@ -113,10 +146,6 @@ export function DocumentFormFields({
     return () => clearTimeout(timer)
   }, [skuSearch])
 
-  // GST is only ever charged by a GST-registered entity, so the inclusive mode
-  // means nothing for Techtenth/Cash -- their rate is simply what the customer pays.
-  const inclusive = isGstRegistered && priceMode === 'inclusive'
-
   const addSkuLine = (sku: any) => {
     const price = Number(sku.selling_price_default) || 0
     setItems((prev) => [...prev, {
@@ -125,7 +154,7 @@ export function DocumentFormFields({
       description: sku.sku_description || sku.full_sku_code,
       hsn_code: sku.hsn_code || '',
       quantity: 1,
-      rate: inclusive ? toInclusive(price, 18) : price,
+      rate: price,
       gst_rate: 18,
     }])
     setSkuSearch(''); setSkuResults([])
@@ -138,21 +167,17 @@ export function DocumentFormFields({
     addCustomLine(text)
     setSkuSearch(''); setSkuResults([])
   }
-  const updateItem = (idx: number, field: keyof SalesDocLineItem, value: any) => setItems((prev) => prev.map((it, i) => i === idx ? { ...it, [field]: value } : it))
+  const updateItem = (idx: number, field: keyof SalesDocLineItem, value: any) => setItems((prev) => prev.map((it, i) => {
+    if (i !== idx) return it
+    // A price typed incl. GST stays the price when the GST % changes.
+    if (field === 'gst_rate' && it.incl_rate !== undefined) return { ...it, gst_rate: value, rate: toExclusive(it.incl_rate, value) }
+    return { ...it, [field]: value }
+  }))
+  const setRate = (idx: number, rate: number, inclRate?: number) =>
+    setItems((prev) => prev.map((it, i) => (i === idx ? { ...it, rate, incl_rate: inclRate } : it)))
   const removeItem = (idx: number) => setItems((prev) => prev.filter((_, i) => i !== idx))
 
-  // Switching modes converts every line's rate so what the customer pays stays the
-  // same -- never just relabels a stale number under the new meaning (Sell page rule).
-  const changePriceMode = (mode: PriceMode) => {
-    if (mode === priceMode) return
-    setItems((prev) => prev.map((it) => ({
-      ...it,
-      rate: mode === 'inclusive' ? toInclusive(it.rate, it.gst_rate) : toExclusive(it.rate, it.gst_rate),
-    })))
-    setPriceMode(mode)
-  }
-
-  const lines = items.map((it) => lineBreakdown(it, inclusive, isGstRegistered, isIntraState))
+  const lines = items.map((it) => lineBreakdown(it, isGstRegistered, isIntraState))
   const totals = lines.reduce(
     (acc, l) => ({ base: acc.base + l.base, cgst: acc.cgst + l.cgst, sgst: acc.sgst + l.sgst, igst: acc.igst + l.igst, total: acc.total + l.total }),
     { base: 0, cgst: 0, sgst: 0, igst: 0, total: 0 },
@@ -226,13 +251,7 @@ export function DocumentFormFields({
         <div className="flex flex-wrap justify-between items-center gap-2">
           <label className="text-sm font-medium">Item Table</label>
           {isGstRegistered && (
-            <label className="flex items-center gap-2 text-xs text-muted-foreground">
-              Amounts are
-              <select value={priceMode} onChange={(e) => changePriceMode(e.target.value as PriceMode)} className="border p-1 rounded text-xs text-foreground">
-                <option value="exclusive">Tax Exclusive (before GST)</option>
-                <option value="inclusive">Tax Inclusive (after GST)</option>
-              </select>
-            </label>
+            <span className="text-xs text-muted-foreground">Type each rate before GST or incl. GST — the other fills in.</span>
           )}
         </div>
 
@@ -240,7 +259,7 @@ export function DocumentFormFields({
           <div className={cn('hidden @2xl:grid gap-2 px-3 py-2 bg-muted/50 text-xs font-medium uppercase tracking-wide text-muted-foreground border-b', gridCols)}>
             <span>Item Details</span>
             <span className="text-right">Quantity</span>
-            <span className="text-right">Rate{isGstRegistered && (inclusive ? ' (incl.)' : ' (excl.)')}</span>
+            <span className="text-right">{isGstRegistered ? 'Rate (before / incl. GST)' : 'Rate'}</span>
             {isGstRegistered && <span>Tax</span>}
             <span className="text-right">Amount{isGstRegistered && ' (incl.)'}</span>
             <span />
@@ -285,8 +304,8 @@ export function DocumentFormFields({
                   <input type="number" min={1} value={it.quantity} onChange={(e) => updateItem(idx, 'quantity', Number(e.target.value))} className="border p-1.5 rounded text-sm text-right tabular-nums w-full" />
                 </label>
                 <label className="flex flex-col gap-0.5 text-xs">
-                  <span className="text-muted-foreground @2xl:hidden">Rate{isGstRegistered && (inclusive ? ' (incl. GST)' : ' (excl. GST)')}</span>
-                  <input type="number" step="0.01" value={it.rate} onChange={(e) => updateItem(idx, 'rate', Number(e.target.value))} className="border p-1.5 rounded text-sm text-right tabular-nums w-full" />
+                  <span className="text-muted-foreground @2xl:hidden">{isGstRegistered ? 'Rate (before / incl. GST)' : 'Rate'}</span>
+                  <DualRateInput it={it} showGst={isGstRegistered} onRate={(rate, inclRate) => setRate(idx, rate, inclRate)} />
                 </label>
                 {isGstRegistered && (
                   <label className="flex flex-col gap-0.5 text-xs">
@@ -405,7 +424,6 @@ export function SalesDocumentEditorDialog({ mode, docType, source, onClose, onSa
   const [notes, setNotes] = useState<string>(source?.notes || '')
   const [terms, setTerms] = useState<string>(source?.terms_conditions || '')
   const [shippingAddress, setShippingAddress] = useState<string>(source?.shipping_address || '')
-  const [priceMode, setPriceMode] = useState<PriceMode>('exclusive')
   const [items, setItems] = useState<SalesDocLineItem[]>(() => (source?.items || []).map((i: any) => ({
     item_type: i.item_type,
     sku_id: i.sku_id || undefined,
@@ -455,9 +473,9 @@ export function SalesDocumentEditorDialog({ mode, docType, source, onClose, onSa
   // in-progress form is autosaved to this browser (per doc type + mode) and offered
   // back as "Restore" on the next open. Browser-local on purpose -- an unsent draft
   // is a per-person convenience, never shared state; cleared on save or discard.
-  type DraftSnapshot = { entityKey: string; customerId: string | null; validUntil: string; notes: string; terms: string; shippingAddress: string; priceMode: PriceMode; items: SalesDocLineItem[] }
+  type DraftSnapshot = { entityKey: string; customerId: string | null; validUntil: string; notes: string; terms: string; shippingAddress: string; priceMode?: PriceMode; items: SalesDocLineItem[] }
   const draftKey = `salesdoc-draft-${docType}-${mode === 'create' ? 'new' : `${mode}-${source?.id}`}`
-  const snapshot: DraftSnapshot = { entityKey, customerId, validUntil, notes, terms, shippingAddress, priceMode, items }
+  const snapshot: DraftSnapshot = { entityKey, customerId, validUntil, notes, terms, shippingAddress, items }
   const initialRef = useRef<DraftSnapshot>(snapshot)
   const initial = initialRef.current
   // Notes/T&C count as untouched while they still hold what the form started with
@@ -490,7 +508,11 @@ export function SalesDocumentEditorDialog({ mode, docType, source, onClose, onSa
     const d = pendingDraft.data
     setEntityKey(d.entityKey); setCustomerId(d.customerId); setValidUntil(d.validUntil || '')
     setNotes(d.notes || ''); setTerms(d.terms || ''); setShippingAddress(d.shippingAddress || '')
-    setPriceMode(d.priceMode || 'exclusive'); setItems(Array.isArray(d.items) ? d.items : [])
+    const restored = Array.isArray(d.items) ? d.items : []
+    // Older drafts typed in document-wide "Tax Inclusive" mode hold tax-paid rates.
+    setItems(d.priceMode === 'inclusive'
+      ? restored.map((it) => ({ ...it, rate: toExclusive(it.rate, it.gst_rate), incl_rate: it.rate }))
+      : restored)
     setPendingDraft(null)
   }
   const discardDraft = () => { clearDraft(); setPendingDraft(null) }
@@ -530,12 +552,12 @@ export function SalesDocumentEditorDialog({ mode, docType, source, onClose, onSa
       setError(`HSN code is required on every line for ${ENTITY_LABELS[entityKey] || entityKey}.`); return
     }
 
-    const inclusive = isGstRegistered && priceMode === 'inclusive'
-    const payloadItems = items.map((it) => ({
-      ...it,
-      hsn_code: String(it.hsn_code || '').trim() || undefined,
-      rate: inclusive ? toExclusive(it.rate, it.gst_rate) : it.rate,
-    }))
+    // `rate` is already the pre-GST figure; the typed tax-paid price isn't sent.
+    const payloadItems = items.map((it) => {
+      const line = { ...it, hsn_code: String(it.hsn_code || '').trim() || undefined }
+      delete line.incl_rate
+      return line
+    })
     const body = {
       entity_key: entityKey,
       customer_id: customerId,
@@ -597,7 +619,6 @@ export function SalesDocumentEditorDialog({ mode, docType, source, onClose, onSa
           terms={terms} setTerms={setTerms}
           items={items} setItems={setItems}
           shippingAddress={shippingAddress} setShippingAddress={setShippingAddress}
-          priceMode={priceMode} setPriceMode={setPriceMode}
           showErrors={showErrors}
         />
 

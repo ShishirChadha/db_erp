@@ -60,20 +60,22 @@ per-page edit model every other module uses, so this isn't owner-exclusive.
    **Add New Row** for a free-text line.
    - For a **GST-registered entity** (Digitalbluez) each line shows an
      **HSN/SAC** field under the item — **mandatory** (the form and both
-     POST/PATCH routes reject a line without it) — plus a **Tax** dropdown
-     and an **Amounts are Tax Exclusive / Tax Inclusive** switch, the same
-     Before/After GST choice as the Sell page. In Inclusive mode rates are
-     typed GST-included and reduced to their pre-GST base on save (the
-     server always stores pre-GST `rate`); switching modes converts every
-     line so the customer's total stays the same.
-   - In **either** mode every line shows its own **Base**, **CGST + SGST**
+     POST/PATCH routes reject a line without it) — plus a **Tax** dropdown, and
+     the rate as **two linked boxes: before GST and incl. GST**. Type either one
+     per line and the other fills in, so tax-paid and pre-tax prices can be mixed
+     on one document. The server always stores the pre-GST `rate`; a price typed
+     incl. GST stays fixed if that line's GST % is changed afterwards (the
+     pre-GST rate is re-derived). (This replaced a document-wide "Amounts are Tax
+     Exclusive / Inclusive" switch; an old autosaved draft in Inclusive mode is
+     converted on restore.)
+   - In every case each line shows its own **Base**, **CGST + SGST**
      (customer in the entity's state) or **IGST** (other state), and
      **Total**; the Amount column is the GST-inclusive total and the totals
      box splits CGST/SGST or IGST. The place of supply comes from
      `GET /api/sales-documents/defaults?customer_id=…` using the same rule
      as save (GSTIN prefix → customer state_code → entity state), and the
      math mirrors `computeLineGst()`, so the form shows what gets stored.
-   - For a **non-GST entity** (Techtenth/Cash) HSN, Tax and the switch are
+   - For a **non-GST entity** (Techtenth/Cash) HSN, Tax and the incl.-GST box are
      hidden — the rate is simply what the customer pays (Bill of Supply).
 5. **Notes** and **Terms & Conditions** start prefilled with the entity's
    defaults from Settings → Business Profiles (see
@@ -81,7 +83,13 @@ per-page edit model every other module uses, so this isn't owner-exclusive.
    and computes subtotal/GST/grand total server-side.
 6. From the document's detail page, move it through **Mark Sent / Mark
    Accepted / Mark Rejected / Void**, and preview/download/email/print the
-   PDF.
+   PDF. **WhatsApp** (toolbar, or the icon next to the customer's phone)
+   calls `POST /api/sales-documents/[id]/share` — the same
+   `shareSalesDocument()` the assistant uses: PDF to the private `documents`
+   bucket, a 30-day digitalbluez.com/d/<code> link, and pre-filled wa.me links
+   (**Send to <customer>** on the document's own mobile number, **Choose chat**,
+   **Copy link**). Nothing is sent automatically; the message signs off with the
+   issuing entity (Techtenth or Digitalbluez). Needs `quotations` page access.
 7. **Clone** opens the same New form prefilled from the document (entity,
    customer, Ship To, line items, notes/terms; Valid Until left blank).
    Change anything, then Save (new number, new draft) or Cancel (nothing

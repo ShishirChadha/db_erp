@@ -562,7 +562,7 @@ Owner-managed office-IP allowlist for self-service punching. Enforcement is gate
 
 Append-only punch-event log. A correction is a new row plus a void on the old one; rows are never edited or deleted. attendance_days is derived from this by recompute_attendance_day() -- the sale_payments/sync_sale_payment_totals pattern.
 
-~184 rows (estimate)
+~254 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -586,7 +586,7 @@ Append-only punch-event log. A correction is a new row plus a void on the old on
 
 Row-per-action audit trail across every module -- distinct from the unrelated activities/"Activity Hub" task system. Written via lib/audit-log.ts logAuditEvent(). References field_corrections rows (via field_correction_ids) for update-type events rather than duplicating field-diff storage.
 
-~9,615 rows (estimate)
+~10,083 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2330,7 +2330,7 @@ One rental deal: a customer takes N units from ordinary sellable stock for a per
 
 ## sales
 
-~724 rows (estimate)
+~755 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2438,7 +2438,7 @@ One rental deal: a customer takes N units from ordinary sellable stock for a per
 
 ## seo_404_log
 
-~0 rows (estimate)
+~33 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2671,7 +2671,7 @@ Owner-requested restart/shutdown of the self-hosted ProDesk, polled and executed
 
 ## server_metrics
 
-~39,234 rows (estimate)
+~40,625 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -3150,7 +3150,7 @@ Anonymous real-visitor Core Web Vitals from both apps (POST /api/vitals). Summar
 
 ## website_health_checks
 
-~4,278 rows (estimate)
+~4,369 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|

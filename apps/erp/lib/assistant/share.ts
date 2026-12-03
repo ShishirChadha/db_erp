@@ -66,7 +66,7 @@ export async function shareSalesDocument(documentId: string, createdBy: string |
   const message =
     `Dear ${doc.customer_name || 'Customer'},\n\n` +
     `Please find our ${label} ${doc.document_number} for ₹${total}:\n${link}\n\n` +
-    `Thank you,\nDigitalbluez`
+    `Thank you,\n${doc.entity_key === 'techtenth' ? 'Techtenth' : 'Digitalbluez'}`
 
   const customerPhone = whatsappNumber(doc.customer_phone)
   return {
