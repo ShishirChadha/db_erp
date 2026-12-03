@@ -16,7 +16,7 @@ sources:
   - apps/erp/lib/sales-documents.ts
   - apps/erp/app/api/sales-entry/route.ts
   - apps/erp/lib/documents/renderSalesDocumentPdf.ts
-updated: 2026-11-23
+updated: 2026-12-03
 ---
 
 ## What this is
@@ -87,6 +87,18 @@ per-page edit model every other module uses, so this isn't owner-exclusive.
    Change anything, then Save (new number, new draft) or Cancel (nothing
    created). New, Edit and Clone all use one dialog
    (`SalesDocumentEditorDialog`).
+
+## Unsaved work is protected
+
+The New / Edit / Clone dialog (`SalesDocumentEditorDialog`) never loses typing
+to a stray click: clicking outside does nothing, and Esc or Cancel asks "Discard
+this unsaved …?" once anything has been entered (customer, lines, Ship To,
+validity, or Notes/T&C changed from the defaults). While there's input, the form
+autosaves to that browser (`localStorage` key `salesdoc-draft-<type>-new` /
+`-edit-<id>` / `-clone-<id>`), and the next open offers **Restore** / **Discard**.
+Closing or refreshing the tab with unsaved input shows the browser's leave-page
+warning. The draft is cleared on save or confirmed discard. It is per-browser
+only: a draft started on the laptop isn't visible on the phone.
 
 ## Converting a line to a real sale
 

@@ -14,12 +14,16 @@ export function ResizableDialogContent({
   defaultHeight,
   className,
   children,
+  keepOpenOnOutsideClick,
 }: {
   storageKey: string
   defaultWidth?: number
   defaultHeight?: number
   className?: string
   children: React.ReactNode
+  // Long entry forms: a stray click outside the dialog must not close it and throw
+  // away the typing. Esc/Cancel still go through the caller's own close handler.
+  keepOpenOnOutsideClick?: boolean
 }) {
   const { width, height, handleMouseDown } = useResizableDialogSize(storageKey, defaultWidth, defaultHeight)
 
@@ -27,6 +31,7 @@ export function ResizableDialogContent({
     <DialogContent
       className={cn('flex flex-col overflow-hidden', className)}
       style={{ width, height, maxWidth: '95vw', maxHeight: '95vh' }}
+      onInteractOutside={keepOpenOnOutsideClick ? (e) => e.preventDefault() : undefined}
     >
       <div className="flex-1 overflow-y-auto min-h-0">{children}</div>
       <div

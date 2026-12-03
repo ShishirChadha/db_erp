@@ -449,6 +449,77 @@ export function SalesDocumentEditorDialog({ mode, docType, source, onClose, onSa
   const isIntraState = !!defaults?.entity_state_code && defaults.entity_state_code === defaults.place_of_supply
   const docLabel = DOC_LABELS[docType]
 
+  // ---- Unsaved-work protection ----
+  // A long entry form must never be lost to a stray click, Esc, refresh or crash:
+  // outside clicks don't close the dialog, Esc/Cancel ask before discarding, and the
+  // in-progress form is autosaved to this browser (per doc type + mode) and offered
+  // back as "Restore" on the next open. Browser-local on purpose -- an unsent draft
+  // is a per-person convenience, never shared state; cleared on save or discard.
+  type DraftSnapshot = { entityKey: string; customerId: string | null; validUntil: string; notes: string; terms: string; shippingAddress: string; priceMode: PriceMode; items: SalesDocLineItem[] }
+  const draftKey = `salesdoc-draft-${docType}-${mode === 'create' ? 'new' : `${mode}-${source?.id}`}`
+  const snapshot: DraftSnapshot = { entityKey, customerId, validUntil, notes, terms, shippingAddress, priceMode, items }
+  const initialRef = useRef<DraftSnapshot>(snapshot)
+  const initial = initialRef.current
+  // Notes/T&C count as untouched while they still hold what the form started with
+  // or the entity's current defaults (which the form swaps in by itself).
+  const dirty =
+    customerId !== initial.customerId ||
+    validUntil !== initial.validUntil ||
+    shippingAddress !== initial.shippingAddress ||
+    JSON.stringify(items) !== JSON.stringify(initial.items) ||
+    (notes !== initial.notes && notes !== (defaults?.default_notes || '')) ||
+    (terms !== initial.terms && terms !== (defaults?.default_terms || ''))
+
+  const readDraft = (): { savedAt: string; data: DraftSnapshot } | null => {
+    try { const raw = window.localStorage.getItem(draftKey); return raw ? JSON.parse(raw) : null } catch { return null }
+  }
+  const clearDraft = () => { try { window.localStorage.removeItem(draftKey) } catch { /* ignore */ } }
+  const [pendingDraft, setPendingDraft] = useState<{ savedAt: string; data: DraftSnapshot } | null>(null)
+  // Checked once on open, before this session's own autosave can overwrite it.
+  const draftCheckedRef = useRef(false)
+  useEffect(() => {
+    if (draftCheckedRef.current) return
+    draftCheckedRef.current = true
+    const d = readDraft()
+    if (d?.data) setPendingDraft(d)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const restoreDraft = () => {
+    if (!pendingDraft) return
+    const d = pendingDraft.data
+    setEntityKey(d.entityKey); setCustomerId(d.customerId); setValidUntil(d.validUntil || '')
+    setNotes(d.notes || ''); setTerms(d.terms || ''); setShippingAddress(d.shippingAddress || '')
+    setPriceMode(d.priceMode || 'exclusive'); setItems(Array.isArray(d.items) ? d.items : [])
+    setPendingDraft(null)
+  }
+  const discardDraft = () => { clearDraft(); setPendingDraft(null) }
+
+  // Autosave while there's real input -- but never over a not-yet-answered older
+  // draft, so opening the form can't silently wipe what was saved last time.
+  const snapshotJson = JSON.stringify(snapshot)
+  useEffect(() => {
+    if (pendingDraft || !dirty) return
+    const t = setTimeout(() => {
+      try { window.localStorage.setItem(draftKey, JSON.stringify({ savedAt: new Date().toISOString(), data: JSON.parse(snapshotJson) })) } catch { /* ignore */ }
+    }, 400)
+    return () => clearTimeout(t)
+  }, [snapshotJson, dirty, pendingDraft, draftKey])
+
+  // Warn before closing/refreshing the tab with unsaved input.
+  useEffect(() => {
+    if (!dirty) return
+    const onBeforeUnload = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [dirty])
+
+  const requestClose = () => {
+    if (dirty && !window.confirm(`Discard this unsaved ${docLabel.toLowerCase()}? Everything entered will be lost.`)) return
+    if (dirty) clearDraft()
+    onClose()
+  }
+
   const { run: handleSave, pending: saving } = useAsyncAction(async () => {
     setError('')
     setShowErrors(true)
@@ -490,15 +561,28 @@ export function SalesDocumentEditorDialog({ mode, docType, source, onClose, onSa
     if (mode !== 'edit' && defaults?.next_number && data.document_number && data.document_number !== defaults.next_number) {
       alert(`Saved as ${data.document_number} (${defaults.next_number} was taken by another document in the meantime).`)
     }
+    clearDraft()
     onSaved(data.id ?? source?.id)
   })
 
   const title = mode === 'edit' ? `Edit ${source.document_number}` : mode === 'clone' ? `New ${docLabel} (cloned from ${source.document_number})` : `New ${docLabel}`
 
   return (
-    <Dialog open onOpenChange={(o) => { if (!o) onClose() }}>
-      <ResizableDialogContent storageKey="new-sales-document-dialog-size" defaultWidth={900} defaultHeight={720}>
+    <Dialog open onOpenChange={(o) => { if (!o) requestClose() }}>
+      <ResizableDialogContent storageKey="new-sales-document-dialog-size" defaultWidth={900} defaultHeight={720} keepOpenOnOutsideClick>
         <DialogHeader><DialogTitle>{title}</DialogTitle></DialogHeader>
+
+        {pendingDraft && (
+          <div className="rounded-md border border-warning/40 bg-warning/5 p-3 text-sm flex flex-wrap items-center gap-2 mb-3">
+            <span className="flex-1 min-w-[12rem]">
+              You have an unsaved {docLabel.toLowerCase()} from{' '}
+              {new Date(pendingDraft.savedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+              {' '}({pendingDraft.data.items?.length || 0} line{(pendingDraft.data.items?.length || 0) === 1 ? '' : 's'}).
+            </span>
+            <Button size="sm" onClick={restoreDraft}>Restore</Button>
+            <Button size="sm" variant="outline" onClick={discardDraft}>Discard</Button>
+          </div>
+        )}
 
         <DocumentFormFields
           docType={docType}
@@ -520,7 +604,7 @@ export function SalesDocumentEditorDialog({ mode, docType, source, onClose, onSa
         {error && <p className="text-destructive text-sm mt-2">{error}</p>}
 
         <div className="flex justify-end gap-2 mt-4">
-          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button variant="outline" onClick={requestClose}>Cancel</Button>
           <Button onClick={() => handleSave()} loading={saving} disabled={!defaults}>
             {mode === 'edit' ? 'Save Changes' : 'Save'}
           </Button>
