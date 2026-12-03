@@ -1,7 +1,9 @@
 // firstlogon.ps1 -- the first time Windows (installed from the DB pen drive)
 // logs in as DB, unattend.xml starts this from C:\DBSetup. It installs Chrome
-// and Office from the local copy (offline), makes Chrome the default browser,
-// joins the shop Wi-Fi, starts an Auto Check run with the pen drive's key,
+// (offline MSI), makes Chrome the default browser, joins the shop Wi-Fi,
+// installs Microsoft 365 from Microsoft's servers (Office Deployment Tool --
+// it can only be prepared on Windows, so the pen drive carries just the
+// installer), starts an Auto Check run with the pen drive's key,
 // DELETES the key and C:\DBSetup (the key never stays on a laptop we sell),
 // then runs the normal Auto Check script.
 //
@@ -30,13 +32,6 @@ $msi = Join-Path $S 'chrome.msi'
 if (Test-Path $msi) {
   Say 'Installing Google Chrome...'
   Start-Process msiexec.exe -ArgumentList @('/i', ('"' + $msi + '"'), '/qn', '/norestart') -Wait
-}
-
-# 2. Microsoft 365 (from the local copy; not activated -- the customer signs in).
-$odt = Join-Path $S 'office\setup.exe'
-if (Test-Path $odt) {
-  Say 'Installing Microsoft 365 (5-10 minutes)...'
-  Start-Process $odt -ArgumentList @('/configure', 'office.xml') -WorkingDirectory (Join-Path $S 'office') -Wait
 }
 
 # 3. Chrome as the default browser. Windows applies this policy at the next
@@ -74,6 +69,19 @@ while (-not $online) {
   }
 }
 Say 'Internet OK.' Green
+
+# Microsoft 365 from Microsoft's servers (about 3 GB; not activated -- the customer signs in).
+$odt = Join-Path $S 'office\setup.exe'
+if ((Test-Path $odt) -and (Test-Path (Join-Path $S 'office\office.xml'))) {
+  # Runs on its own while Auto Check starts; it needs its files, so they are
+  # moved out of C:\DBSetup (deleted below) first.
+  $ofs = 'C:\ProgramData\DBOfficeSetup'
+  New-Item -ItemType Directory -Force -Path $ofs | Out-Null
+  Copy-Item (Join-Path $S 'office\*') $ofs -Force
+  Say 'Installing Microsoft 365 in the background (10-20 minutes, downloads from Microsoft)...'
+  $cmd = '"' + $ofs + '\setup.exe" /configure office.xml & rd /s /q "' + $ofs + '"'
+  Start-Process cmd.exe -ArgumentList @('/c', $cmd) -WorkingDirectory $ofs -WindowStyle Hidden
+}
 
 # 5. Start Auto Check with the pen drive's key.
 $code = ''

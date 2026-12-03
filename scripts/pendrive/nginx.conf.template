@@ -1,0 +1,27 @@
+# Pen-drive bundle server (Auto Check install pen drive).
+# Serves /srv/pendrive/www/bundle read-only (rebuilt into bundle.new, then swapped). Every URL carries a token and an
+# expiry the ERP signs (lib/qc-agent/usb/bundle.ts):
+#   /pendrive/<md5 base64url of "<expires> <secret>">/<expires>/<path>
+# Published only on 127.0.0.1 (for the Cloudflare tunnel path rule) and the
+# Tailscale address -- never the LAN. __SECRET__ is filled in at install time.
+worker_processes 2;
+events { worker_connections 256; }
+http {
+  sendfile on;
+  tcp_nopush on;
+  server_tokens off;
+  access_log /dev/stdout;
+  default_type application/octet-stream;
+  server {
+    listen 8099;
+    location ~ ^/pendrive/([A-Za-z0-9_-]+)/([0-9]+)/(.+)$ {
+      secure_link $1,$2;
+      secure_link_md5 "$2 __SECRET__";
+      if ($secure_link = "") { return 403; }
+      if ($secure_link = "0") { return 410; }
+      add_header Cache-Control "no-store" always;
+      alias /www/bundle/$3;
+    }
+    location / { return 404; }
+  }
+}

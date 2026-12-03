@@ -4,7 +4,7 @@ title: Auto Check pen drive (no code to type)
 kind: process
 audience: [owner, manager, employee]
 module: stock
-routes: [/q/go, /q/usb/start, /q/usb-maker, '/q/usb-files/[name]', '/qc-test/[code]', /dashboard/entry/auto-check, /dashboard/troubleshoot, /dashboard/settings]
+routes: [/q/go, /q/usb/start, '/q/pendrive/[ticket]/[os]', '/q/usb-files/[name]', /dashboard/entry/pen-drive, '/qc-test/[code]', /dashboard/entry/auto-check, /dashboard/troubleshoot, /dashboard/settings]
 keywords: [pen drive, usb, key, auto check, check only, troubleshoot, brightness, fix by itself, no code]
 sources:
   - apps/erp/lib/qc-agent/usb-keys.ts
@@ -17,12 +17,16 @@ sources:
   - apps/erp/app/api/qc-agent/[code]/report/route.ts
   - apps/erp/app/api/qc-agent/sessions/[id]/close/route.ts
   - apps/erp/components/qc-agent/TroubleshootResult.tsx
-  - apps/erp/lib/qc-agent/usb/maker.ts
   - apps/erp/lib/qc-agent/usb/deploy.ts
+  - apps/erp/lib/qc-agent/usb/writer.ts
+  - apps/erp/lib/qc-agent/usb/bundle.ts
+  - apps/erp/app/q/pendrive/[ticket]/[os]/route.ts
+  - apps/erp/app/api/pen-drive/make/route.ts
+  - apps/erp/app/api/pen-drive/status/route.ts
+  - apps/erp/app/dashboard/entry/pen-drive/page.tsx
   - apps/erp/lib/qc-agent/usb/firstlogon.ts
   - apps/erp/lib/qc-agent/usb/config-files.ts
   - apps/erp/app/q/usb-files/[name]/route.ts
-  - apps/erp/app/q/usb-maker/route.ts
 updated: 2026-12-03
 ---
 
@@ -106,54 +110,65 @@ If drivers look healthy but the hands-on test still fails, the card says
 A command the laptop has already finished is never sent to it again. This also
 stops a reconnecting script from repeating fixes.
 
-## Full install pen drive: Windows + Microsoft 365 + Chrome, then Auto Check
+## Full install pen drive: Windows + Chrome + Microsoft 365, then Auto Check
 
 The same pen drive can also **install Windows** on a blank or wiped laptop.
 
-**Making it** (once per pen drive, on a shop Windows PC):
-1. Download the Windows 11 ISO, and the Windows 10 ISO for older laptops, from
-   microsoft.com/software-download.
-2. Make a key in Settings. Plug in a 32 GB or bigger USB 3 pen drive.
-3. In **Terminal (Admin)** type `irm https://erp.digitalbluez.com/q/usb-maker | iex`.
+**Making it: New Entry → Make Pen Drive**, from a Mac or a Windows PC.
+1. Choose Microsoft 365 for home users or business, and press **Make pen drive**.
+2. Plug in a pen drive (16 GB or more, USB 3).
+3. Paste the line it shows into **Terminal** (Mac) or **Terminal (Admin)**
+   (Windows). A web page is not allowed to erase or write a USB disk, which is
+   why there is one line to paste.
+4. The line lists **USB disks only** and asks you to type the pen drive's size
+   before erasing it (FAT32).
+5. It then copies about 11 GB from the office server, and adds this pen drive's
+   own key and the shop Wi-Fi.
 
-The maker then:
-- installs Microsoft's Windows ADK and WinPE add-on if they're missing (one
-  time);
-- builds the boot system;
-- takes only the **Pro** edition from each ISO;
-- downloads Microsoft 365 (for home or business, you choose) and Chrome's
-  offline installer;
-- adds the shop Wi-Fi;
-- lists **USB disks only** and asks you to type the pen drive's size before
-  erasing it.
+Each line works **once**, for 2 hours, and the pen drive it makes appears in
+Settings → Auto Check Pen Drives, where the owner can revoke it. The owner sets
+the shop Wi-Fi once on the Make Pen Drive page.
 
-Downloads stay cached in `C:\DBPenDrive`, so the next pen drive is quick. The key
-is written straight onto the pen drive, never kept on the PC.
+**Where the files come from.** The office server keeps them in
+`/srv/pendrive/www/bundle`:
+- the boot files and Windows Setup's boot system from Microsoft's Windows 11 ISO;
+- only the **Pro** edition of Windows 11 and Windows 10;
+- Chrome's offline installer;
+- Microsoft's Office installer.
+
+`scripts/pendrive/build-bundle.sh` builds the bundle from the ISOs in
+`/srv/pendrive/iso`. Microsoft blocks automatic ISO downloads, so new ISOs are
+downloaded by hand from microsoft.com when a big Windows version comes out. Each
+laptop gets every newer update from Auto Check anyway.
+
+A small nginx (`pendrive-files`, settings in `scripts/pendrive/`) serves the
+bundle only through links the ERP signs, valid for 24 hours. It listens on the
+server itself and on its Tailscale address, never the LAN, and is reached from
+outside at `db.digitalbluez.com/pendrive/…` via the tunnel. The writer uses
+Tailscale when the computer has it, because that's faster.
 
 **On each laptop:**
-1. Boot from the pen drive (boot-menu key: Lenovo/Dell F12, HP F9).
-2. One screen shows the laptop, serial, CPU, disk and the suggested Windows.
-   Windows 11 is suggested when the laptop has UEFI, TPM 2.0 and a supported CPU
-   (Intel 8th gen+ / Core Ultra, Ryzen 2000+). Press **1** for Windows 11 Pro,
-   **2** for Windows 10 Pro, or **N** to cancel. **Nothing is erased without that
-   keypress.**
-3. It erases the internal disk and copies everything to it (3–4 minutes), then
-   beeps **"Remove the pen drive now"**. The stick can go to the next laptop.
-4. The laptop installs Windows from its own disk and restarts. It signs in as
-   **DB / 1234** by itself and then:
-   - installs Chrome and Microsoft 365 (not activated; the customer signs in);
-   - makes Chrome the default browser (a Windows policy applied at the next
-     sign-in, then removed so the customer can change it);
-   - joins the shop Wi-Fi;
-   - starts an **Auto Check (from pen drive)** run;
-   - deletes the key and every setup file from the laptop;
-   - puts a **DB Auto Check** shortcut on the desktop to reconnect after a
-     restart.
-5. Do the hands-on checks on the laptop, then review and **Save** in the ERP. A
+1. Boot from the pen drive (boot-menu key: Lenovo/Dell F12, HP F9). The laptop
+   must start in UEFI mode, which is the normal setting.
+2. The pen drive starts Windows Setup's own boot system. In place of Setup, it
+   runs our screen (`db\deploy.cmd`). The screen shows the laptop, serial and
+   disk, and asks **1 = Windows 11 Pro, 2 = Windows 10 Pro, N = cancel**.
+   **Nothing is erased without that keypress.**
+3. It erases the internal disk and copies the chosen Windows to it (2–4 minutes),
+   then beeps **"Remove the pen drive now"**. The stick can go to the next laptop.
+4. The laptop installs Windows from its own disk with DISM and bcdboot, then
+   restarts.
+5. It signs in as **DB / 1234** by itself. It installs Chrome as the default
+   browser (a Windows policy, removed after it applies) and joins the shop Wi-Fi.
+   Then it starts **Microsoft 365** downloading from Microsoft in the background
+   (not activated; the customer signs in) and starts **Auto Check (from pen
+   drive)**.
+6. It deletes the key and every setup file from the laptop. A **DB Auto Check**
+   shortcut on the desktop reconnects after a restart.
+7. Do the hands-on checks on the laptop, then review and **Save** in the ERP. A
    partial save is fine.
 
-If a BIOS key for Windows Pro is present, Windows activates by itself. If not,
-it stays unactivated.
+If a BIOS key for Windows Pro is present, Windows activates by itself.
 
 **When it can't finish by itself:**
 - **No internal disk found:** set storage to AHCI in the BIOS, or put the Intel
@@ -166,4 +181,3 @@ it stays unactivated.
   laptop. Forget it before handing the laptop over if that matters.
 - **Lost pen drive:** revoke its key. It also carries the shop Wi-Fi password in
   plain text.
-

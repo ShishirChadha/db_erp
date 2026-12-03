@@ -162,6 +162,8 @@ Every CHECK constraint in `public` -- this is where asset status, PO status, pay
 | qc_agent_sessions | code | qc_agent_sessions_code_check | `CHECK ((code ~ '^[A-Z2-9]{6}$'::text))` |
 | qc_agent_sessions | status | qc_agent_sessions_status_check | `CHECK ((status = ANY (ARRAY['waiting'::text, 'running'::text, 'completed'::text])))` |
 | qc_usb_keys | label | qc_usb_keys_label_check | `CHECK (((length(label) >= 1) AND (length(label) <= 60)))` |
+| qc_usb_keys | make_ticket_hash | qc_usb_keys_make_ticket_hash_check | `CHECK (((make_ticket_hash IS NULL) OR (make_ticket_hash ~ '^[0-9a-f]{64}$'::text)))` |
+| qc_usb_keys | office_kind | qc_usb_keys_office_kind_check | `CHECK (((office_kind IS NULL) OR (office_kind = ANY (ARRAY['home'::text, 'business'::text]))))` |
 | qc_usb_keys | token_hash | qc_usb_keys_token_hash_check | `CHECK ((token_hash ~ '^[0-9a-f]{64}$'::text))` |
 | recon_sessions | status | recon_sessions_status_check | `CHECK ((status = ANY (ARRAY['open'::text, 'in_progress'::text, 'closed'::text])))` |
 | recurring_expense_rules | interval_unit | recurring_expense_rules_interval_unit_check | `CHECK ((interval_unit = ANY (ARRAY['weekly'::text, 'monthly'::text, 'yearly'::text])))` |

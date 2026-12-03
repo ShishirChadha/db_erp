@@ -2065,6 +2065,10 @@ Blocks writes dated on or before locked_through_date for a module. Enforced in t
 | revoked_at | timestamp with time zone | yes |  |  |  |
 | last_used_at | timestamp with time zone | yes |  |  |  |
 | runs_started | integer | no | `0` |  |  |
+| make_ticket_hash | text | yes |  |  |  |
+| make_ticket_expires_at | timestamp with time zone | yes |  |  |  |
+| make_ticket_used_at | timestamp with time zone | yes |  |  |  |
+| office_kind | text | yes |  |  |  |
 
 ## recon_sessions
 

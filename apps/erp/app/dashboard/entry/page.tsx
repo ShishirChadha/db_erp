@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { PackagePlus, ScanSearch, ShoppingBag, Wrench } from 'lucide-react'
+import { PackagePlus, ScanSearch, ShoppingBag, Wrench, Usb } from 'lucide-react'
 import RequirePageAccess from '@/components/RequirePageAccess'
 
 const TILES = [
@@ -17,6 +17,13 @@ const TILES = [
     label: 'Auto Check',
     description: 'Laptop/desktop: read specs from the machine, run QC tests, stock in.',
     icon: ScanSearch,
+    enabled: true,
+  },
+  {
+    href: '/dashboard/entry/pen-drive',
+    label: 'Make Pen Drive',
+    description: 'A pen drive that installs Windows, Chrome and Microsoft 365, then runs Auto Check.',
+    icon: Usb,
     enabled: true,
   },
   {

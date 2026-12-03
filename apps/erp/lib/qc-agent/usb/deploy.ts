@@ -1,185 +1,224 @@
-// deploy.ps1 -- runs from the DB install pen drive inside WinPE (started by
-// startnet.cmd). It shows the laptop, the disk and the suggested Windows,
-// waits for ONE keypress (1 = Windows 11 Pro, 2 = Windows 10 Pro, N = cancel),
-// then erases the internal disk, copies everything it needs to that disk,
-// beeps "remove the pen drive" and installs from the laptop's own disk, so one
-// pen drive can move on to the next laptop after ~3-4 minutes.
+// The install pen drive's boot screen. The pen drive boots the Windows Setup
+// environment from Microsoft's own ISO (boot.wim), with one change made on the
+// server (scripts/pendrive/build-bundle.sh): winpeshl.ini runs dbstart.cmd
+// instead of Windows Setup. dbstart.cmd finds the pen drive and runs
+// \db\deploy.cmd from it -- this file.
 //
-// Nothing is ever erased without that keypress. Windows PowerShell 5.1 (WinPE
-// with the PowerShell component), ASCII, no backticks, no dollar-brace.
+// deploy.cmd shows the laptop and its disk, waits for ONE keypress
+// (1 = Windows 11 Pro, 2 = Windows 10 Pro, N = cancel), erases the internal
+// disk, copies what it needs onto it, says "remove the pen drive", and installs
+// from the laptop's own copy with DISM + bcdboot -- the same tools a technician
+// uses to install Windows by hand from Setup's command prompt.
+//
+// Plain cmd.exe batch (the Setup environment has no PowerShell). ASCII only,
+// apart from one BEL character (0x07) for the beep.
 
-const DEPLOY = String.raw`
-$ErrorActionPreference = 'Continue'
-$ProgressPreference = 'SilentlyContinue'
-$db = $PSScriptRoot
-$usb = Split-Path $db -Qualifier
+const BEL = '\u0007'
 
-function Say($t, $c) { if (-not $c) { $c = 'White' }; Write-Host ('  ' + $t) -ForegroundColor $c }
-function Beep3 { for ($i = 0; $i -lt 3; $i++) { try { [console]::Beep(1200, 350) } catch {}; Start-Sleep -Milliseconds 150 } }
-function Stop-Here($msg) {
-  Say ''
-  Say $msg Red
-  Say 'Fix it, then restart this laptop from the pen drive. Press Enter to restart.' Yellow
-  [void](Read-Host)
-  wpeutil reboot
-  exit
-}
+const DEPLOY_CMD = String.raw`@echo off
+setlocal EnableExtensions EnableDelayedExpansion
+set "USB=%~1"
+if "%USB%"=="" set "USB=%~d0"
+set "DB=%USB%\db"
+title DB pen drive - install Windows
+color 0F
+cls
+echo.
+echo   DB pen drive - install Windows
+echo   ------------------------------
+echo.
 
-Clear-Host
-Say ''
-Say 'DB pen drive - install Windows' Cyan
-Say '-----------------------------' Cyan
+rem Storage drivers some newer Intel laptops need (RST / VMD): .inf files in db\drivers
+if exist "%DB%\drivers\" for /r "%DB%\drivers" %%f in (*.inf) do drvload "%%f" >nul 2>&1
 
-# Storage drivers some newer laptops need (Intel RST / VMD) -- put .inf files in db\drivers.
-if (Test-Path (Join-Path $db 'drivers')) {
-  Get-ChildItem (Join-Path $db 'drivers') -Recurse -Filter *.inf -ErrorAction SilentlyContinue | ForEach-Object { drvload $_.FullName | Out-Null }
-}
+rem ---- the laptop ----
+set "MAKER=" & set "MODEL=" & set "SERIAL="
+rem (wmic output ends lines with an extra CR; the inner for /f strips it)
+set "MVER="
+for /f "tokens=1,* delims==" %%a in ('wmic csproduct get vendor^,name^,version /value 2^>nul ^| find "="') do for /f "delims=" %%c in ("%%b") do (
+  if /i "%%a"=="Vendor" set "MAKER=%%c"
+  if /i "%%a"=="Name" set "MODEL=%%c"
+  if /i "%%a"=="Version" set "MVER=%%c"
+)
+for /f "tokens=1,* delims==" %%a in ('wmic bios get serialnumber /value 2^>nul ^| find "="') do for /f "delims=" %%c in ("%%b") do set "SERIAL=%%c"
 
-$cs = Get-CimInstance Win32_ComputerSystem
-$bios = Get-CimInstance Win32_BIOS
-$model = ('' + $cs.Manufacturer + ' ' + $cs.Model).Trim()
-try { $prod = Get-CimInstance Win32_ComputerSystemProduct; if ($cs.Manufacturer -match 'LENOVO' -and $prod.Version) { $model = 'Lenovo ' + $prod.Version + ' (' + $cs.Model + ')' } } catch {}
-$serial = ('' + $bios.SerialNumber).Trim()
+rem ---- UEFI or legacy BIOS ----
+wpeutil UpdateBootInfo >nul 2>&1
+set "FW=UEFI"
+for /f "tokens=3" %%a in ('reg query HKLM\System\CurrentControlSet\Control /v PEFirmwareType 2^>nul ^| find "PEFirmwareType"') do if "%%a"=="0x1" set "FW=BIOS"
 
-$fw = 2
-try { $fw = (Get-ItemProperty 'HKLM:\System\CurrentControlSet\Control').PEFirmwareType } catch {}
-$uefi = ($fw -eq 2)
+rem ---- images on the pen drive ----
+set "HAVE11=" & set "HAVE10="
+if exist "%DB%\images\win11pro.swm" set "HAVE11=1"
+if exist "%DB%\images\win10pro.swm" set "HAVE10=1"
+if not defined HAVE11 if not defined HAVE10 ( set "MSG=No Windows image on the pen drive (db\images). Make the pen drive again." & goto :fail )
 
-$tpm2 = $false
-try { $t = Get-CimInstance -Namespace 'root\cimv2\Security\MicrosoftTpm' -ClassName Win32_Tpm -ErrorAction Stop; if (('' + $t.SpecVersion) -match '^2\.0') { $tpm2 = $true } } catch {}
+rem ---- internal disks: not USB, at least 60 GB ----
+:finddisks
+set /a NDISK=0
+echo list disk> "%TEMP%\dl.txt"
+for /f "tokens=2,4,5" %%a in ('diskpart /s "%TEMP%\dl.txt" ^| findstr /r /c:"^  Disk [0-9]"') do (
+  set "DN=%%a" & set "DS=%%b" & set "DU=%%c"
+  set "OKSIZE="
+  if /i "!DU!"=="TB" set "OKSIZE=1"
+  if /i "!DU!"=="GB" if !DS! GEQ 60 set "OKSIZE=1"
+  if defined OKSIZE (
+    (echo select disk !DN!& echo detail disk)> "%TEMP%\dd.txt"
+    set "DT="
+    for /f "tokens=1,2,*" %%x in ('diskpart /s "%TEMP%\dd.txt" ^| findstr /b /c:"Type"') do set "DT=%%z"
+    if /i not "!DT!"=="USB" if /i not "!DT!"=="File Backed Virtual" (
+      set /a NDISK+=1
+      set "DISK!NDISK!=!DN!" & set "DISKDESC!NDISK!=Disk !DN!, !DS! !DU!, !DT!"
+    )
+  )
+)
+if !NDISK! EQU 0 (
+  echo.
+  echo   No internal disk found.
+  echo   Newer Intel laptops: in the BIOS set storage to AHCI ^(not RAID / RST / VMD^),
+  echo   or put the Intel RST driver ^(.inf files^) in db\drivers on the pen drive.
+  echo.
+  set "A="
+  set /p "A=  Press Enter to look again, or type R to restart: "
+  if /i "!A!"=="R" ( wpeutil reboot & exit /b )
+  if exist "%DB%\drivers\" for /r "%DB%\drivers" %%f in (*.inf) do drvload "%%f" >nul 2>&1
+  goto :finddisks
+)
+set "TARGET=!DISK1!" & set "TDESC=!DISKDESC1!"
+if !NDISK! EQU 1 goto :showinfo
+echo   This laptop has more than one internal disk:
+for /l %%i in (1,1,!NDISK!) do echo     %%i  = !DISKDESC%%i!
+:pickdisk
+set "A="
+set /p "A=  Type 1 to !NDISK! for the disk to install Windows on: "
+set "TARGET="
+for /l %%i in (1,1,!NDISK!) do if "!A!"=="%%i" (set "TARGET=!DISK%%i!" & set "TDESC=!DISKDESC%%i!")
+if not defined TARGET goto :pickdisk
 
-$cpu = ('' + (Get-CimInstance Win32_Processor | Select-Object -First 1).Name).Trim()
-$cpuOk = $false
-if ($cpu -match 'Core\(TM\) Ultra|Core Ultra') { $cpuOk = $true }
-elseif ($cpu -match 'i[3579]-(\d{4,5})') {
-  $n = $Matches[1]
-  if ($n.Length -eq 5) { $cpuOk = $true }
-  elseif ($n.Substring(0, 1) -eq '1') { $cpuOk = $true }
-  elseif ([int]$n.Substring(0, 1) -ge 8) { $cpuOk = $true }
-}
-elseif ($cpu -match 'Ryzen\s+\d\s+(?:PRO\s+)?(\d)\d{3}') { if ([int]$Matches[1] -ge 2) { $cpuOk = $true } }
+:showinfo
 
-$have11 = Test-Path (Join-Path $db 'images\win11pro.swm')
-$have10 = Test-Path (Join-Path $db 'images\win10pro.swm')
-if (-not $have11 -and -not $have10) { Stop-Here 'No Windows image on the pen drive (db\images). Make the pen drive again.' }
+echo   Laptop : !MAKER! !MVER! !MODEL!
+echo   Serial : !SERIAL!
+echo   Disk   : !TDESC!
+echo   Boot   : !FW!
+echo.
+echo   THIS ERASES EVERYTHING ON THAT DISK.
+echo.
+if defined HAVE11 echo     1 = Windows 11 Pro   ^(8th-gen Intel / Ryzen 2000 or newer, TPM 2.0^)
+if defined HAVE10 echo     2 = Windows 10 Pro   ^(older laptops^)
+echo     N = cancel
+:ask
+set "A="
+set /p "A=  Your choice: "
+set "IMG="
+if "!A!"=="1" if defined HAVE11 set "IMG=win11pro"
+if "!A!"=="2" if defined HAVE10 set "IMG=win10pro"
+if /i "!A!"=="N" ( echo   Cancelled - nothing was changed. Restarting. & ping -n 4 127.0.0.1 >nul & wpeutil reboot & exit /b )
+if not defined IMG goto :ask
 
-# The internal disk: not the pen drive, not a virtual disk, big enough for Windows.
-$disks = @()
-while ($disks.Count -eq 0) {
-  $disks = @(Get-Disk | Where-Object { $_.BusType -ne 'USB' -and $_.BusType -ne 'File Backed Virtual' -and $_.Size -gt 60GB } | Sort-Object Number)
-  if ($disks.Count -eq 0) {
-    Say ''
-    Say 'No internal disk found.' Red
-    Say 'Newer Intel laptops: in the BIOS set storage to AHCI (not RAID / RST / VMD),' Yellow
-    Say 'or put the Intel RST driver (.inf files) in db\drivers on the pen drive.' Yellow
-    $a = Read-Host '  Press Enter to look again, or type R to restart'
-    if (('' + $a).Trim().ToUpper() -eq 'R') { wpeutil reboot; exit }
-    if (Test-Path (Join-Path $db 'drivers')) { Get-ChildItem (Join-Path $db 'drivers') -Recurse -Filter *.inf -ErrorAction SilentlyContinue | ForEach-Object { drvload $_.FullName | Out-Null } }
-  }
-}
-$disk = $disks[0]
-if ($disks.Count -gt 1) {
-  Say ''
-  Say 'This laptop has more than one internal disk:' Yellow
-  foreach ($d in $disks) { Say ('   ' + $d.Number + '  ' + $d.FriendlyName + '  ' + [math]::Round($d.Size / 1GB) + ' GB  (' + $d.BusType + ')') }
-  $disk = $null
-  while (-not $disk) {
-    $a = ('' + (Read-Host '  Type the number of the disk to install Windows on')).Trim()
-    $disk = $disks | Where-Object { ('' + $_.Number) -eq $a } | Select-Object -First 1
-  }
-}
+rem ---- letters for the new partitions, never the pen drive's own ----
+set "SL=S" & set "WL=W"
+if /i "%USB%"=="S:" set "SL=R"
+if /i "%USB%"=="W:" set "WL=V"
 
-$suggest = '10'
-$why = @()
-if (-not $uefi) { $why += 'legacy BIOS mode' }
-if (-not $tpm2) { $why += 'no TPM 2.0' }
-if (-not $cpuOk) { $why += 'CPU not on the Windows 11 list' }
-if ($why.Count -eq 0) { $suggest = '11' }
-if (-not $have10) { $suggest = '11' }
-if (-not $have11) { $suggest = '10' }
+echo.
+echo   Preparing the disk...
+if "!FW!"=="UEFI" goto :dpuefi
+> "%TEMP%\dp.txt" (
+  echo select disk !TARGET!
+  echo clean
+  echo convert mbr
+  echo create partition primary size=500
+  echo format quick fs=ntfs label=System
+  echo active
+  echo assign letter=!SL!
+  echo create partition primary
+  echo format quick fs=ntfs label=Windows
+  echo assign letter=!WL!
+  echo exit
+)
+goto :dprun
+:dpuefi
+> "%TEMP%\dp.txt" (
+  echo select disk !TARGET!
+  echo clean
+  echo convert gpt
+  echo create partition efi size=260
+  echo format quick fs=fat32 label=System
+  echo assign letter=!SL!
+  echo create partition msr size=16
+  echo create partition primary
+  echo format quick fs=ntfs label=Windows
+  echo assign letter=!WL!
+  echo exit
+)
+:dprun
+diskpart /s "%TEMP%\dp.txt" >nul
+if not exist !WL!:\ ( set "MSG=Could not prepare the disk (diskpart failed)." & goto :fail )
 
-Say ''
-Say ('Laptop : ' + $model)
-Say ('Serial : ' + $serial)
-Say ('CPU    : ' + $cpu)
-Say ('Disk   : ' + $disk.FriendlyName + ', ' + [math]::Round($disk.Size / 1GB) + ' GB')
-if ($suggest -eq '11') { Say 'Suggested: Windows 11 Pro' Green } else { Say ('Suggested: Windows 10 Pro (' + ($why -join ', ') + ')') Green }
-Say ''
-Say 'THIS ERASES EVERYTHING ON THAT DISK.' Red
-$opts = @()
-if ($have11) { $opts += '1 = Windows 11 Pro' }
-if ($have10) { $opts += '2 = Windows 10 Pro' }
-$opts += 'N = cancel'
-Say ($opts -join '     ') Yellow
-$choice = $null
-while (-not $choice) {
-  $a = ('' + (Read-Host '  Your choice')).Trim().ToUpper()
-  if ($a -eq '1' -and $have11) { $choice = 'win11pro' }
-  elseif ($a -eq '2' -and $have10) { $choice = 'win10pro' }
-  elseif ($a -eq 'N') { Say 'Cancelled - nothing was changed. Restarting.' Yellow; Start-Sleep 3; wpeutil reboot; exit }
-}
+echo   Copying Windows and the setup files to the laptop ^(2-4 minutes^)...
+set "S=!WL!:\DBSetup"
+mkdir "!S!\images" >nul 2>&1
+mkdir "!S!\office" >nul 2>&1
+for %%f in ("%DB%\images\!IMG!*.swm") do copy /y "%%f" "!S!\images\" >nul
+for %%f in (chrome.msi firstlogon.ps1 unattend.xml chrome-assoc.xml wifi.xml key.txt) do if exist "%DB%\%%f" copy /y "%DB%\%%f" "!S!\" >nul
+for %%f in (setup.exe office.xml) do if exist "%DB%\office\%%f" copy /y "%DB%\office\%%f" "!S!\office\" >nul
+if not exist "!S!\images\!IMG!.swm" ( set "MSG=Copying from the pen drive failed. Try another USB port, or make the pen drive again." & goto :fail )
 
-# Drive letters for the new partitions -- never the pen drive's own letter.
-$sys = 'S'; $win = 'W'
-if ($usb -eq 'S:') { $sys = 'R' }
-if ($usb -eq 'W:') { $win = 'V' }
-
-Say ''
-Say 'Preparing the disk...' Cyan
-$dp = Join-Path $env:TEMP 'dbdisk.txt'
-if ($uefi) {
-  $lines = @('select disk ' + $disk.Number, 'clean', 'convert gpt',
-    'create partition efi size=260', 'format quick fs=fat32 label=System', ('assign letter=' + $sys),
-    'create partition msr size=16',
-    'create partition primary', 'format quick fs=ntfs label=Windows', ('assign letter=' + $win), 'exit')
-} else {
-  $lines = @('select disk ' + $disk.Number, 'clean', 'convert mbr',
-    'create partition primary size=500', 'format quick fs=ntfs label=System', 'active', ('assign letter=' + $sys),
-    'create partition primary', 'format quick fs=ntfs label=Windows', ('assign letter=' + $win), 'exit')
-}
-Set-Content -Path $dp -Value $lines -Encoding ASCII
-diskpart /s $dp | Out-Null
-if (-not (Test-Path ($win + ':\'))) { Stop-Here 'Could not prepare the disk (diskpart failed).' }
-
-Say 'Copying Windows, Office and Chrome to the laptop (3-4 minutes)...' Cyan
-$S = $win + ':\DBSetup'
-New-Item -ItemType Directory -Force -Path (Join-Path $S 'images') | Out-Null
-robocopy (Join-Path $db 'images') (Join-Path $S 'images') ($choice + '*.swm') /NFL /NDL /NJH /NJS /NP | Out-Null
-if (Test-Path (Join-Path $db 'office')) { robocopy (Join-Path $db 'office') (Join-Path $S 'office') /E /NFL /NDL /NJH /NJS /NP | Out-Null }
-foreach ($f in @('chrome.msi', 'firstlogon.ps1', 'unattend.xml', 'chrome-assoc.xml', 'wifi.xml', 'key.txt')) {
-  $p = Join-Path $db $f
-  if (Test-Path $p) { Copy-Item $p $S -Force }
-}
-if (-not (Test-Path (Join-Path $S ('images\' + $choice + '.swm')))) { Stop-Here 'Copying from the pen drive failed. Try another USB port, or make the pen drive again.' }
-
-Beep3
-Say ''
-Say '==============================================' Green
-Say '   REMOVE THE PEN DRIVE NOW - it can go to the   ' Green
-Say '   next laptop. This one carries on by itself.   ' Green
-Say '==============================================' Green
-Say ''
-
-Say 'Installing Windows (5-10 minutes)...' Cyan
-$img = Join-Path $S ('images\' + $choice + '.swm')
-$swm = Join-Path $S ('images\' + $choice + '*.swm')
-dism /Apply-Image ('/ImageFile:' + $img) ('/SWMFile:' + $swm) /Index:1 ('/ApplyDir:' + $win + ':\') | Out-Null
-if ($LASTEXITCODE -ne 0) { Stop-Here ('Installing Windows failed (DISM error ' + $LASTEXITCODE + ').') }
-
-New-Item -ItemType Directory -Force -Path ($win + ':\Windows\Panther') | Out-Null
-Copy-Item (Join-Path $S 'unattend.xml') ($win + ':\Windows\Panther\unattend.xml') -Force
-$fwArg = 'UEFI'
-if (-not $uefi) { $fwArg = 'BIOS' }
-bcdboot ($win + ':\Windows') /s ($sys + ':') /f $fwArg | Out-Null
-if ($LASTEXITCODE -ne 0) { Stop-Here 'Could not make the disk bootable (bcdboot failed).' }
-Remove-Item (Join-Path $S 'images') -Recurse -Force -ErrorAction SilentlyContinue
-
-Say ''
-Say 'Done. Restarting into Windows - setup finishes by itself (Office, Chrome, then Auto Check).' Green
-Start-Sleep 5
+echo ${BEL}${BEL}${BEL}
+color 2F
+echo.
+echo   ==================================================
+echo      REMOVE THE PEN DRIVE NOW - it can go to the
+echo      next laptop. This one carries on by itself.
+echo   ==================================================
+echo.
+echo   Installing Windows ^(5-10 minutes^)...
+dism /Apply-Image /ImageFile:"!S!\images\!IMG!.swm" /SWMFile:"!S!\images\!IMG!*.swm" /Index:1 /ApplyDir:!WL!:\ >nul
+if errorlevel 1 ( set "MSG=Installing Windows failed (DISM)." & goto :fail )
+mkdir !WL!:\Windows\Panther >nul 2>&1
+copy /y "!S!\unattend.xml" !WL!:\Windows\Panther\unattend.xml >nul
+bcdboot !WL!:\Windows /s !SL!: /f !FW! >nul
+if errorlevel 1 ( set "MSG=Could not make the disk bootable (bcdboot failed)." & goto :fail )
+rd /s /q "!S!\images" >nul 2>&1
+echo.
+echo   Done. Restarting into Windows - it finishes by itself ^(Chrome, Microsoft 365, then Auto Check^).
+ping -n 6 127.0.0.1 >nul
 wpeutil reboot
+exit /b
+
+:fail
+color 4F
+echo.
+echo   !MSG!
+echo   Fix it, then start this laptop from the pen drive again.
+echo.
+pause
+wpeutil reboot
+exit /b
 `
 
-export function buildDeployScript(): string {
-  return DEPLOY.replace(/\r?\n/g, '\r\n')
-}
+/**
+ * Put inside boot.wim at Windows\System32 (with winpeshl.ini) by the server's
+ * bundle build: finds the pen drive (the drive with \db\deploy.cmd) and runs it.
+ */
+export const DBSTART_CMD = String.raw`@echo off
+wpeinit
+powercfg /s 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c >nul 2>&1
+set "DBUSB="
+for %%d in (C D E F G H I J K L M N O P Q R T U V Y Z) do if exist %%d:\db\deploy.cmd set "DBUSB=%%d:"
+if not defined DBUSB (
+  echo.
+  echo   DB pen drive files not found. Is this the DB pen drive?
+  echo.
+  cmd /k
+)
+call %DBUSB%\db\deploy.cmd %DBUSB%
+cmd /k
+`
+
+export const WINPESHL_INI = '[LaunchApps]\r\n%SYSTEMROOT%\\System32\\cmd.exe, /c %SYSTEMROOT%\\System32\\dbstart.cmd\r\n'
+
+const crlf = (s: string) => s.replace(/\r?\n/g, '\r\n')
+export function buildDeployCmd(): string { return crlf(DEPLOY_CMD) }
+export function buildDbstartCmd(): string { return crlf(DBSTART_CMD) }

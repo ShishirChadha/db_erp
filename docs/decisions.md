@@ -1447,3 +1447,16 @@ Windows Update had nothing more for the T450s, but Fn+brightness needs Lenovo's 
   - **Office:** Microsoft 365 for home (`O365HomePremRetail`) or business (`O365BusinessRetail`), picked in the maker; never activated.
   - **Untested on real hardware** at the time of writing; built only from Microsoft's documented tools.
 
+## 2026-12-03 — Make Pen Drive from the ERP; Windows files on the office server
+
+**Owner request:** no Windows PC, no ISO downloads per pen drive. Keep the latest Windows 11/10 Pro on the server, insert a pen drive in a Mac or Windows PC, and click New Entry → Make Pen Drive.
+- **One line, not zero.** Browsers can't erase or write a USB disk, so the button gives a one-time line. The ticket is stored hashed on a new `qc_usb_keys` row and used once within 2 hours, so the pasted line itself carries no reusable secret. Its script (Mac bash 3.2 / PowerShell 5.1 + curl.exe) lists USB disks only, confirms by typed size, erases FAT32 and copies the bundle.
+- **Bundle on the ProDesk** (`/srv/pendrive`), not Supabase Storage. Its daily storage tar would grow by about 11 GB a day.
+  - It's served by a dedicated nginx with `secure_link`. The secret is in `app_settings` (RLS on, no policies) and in the server's nginx.conf.
+  - It's bound to 127.0.0.1 and the Tailscale IP only; Docker port publishing ignores ufw, so the LAN is excluded explicitly.
+  - Public access goes through a Cloudflare tunnel path rule (`^/pendrive/` on db.digitalbluez.com), so no DNS change is needed.
+- **Linux can't build the ADK WinPE with PowerShell** (adding optional components needs Windows DISM). So the boot system is Windows Setup's own `boot.wim` (index 2) with `winpeshl.ini` + `dbstart.cmd` added by wimlib. The install screen became a batch file (`deploy.cmd`), and the automatic 11-or-10 suggestion was dropped; the owner had chosen "ask each time".
+- **Microsoft 365 installs online** at first sign-in, in the background. The Office Deployment Tool's `/download` only runs on Windows.
+- **Microsoft blocks automated ISO downloads** ("Sentinel rejected" from the official download API). ISOs are downloaded by hand and rebuilt with `build-bundle.sh`; Auto Check's Windows Update keeps each laptop current regardless.
+- The old ADK maker (`/q/usb-maker`, `maker.ts`, the PowerShell WinPE `deploy.ps1`) was removed.
+

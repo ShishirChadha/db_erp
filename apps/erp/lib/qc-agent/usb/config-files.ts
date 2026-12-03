@@ -1,5 +1,5 @@
 // Small config files the install pen drive carries (served by
-// app/q/usb-files/[name]/route.ts, fetched by the pen-drive maker script).
+// app/q/usb-files/[name]/route.ts, fetched by the pen-drive writer script).
 // No secrets in any of them: the shop account's password "1234" is the owner's
 // chosen default for every laptop (2026-12-03) and is not a secret.
 
@@ -118,21 +118,3 @@ export const CHROME_ASSOC_XML = `<?xml version="1.0" encoding="UTF-8"?>
   <Association Identifier="https" ProgId="ChromeHTML" ApplicationName="Google Chrome" />
 </DefaultAssociations>
 `
-
-/** WinPE's startnet.cmd: find the pen drive and run deploy.ps1 from it. */
-export const STARTNET_CMD = [
-  '@echo off',
-  'wpeinit',
-  'powercfg /s 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c',
-  'set DBUSB=',
-  'for %%d in (C D E F G H I J K L M N O P Q R T U V Y Z) do if exist %%d:\\db\\deploy.ps1 set DBUSB=%%d:',
-  'if not defined DBUSB (',
-  '  echo.',
-  '  echo   DB pen drive files not found. Is this the DB pen drive?',
-  '  echo.',
-  '  cmd /k',
-  ')',
-  'powershell -NoProfile -ExecutionPolicy Bypass -File %DBUSB%\\db\\deploy.ps1',
-  'cmd /k',
-  '',
-].join('\r\n')
