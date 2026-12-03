@@ -51,7 +51,7 @@ passes stays on sale; any failed check takes it off sale as faulty.
 **Partial QC (2026-12-03):** Auto Check lets the engineer skip checks to get a
 unit into the ERP now. Skipped checks are left off the report (never passed),
 `qc_status` becomes `in_progress` ("Incomplete"), and the unit is not promoted:
-a new one stays QC pending. A partial save replaces only the checks it answered.
+a new one stays QC pending (unless the only skipped check is "Windows up to date", which still counts as a pass). A partial save replaces only the checks it answered.
 Re-running the hand checklist on an incomplete unit brings the skipped items
 back so the QC can be finished. The QC
 summary on the unit page lists every recorded check with its result and note.

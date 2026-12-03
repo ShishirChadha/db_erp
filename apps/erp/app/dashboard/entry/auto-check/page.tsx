@@ -383,6 +383,8 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
   // Skipped checks are left out of the report; the save becomes a partial QC.
   const skipped = decisions.filter(({ d }) => d?.result === 'skip')
   const openChecks = decisions.filter(({ d }) => !d)
+  // Only Windows updates skipped: still counts as passed (sellable) -- same rule as the server.
+  const onlyUpdatesSkipped = skipped.length > 0 && skipped.every(({ v }) => v.key === 'windows_updates')
   const skipOpen = () => setOverrides((o) => {
     const n = { ...o }
     for (const { v } of openChecks) n[v.key] = { result: 'skip' }
@@ -488,7 +490,7 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
         ev.battery_health_percent != null ? `battery ${ev.battery_health_percent}%` : null,
         numOrNull(storageValue) != null ? `SSD health ${numOrNull(storageValue)}%` : null,
         ramVerdict?.d ? `RAM test ${ramVerdict.d.result === 'pass' ? 'passed' : ramVerdict.d.result}` : null,
-        failing.length ? `failed: ${failing.map(({ v }) => v.label).join(', ')}` : skipped.length ? 'QC incomplete' : 'all checks passed',
+        failing.length ? `failed: ${failing.map(({ v }) => v.label).join(', ')}` : skipped.length && !onlyUpdatesSkipped ? 'QC incomplete' : 'all checks passed',
         skipped.length ? `skipped (check later): ${skipped.map(({ v }) => v.label).join(', ')}` : null,
       ].filter(Boolean).join(' · ')
       const qcRes = await apiFetch(`/api/asset-ledger/${assetId}/qc`, {
@@ -515,6 +517,7 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
       // 3) Close the run (kills the code on the laptop).
       await apiFetch(`/api/qc-agent/sessions/${view.id}/complete`, { method: 'POST', body: JSON.stringify({ asset_id: assetId }) })
       toast.success(failing.length ? 'Saved — marked FAULTY (failed checks).'
+        : onlyUpdatesSkipped ? 'Saved — QC passed (Windows updates skipped; do them before handing over).'
         : skipped.length ? `Saved — QC incomplete (${skipped.length} skipped). Finish it later with Auto Test on the unit.`
         : 'Saved — QC passed.')
       onSaved()
@@ -778,8 +781,9 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
         {blockers.length > 0 ? (
           <ul className="text-sm text-warning list-disc pl-5">{blockers.map((b) => <li key={b}>{b}</li>)}</ul>
         ) : (
-          <div className={`text-sm font-medium ${failing.length ? 'text-destructive' : skipped.length ? 'text-warning' : 'text-success'}`}>
+          <div className={`text-sm font-medium ${failing.length ? 'text-destructive' : skipped.length && !onlyUpdatesSkipped ? 'text-warning' : 'text-success'}`}>
             {failing.length ? `${failing.length} check(s) failed — the unit will be saved as FAULTY.`
+              : onlyUpdatesSkipped ? 'Only Windows updates skipped — the unit will be saved as QC passed (sellable). Do the updates before handing it over.'
               : skipped.length ? `${skipped.length} check(s) skipped — saved as QC incomplete. ${existing?.qcable && existing.status !== 'qc_pending' ? `The unit stays "${existing.status.replace(/_/g, ' ')}".` : 'The unit stays QC pending (not on sale) until a full QC.'}`
               : 'Every check passed — the unit will be saved as QC passed.'}
           </div>
@@ -799,8 +803,8 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
           >
             {saving && <Loader2 className="inline size-4 animate-spin mr-1" />}
             {savedAssetId && !existing?.qcable ? 'Retry saving QC'
-              : existing?.qcable ? (skipped.length ? 'Save partial QC' : 'Save QC (replaces old report)')
-              : skipped.length ? 'Stock in + Save partial QC' : 'Stock in + Save QC'}
+              : existing?.qcable ? (skipped.length && !onlyUpdatesSkipped ? 'Save partial QC' : 'Save QC (replaces old report)')
+              : skipped.length && !onlyUpdatesSkipped ? 'Stock in + Save partial QC' : 'Stock in + Save QC'}
           </button>
           <button type="button" title="Refresh" className="text-muted-foreground" onClick={() => location.reload()}><RefreshCw className="size-4" /></button>
         </div>

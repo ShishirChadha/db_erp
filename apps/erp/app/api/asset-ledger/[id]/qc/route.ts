@@ -4,7 +4,7 @@ import { getSessionUser, hasPageAccess, isOwner } from '@/lib/auth/session'
 import { logAuditEvent } from '@/lib/audit-log'
 import { resolveEffectiveSkuId } from '@/lib/effective-sku'
 import { latestPaymentDatesBySaleId } from '@/lib/sale-payment-dates'
-import { RE_QC_STATUSES } from '@/lib/qc-agent/checklist'
+import { RE_QC_STATUSES, CHECK_BY_KEY } from '@/lib/qc-agent/checklist'
 
 // ---------- GET: asset detail + existing QC checklist ----------
 export async function GET(
@@ -273,11 +273,16 @@ export async function PUT(
   const anyFail = checkList.some((c) => c.result === 'fail')
   // A partial re-test of a unit that already passed a full QC keeps 'passed':
   // its earlier answers for the skipped checks are still on the report.
-  const qcStatus = anyFail ? 'failed' : partial ? (asset.qc_status === 'passed' ? 'passed' : 'in_progress') : 'passed'
+  // Exception (owner decision 2026-12-03): when the ONLY skipped check is
+  // "Windows up to date", the unit counts as passed and may go on sale --
+  // updates can be done later without re-testing the hardware.
+  const onlyUpdatesSkipped = partial && skipped.length > 0 && skipped.every((l) => l === CHECK_BY_KEY.windows_updates.label)
+  const counted = !partial || onlyUpdatesSkipped
+  const qcStatus = anyFail ? 'failed' : counted ? 'passed' : asset.qc_status === 'passed' ? 'passed' : 'in_progress'
   // A re-QC that passes keeps a unit already on sale on sale; a fail always
   // takes it off sale (faulty). A partial QC never promotes a unit: a new one
   // stays qc_pending (not sellable), anything else keeps its status.
-  const newStatus = anyFail ? 'faulty' : partial ? asset.status : asset.status === 'ready_for_sale' ? 'ready_for_sale' : 'qc_passed'
+  const newStatus = anyFail ? 'faulty' : !counted ? asset.status : asset.status === 'ready_for_sale' ? 'ready_for_sale' : 'qc_passed'
 
   // The compute_warranty_expiry trigger only fires off warranty_start_date +
   // warranty_duration_months -- set a start date (today, if none already on

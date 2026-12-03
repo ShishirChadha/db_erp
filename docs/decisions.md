@@ -1428,4 +1428,4 @@ Windows Update had nothing more for the T450s, but Fn+brightness needs Lenovo's 
 - `PUT /api/asset-ledger/[id]/qc` takes `partial: true` (+ `skipped`). It sets `qc_status = 'in_progress'`, an existing allowed value, so no migration. It allows an empty check list, replaces only the answered checks, and never promotes the unit: a new unit stays `qc_pending`, which is not in `SELLABLE_STATUSES`, and a fail still makes it `faulty`. A partial re-test of a unit whose QC already passed keeps `passed`, because its earlier answers stay on the report.
 - What stays blocking: serial, wrong laptop, permissions, required SKU fields, and a hard fail turned into a pass without a reason (skipping it is allowed instead).
 - The hand checklist on the unit page brings the skipped items back for an incomplete unit, so it can finish the QC.
-
+- **Same day, owner:** skipping *only* "Windows up to date" counts as a full pass (`qc_status = 'passed'`, sellable), so updates can wait without holding the unit back. The server decides this from the skipped labels (`CHECK_BY_KEY.windows_updates.label`).

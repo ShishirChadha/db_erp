@@ -78,6 +78,9 @@ The whole run is roughly 10–12 minutes per laptop, mostly unattended.
     "Incomplete" on the unit page). It never promotes a unit. A new one stays
     **QC pending**, which is not sellable and appears in Pending Tasks. Any other
     unit keeps its status. A failed check still makes it faulty.
+  - **Exception:** when the only skipped check is **Windows up to date**, the
+    save counts as a full pass and the unit can go on sale. Do the updates before
+    handing it over.
   - A partial save only replaces the checks it answered. Earlier answers for the
     skipped checks stay on the report, so a partial re-test of a unit that
     already passed keeps it passed.

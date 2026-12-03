@@ -126,7 +126,7 @@ written by the engineer's logged-in save through the unchanged
 it is answered or explicitly skipped, and a hard fail passes only with a written
 reason. **Skipped checks (2026-12-03)** are never saved as passed: the save is a
 partial QC (`qc_status = 'in_progress'`) that never promotes a unit — a new unit
-stays QC pending (not sellable) until its QC is finished. An existing SKU is matched on
+stays QC pending (not sellable) until its QC is finished. The one exception: skipping only "Windows up to date" still counts as a pass. An existing SKU is matched on
 price-relevant fields, never on every detected spec (exact matching would mint
 duplicates). A serial already in our stock is never stocked in again: the run
 only replaces that unit's QC report (re-QC is allowed for any unit physically
