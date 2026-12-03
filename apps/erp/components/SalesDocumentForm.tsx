@@ -74,8 +74,10 @@ const GRID_NO_TAX = '@2xl:grid-cols-[minmax(0,1fr)_5rem_7.5rem_7rem_2rem]'
 // A line's rate as two linked boxes -- before GST and incl. GST -- so a price can
 // be typed either way per line. The box being typed in keeps its raw text (no
 // reformatting mid-typing); the other one follows. Non-GST entities get one box.
-function DualRateInput({ it, showGst, onRate }: {
-  it: SalesDocLineItem
+// `rate` is always the pre-GST figure; `incl_rate` is the tax-paid price only when
+// that's the box the person typed in. Shared by the Quotation/PI and Invoice forms.
+export function DualRateInput({ it, showGst, onRate }: {
+  it: { rate: number; gst_rate: number; incl_rate?: number }
   showGst: boolean
   onRate: (rate: number, inclRate?: number) => void
 }) {

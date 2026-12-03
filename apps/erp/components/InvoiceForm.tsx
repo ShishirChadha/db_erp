@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/table";
 import { SearchableCustomerSelect } from "./SearchableCustomerSelect";
 import AddCustomerDialog from "./AddCustomerDialog";
-import { ENTITY_LABELS } from "./SalesDocumentForm";
+import { ENTITY_LABELS, DualRateInput } from "./SalesDocumentForm";
 import { calculateGST } from "@/lib/gstCalculation";
 import { invoiceSchema, InvoiceFormData, InvoiceItemFormData } from "@/lib/schemas/invoiceSchema";
 import { apiFetch } from "@/lib/api-client";
@@ -69,16 +69,10 @@ interface InvoiceFormProps {
   onCancel?: () => void;
 }
 
-// 'exclusive' = rates are typed before GST (what invoice_items.rate stores);
-// 'inclusive' = rates are typed GST-included and reduced to their pre-GST base on
-// save -- same Before GST / After GST choice as the Sell page and Quotations/PI.
-type PriceMode = "exclusive" | "inclusive";
-
 const GST_RATE_OPTIONS = [0, 5, 18, 40];
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const toExclusive = (rate: number, gstRate: number) => round2(rate / (1 + gstRate / 100));
-const toInclusive = (rate: number, gstRate: number) => round2(rate * (1 + gstRate / 100));
 const money = (n: number) => `₹${n.toFixed(2)}`;
 
 // Zoho-style item table columns (Item Details / Qty / Rate / Tax / Amount /
@@ -99,7 +93,9 @@ export function InvoiceForm({
 }: InvoiceFormProps) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [entities, setEntities] = useState<BusinessProfileOption[]>([]);
-  const [priceMode, setPriceMode] = useState<PriceMode>("exclusive");
+  // Per line (by field id): the tax-paid price, when that's the box typed in, so a
+  // GST % change keeps it fixed and re-derives the stored pre-GST rate.
+  const [inclRates, setInclRates] = useState<Record<string, number>>({});
   const [showErrors, setShowErrors] = useState(false);
   const [zohoMode, setZohoMode] = useState(false);
   const isNew = !initialData?.id;
@@ -187,9 +183,6 @@ export function InvoiceForm({
   const selectedEntity = entities.find((e) => e.key === entityKey);
   const entityStateCode = selectedEntity?.state_code || "";
   const isGstRegistered = selectedEntity?.is_gst_registered ?? false;
-  // Inclusive pricing means nothing for a non-GST entity -- its rate is simply
-  // what the customer pays.
-  const inclusive = isGstRegistered && priceMode === "inclusive";
 
   /**
    * Place-of-supply precedence, deliberately identical to classifyGst() in
@@ -227,7 +220,7 @@ export function InvoiceForm({
   const lineBreakdown = (it: Partial<InvoiceItemFormData>) => {
     const quantity = Number(it.quantity) || 0;
     const gstRate = Number(it.gst_rate ?? 0);
-    const rate = inclusive ? toExclusive(Number(it.rate) || 0, gstRate) : Number(it.rate) || 0;
+    const rate = Number(it.rate) || 0;
     const base = round2(quantity * rate);
     const gst = isGstRegistered
       ? calculateGST(base, gstRate, placeOfSupply, entityStateCode)
@@ -241,17 +234,6 @@ export function InvoiceForm({
     (acc, l) => ({ base: acc.base + l.base, cgst: acc.cgst + l.cgst, sgst: acc.sgst + l.sgst, igst: acc.igst + l.igst, total: acc.total + l.total }),
     { base: 0, cgst: 0, sgst: 0, igst: 0, total: 0 },
   );
-
-  // Switching modes converts every line's rate so what the customer pays stays the
-  // same -- never just relabels a stale number under the new meaning (Sell page rule).
-  const changePriceMode = (mode: PriceMode) => {
-    if (mode === priceMode) return;
-    watchedItems.forEach((it, idx) => {
-      const r = Number(it.rate) || 0;
-      setValue(`items.${idx}.rate`, mode === "inclusive" ? toInclusive(r, it.gst_rate ?? 0) : toExclusive(r, it.gst_rate ?? 0));
-    });
-    setPriceMode(mode);
-  };
 
   const emptyTax = { gst_type: null, cgst_amount: 0, sgst_amount: 0, igst_amount: 0 } as const;
 
@@ -280,7 +262,7 @@ export function InvoiceForm({
       description: sku.sku_description || sku.full_sku_code,
       hsn_code: sku.hsn_code || "",
       quantity: 1,
-      rate: inclusive ? toInclusive(price, 18) : price,
+      rate: price,
       gst_rate: isGstRegistered ? 18 : 0,
       amount: 0,
       ...emptyTax,
@@ -478,13 +460,7 @@ export function InvoiceForm({
         <div className="flex flex-wrap justify-between items-center gap-2">
           <h3 className="font-semibold">Item Table</h3>
           {isGstRegistered && (
-            <label className="flex items-center gap-2 text-xs text-muted-foreground">
-              Amounts are
-              <select value={priceMode} onChange={(e) => changePriceMode(e.target.value as PriceMode)} className="border p-1 rounded text-xs text-foreground bg-background">
-                <option value="exclusive">Tax Exclusive (before GST)</option>
-                <option value="inclusive">Tax Inclusive (after GST)</option>
-              </select>
-            </label>
+            <span className="text-xs text-muted-foreground">Type each rate before GST or incl. GST — the other fills in.</span>
           )}
         </div>
 
@@ -492,7 +468,7 @@ export function InvoiceForm({
           <div className={cn("hidden @2xl:grid gap-2 px-3 py-2 bg-muted/50 text-xs font-medium uppercase tracking-wide text-muted-foreground border-b", gridCols)}>
             <span>Item Details</span>
             <span className="text-right">Quantity</span>
-            <span className="text-right">Rate{isGstRegistered && (inclusive ? " (incl.)" : " (excl.)")}</span>
+            <span className="text-right">{isGstRegistered ? "Rate (before / incl. GST)" : "Rate"}</span>
             {isGstRegistered && <span>Tax</span>}
             <span className="text-right">Amount{isGstRegistered && " (incl.)"}</span>
             <span />
@@ -536,15 +512,33 @@ export function InvoiceForm({
                   <input type="number" step="0.01" className="border p-1.5 rounded text-sm text-right tabular-nums w-full bg-background" {...register(`items.${index}.quantity`, { valueAsNumber: true })} />
                 </label>
                 <label className="flex flex-col gap-0.5 text-xs">
-                  <span className="text-muted-foreground @2xl:hidden">Rate{isGstRegistered && (inclusive ? " (incl. GST)" : " (excl. GST)")}</span>
-                  <input type="number" step="0.01" className="border p-1.5 rounded text-sm text-right tabular-nums w-full bg-background" {...register(`items.${index}.rate`, { valueAsNumber: true })} />
+                  <span className="text-muted-foreground @2xl:hidden">{isGstRegistered ? "Rate (before / incl. GST)" : "Rate"}</span>
+                  <DualRateInput
+                    it={{ rate: Number(it.rate) || 0, gst_rate: gstRate, incl_rate: inclRates[field.id] }}
+                    showGst={isGstRegistered}
+                    onRate={(rate, inclRate) => {
+                      setValue(`items.${index}.rate`, rate, { shouldDirty: true });
+                      setInclRates((prev) => {
+                        const next = { ...prev };
+                        if (inclRate === undefined) delete next[field.id];
+                        else next[field.id] = inclRate;
+                        return next;
+                      });
+                    }}
+                  />
                 </label>
                 {isGstRegistered && (
                   <label className="flex flex-col gap-0.5 text-xs">
                     <span className="text-muted-foreground @2xl:hidden">Tax</span>
                     <select
                       value={gstRate}
-                      onChange={(e) => setValue(`items.${index}.gst_rate`, Number(e.target.value))}
+                      onChange={(e) => {
+                        const g = Number(e.target.value);
+                        setValue(`items.${index}.gst_rate`, g, { shouldDirty: true });
+                        // A price typed incl. GST stays the price when the GST % changes.
+                        const incl = inclRates[field.id];
+                        if (incl !== undefined) setValue(`items.${index}.rate`, toExclusive(incl, g), { shouldDirty: true });
+                      }}
                       className="border p-1.5 rounded text-sm w-full bg-background"
                     >
                       {[...new Set([...GST_RATE_OPTIONS, gstRate])].sort((a, b) => a - b).map((r) => (

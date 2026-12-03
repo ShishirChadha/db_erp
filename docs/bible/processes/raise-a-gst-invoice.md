@@ -12,7 +12,7 @@ sources:
   - apps/erp/components/InvoiceForm.tsx
   - apps/erp/app/dashboard/invoices/new/page.tsx
   - apps/erp/app/actions/invoice.ts
-updated: 2026-11-13
+updated: 2026-12-03
 ---
 
 ## What this is
@@ -62,9 +62,11 @@ for a standalone invoice that isn't generated from a sale (its lines carry no
   `getInvoicingMode()` in invoice-finalize).
 - **Item table** — same Zoho layout as Quotations/PI (see
   **create-a-quotation-or-proforma**): HSN/SAC under each item, mandatory
-  for a GST-registered entity and hidden otherwise; Tax dropdown; **Tax
-  Exclusive / Inclusive** switch (inclusive rates are reduced to the pre-GST
-  `rate` on save); every line shows Base, CGST+SGST or IGST, and Total, and
+  for a GST-registered entity and hidden otherwise; Tax dropdown; the rate as
+  **two linked boxes, before GST and incl. GST** (`DualRateInput`, shared with
+  the Quotation/PI form) — type either per line, the other fills in; the
+  stored `rate` is always pre-GST, and a price typed incl. GST stays fixed if
+  the line's GST % changes; every line shows Base, CGST+SGST or IGST, and Total, and
   the totals box splits the tax the same way. Place of supply: explicit
   field → customer GSTIN prefix → entity's own state.
 - **Stored amounts** — `invoice_items.amount` is the **GST-inclusive** line
