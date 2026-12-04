@@ -72,5 +72,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ code
     reconnect,
     mode: row.options?.mode === 'troubleshoot' ? 'troubleshoot' : 'qc',
     stress: row.options?.mode === 'troubleshoot' ? row.options?.stress === true : true,
+    // Our own stock only: never a customer's (Troubleshoot) or a vendor's (check only) laptop.
+    decrypt: row.options?.mode !== 'troubleshoot' && !row.options?.check_only,
   }))
 }

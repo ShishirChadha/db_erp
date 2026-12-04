@@ -183,9 +183,10 @@ function computrace(def: CheckDef, r: HardwareReport): Verdict {
 function bitlocker(def: CheckDef, r: HardwareReport): Verdict {
   const b = r.bitlocker
   if (!b || b.protection_on == null) return v(def, 'unknown', 'Not readable without admin rights.')
-  if (b.protection_on) return v(def, 'fail', `BitLocker is ON (${b.volume_status || 'protected'}). Turn it off (or record our recovery key) before sale.`, true)
+  if (/decryptioninprogress/i.test(b.volume_status || '')) return v(def, 'pending', `Encryption is being turned off (${b.percent ?? '?'}% still encrypted) — it finishes by itself; press Check again in a few minutes.`)
+  if (b.protection_on) return v(def, 'fail', `BitLocker is ON (${b.volume_status || 'protected'}). Press Check again to turn it off (it finishes by itself), or record our recovery key before sale.`, true)
   if (b.volume_status && !/fullydecrypted/i.test(b.volume_status)) {
-    return v(def, 'warn', `Drive encryption state: ${b.volume_status} (${b.percent ?? '?'}%). Usually Windows' automatic device encryption waiting to start — turn it off.`)
+    return v(def, 'warn', `Drive encryption state: ${b.volume_status} (${b.percent ?? '?'}%). Usually Windows' automatic device encryption — press Check again to turn it off.`)
   }
   return v(def, 'pass', 'Drive is not encrypted.')
 }

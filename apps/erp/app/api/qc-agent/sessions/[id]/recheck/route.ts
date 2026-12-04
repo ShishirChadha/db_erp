@@ -34,6 +34,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     : {
         name: 'recheck' as const, at,
         ...(body?.key === 'activation' ? { activate: true } : {}),
+        // "Disk not encrypted": turn drive encryption off (stock QC only).
+        ...(body?.key === 'bitlocker' && row.options?.mode !== 'troubleshoot' && !row.options?.check_only ? { decrypt: true } : {}),
         // "Microsoft 365 installed": install it (edition from the pen drive, else home).
         ...(body?.key === 'office' ? { install_office: (row.options?.office_kind === 'business' ? 'business' : 'home') as 'home' | 'business' } : {}),
       }

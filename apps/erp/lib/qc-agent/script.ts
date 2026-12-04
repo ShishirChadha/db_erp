@@ -31,6 +31,7 @@ $Code = '__CODE__'
 $HeatTest = __HEAT__
 $InstallDrivers = __DRIVERS__
 $Reconnect = __RECONNECT__
+$Decrypt = __DECRYPT__
 # 'qc' (our own stock) or 'troubleshoot' (a customer's computer: diagnose first,
 # change nothing until the technician presses Fix; no stress tests by default).
 $Mode = '__MODE__'
@@ -1404,6 +1405,24 @@ $fixJob = $null
 $discharge = $null
 $backup = $null
 # Runs until the check is saved (410) or the code expires (2 hours).
+# Drive encryption off (stock QC only -- never on a customer's or a vendor's
+# laptop: the ERP sets $Decrypt only for QC-for-entry runs). Windows 11 often
+# switches it on by itself, and with a local account the recovery key is saved
+# nowhere. Decrypting needs no key while Windows is running; it continues in
+# the background (the QC row shows the progress).
+function DriveEncryptionOff {
+  if (-not $isAdmin) { return }
+  $blv = Q { Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop }
+  if (-not $blv) { return }
+  $vs = "$($blv.VolumeStatus)"
+  Q { & reg.exe add 'HKLM\SYSTEM\CurrentControlSet\Control\BitLocker' /v PreventDeviceEncryption /t REG_DWORD /d 1 /f | Out-Null }
+  if ($vs -ne 'FullyDecrypted' -and $vs -ne 'DecryptionInProgress') {
+    Say '  Turning off drive encryption (BitLocker) - it finishes by itself in the background...'
+    Q { Disable-BitLocker -MountPoint $env:SystemDrive | Out-Null }
+  }
+}
+if ($Decrypt) { DriveEncryptionOff }
+
 $deadline = (Get-Date).AddMinutes(125)
 $lastStage = ''
 
@@ -1514,6 +1533,7 @@ try {
           } -ArgumentList $Base, ([string]$resp.command.install_office)
         }
         # Activation with the key built into the BIOS.
+        if ($resp.command.decrypt) { DriveEncryptionOff }
         if ($resp.command.activate -and $isAdmin) {
           Say '  Activating Windows...'
           & cscript.exe //nologo (Join-Path $env:SystemRoot 'System32\slmgr.vbs') /ato | Out-Null
@@ -1581,7 +1601,7 @@ else { Say 'Auto Check stopped on this laptop. If the ERP still needs it, run th
 }
 `
 
-export function buildAgentScript(opts: { base: string; code: string; heatTest: boolean; installDrivers?: boolean; reconnect?: boolean; mode?: 'qc' | 'troubleshoot'; stress?: boolean }): string {
+export function buildAgentScript(opts: { base: string; code: string; heatTest: boolean; installDrivers?: boolean; reconnect?: boolean; mode?: 'qc' | 'troubleshoot'; stress?: boolean; decrypt?: boolean }): string {
   const safeBase = opts.base.replace(/'/g, '')
   return SCRIPT
     .replace('__BASE__', safeBase)
@@ -1589,6 +1609,7 @@ export function buildAgentScript(opts: { base: string; code: string; heatTest: b
     .replace('__HEAT__', opts.heatTest ? '$true' : '$false')
     .replace('__DRIVERS__', opts.installDrivers ? '$true' : '$false')
     .replace('__RECONNECT__', opts.reconnect ? '$true' : '$false')
+    .replace('__DECRYPT__', opts.decrypt ? '$true' : '$false')
     .replace('__MODE__', opts.mode === 'troubleshoot' ? 'troubleshoot' : 'qc')
     .replace('__STRESS__', opts.stress === false ? '$false' : '$true')
     // Once saved in the ERP: remove what Auto Check / the pen drive left (lib/qc-agent/cleanup.ts).
