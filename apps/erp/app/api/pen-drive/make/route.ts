@@ -34,7 +34,11 @@ export async function POST(req: NextRequest) {
   let ticket = ''
   for (let i = 0; i < 10; i++) ticket += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]
   const sha = (s: string) => createHash('sha256').update(s).digest('hex')
-  const label = `Pen drive ${new Date().toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short' })} (${(user.email || 'staff').split('@')[0]})`.slice(0, 60)
+  // e.g. "Pen drive 04 Dec 2:34 pm (admin)" -- the time tells drives made the same day apart.
+  const now = new Date()
+  const day = now.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short' })
+  const time = now.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s+/g, ' ')
+  const label = `Pen drive ${day} ${time} (${(user.email || 'staff').split('@')[0]})`.slice(0, 60)
   const { data, error } = await supabaseAdmin.from('qc_usb_keys').insert({
     label,
     // A placeholder nobody knows; the real key's hash is set when the ticket is used.
