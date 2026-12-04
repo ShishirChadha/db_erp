@@ -221,6 +221,34 @@ else
   say 'The Windows files on this pen drive are already the newest - only the small files are updated.'
 fi
 
+# ---------------- the driver library (drivers this shop's models needed before) ----------------
+LIBN=0
+if [ -n "$SRV" ] && curl -fsg -m 30 -o "$T/lib.txt" "$SRV/db/driverlib/manifest.txt"; then LIBN=$(grep -c '^[0-9]' "$T/lib.txt"); fi
+if [ "$LIBN" -gt 0 ]; then
+  say "Driver library: $LIBN file(s)."
+  grep '^[0-9]' "$T/lib.txt" | while read -r SZ P; do
+    H=$(stat -f %z "$V/$P" 2>/dev/null || echo x)
+    [ "$H" = "$SZ" ] && continue
+    mkdir -p "$V/$(dirname "$P")"
+    GOT=''
+    for SD in "$CACHE" "$SRC"; do
+      [ -n "$SD" ] && [ "$SD" != "$V" ] || continue
+      H2=$(stat -f %z "$SD/$P" 2>/dev/null || echo x)
+      if [ "$H2" = "$SZ" ]; then cp "$SD/$P" "$V/$P" && GOT=1 && break; fi
+    done
+    [ -n "$GOT" ] || { say "   $P"; curl -fLg --retry 5 --retry-delay 3 -C - -s -o "$V/$P" "$SRV/$P" < /dev/null; }
+  done
+  if [ -d "$V/db/driverlib" ]; then
+    (cd "$V" && find db/driverlib -type f ! -name manifest.txt) | while read -r p; do grep -q " $p\$" "$T/lib.txt" || rm -f "$V/$p"; done
+  fi
+  mkdir -p "$V/db/driverlib"
+  cp "$T/lib.txt" "$V/db/driverlib/manifest.txt"
+  if [ -f "$CACHE/manifest.txt" ]; then copy_local "$V" "$T/lib.txt" "$CACHE" >/dev/null; mkdir -p "$CACHE/db/driverlib"; cp "$T/lib.txt" "$CACHE/db/driverlib/manifest.txt"; fi
+elif [ -z "$SRV" ] && [ -n "$SRC" ] && [ -f "$SRC/db/driverlib/manifest.txt" ]; then
+  copy_local "$SRC" "$SRC/db/driverlib/manifest.txt" "$V" >/dev/null
+  mkdir -p "$V/db/driverlib"; cp "$SRC/db/driverlib/manifest.txt" "$V/db/driverlib/manifest.txt"
+fi
+
 # ---------------- the small files ----------------
 mkdir -p "$V/db/office" "$V/db/drivers"
 for f in __SMALL__; do curl -fsSLg --retry 5 -o "$V/db/$f" "$ERP/q/usb-files/$f" || die "Could not get $f from the ERP."; done
@@ -455,6 +483,44 @@ if ($need) {
   New-Item -ItemType Directory -Force -Path ($V + '\db') | Out-Null
   Copy-Item $SrcMan ($V + '\db\manifest.txt') -Force
 } else { Say 'The Windows files on this pen drive are already the newest - only the small files are updated.' }
+
+# ---------------- the driver library (drivers this shop's models needed before) ----------------
+$libMan = Join-Path $T 'lib.txt'
+$libN = 0
+if ($Srv) { & $curl -fsg -m 30 -o $libMan ($Srv + '/db/driverlib/manifest.txt'); if ($LASTEXITCODE -eq 0) { $libN = (Lines $libMan).Count } }
+$libDir = $V + '\db\driverlib'
+if ($libN -gt 0) {
+  Say ('Driver library: ' + $libN + ' file(s).')
+  foreach ($l in (Lines $libMan)) {
+    $sz = [int64]($l.Split(' ')[0]); $p = $l.Substring($l.IndexOf(' ') + 1); $rel = $p -replace '/', '\'
+    $to = Join-Path $V $rel
+    if ((Test-Path -LiteralPath $to) -and (Get-Item -LiteralPath $to).Length -eq $sz) { continue }
+    New-Item -ItemType Directory -Force -Path (Split-Path $to) | Out-Null
+    $got = $false
+    foreach ($sd in @($Cache, $Src)) {
+      if ($sd -and $sd -ne $V) { $f = Join-Path $sd $rel; if ((Test-Path -LiteralPath $f) -and (Get-Item -LiteralPath $f).Length -eq $sz) { Copy-Item -LiteralPath $f $to -Force; $got = $true; break } }
+    }
+    if (-not $got) { Say ('   ' + $p); & $curl -fLg --retry 5 --retry-delay 3 -C - -s -o $to ($Srv + '/' + $p) }
+  }
+  $listed = Lines $libMan | ForEach-Object { $_.Substring($_.IndexOf(' ') + 1) }
+  if (Test-Path $libDir) {
+    Get-ChildItem $libDir -Recurse -File | Where-Object { $_.Name -ne 'manifest.txt' } | ForEach-Object {
+      $rp = $_.FullName.Substring($V.Length + 1) -replace '\\', '/'
+      if ($listed -notcontains $rp) { Remove-Item -LiteralPath $_.FullName -Force }
+    }
+  }
+  New-Item -ItemType Directory -Force -Path $libDir | Out-Null
+  Copy-Item $libMan (Join-Path $libDir 'manifest.txt') -Force
+  if (Test-Path (Join-Path $Cache 'manifest.txt')) {
+    Copy-Local $V $libMan $Cache | Out-Null
+    New-Item -ItemType Directory -Force -Path (Join-Path $Cache 'db\driverlib') | Out-Null
+    Copy-Item $libMan (Join-Path $Cache 'db\driverlib\manifest.txt') -Force
+  }
+} elseif ((-not $Srv) -and $Src -and (Test-Path (Join-Path $Src 'db\driverlib\manifest.txt'))) {
+  Copy-Local $Src (Join-Path $Src 'db\driverlib\manifest.txt') $V | Out-Null
+  New-Item -ItemType Directory -Force -Path $libDir | Out-Null
+  Copy-Item (Join-Path $Src 'db\driverlib\manifest.txt') (Join-Path $libDir 'manifest.txt') -Force
+}
 
 # ---------------- the small files ----------------
 $D = $V + '\db'

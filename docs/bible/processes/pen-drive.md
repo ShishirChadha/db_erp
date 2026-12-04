@@ -24,6 +24,8 @@ sources:
   - apps/erp/app/api/pen-drive/make/route.ts
   - apps/erp/app/api/pen-drive/status/route.ts
   - apps/erp/app/dashboard/entry/pen-drive/page.tsx
+  - apps/erp/lib/qc-agent/driver-library.ts
+  - apps/erp/lib/qc-agent/cleanup.ts
   - apps/erp/lib/qc-agent/usb/firstlogon.ts
   - apps/erp/lib/qc-agent/usb/config-files.ts
   - apps/erp/app/q/usb-files/[name]/route.ts
@@ -204,3 +206,23 @@ If a BIOS key for Windows Pro is present, Windows activates by itself.
   laptop. Forget it before handing the laptop over if that matters.
 - **Lost pen drive:** revoke its key. It also carries the shop Wi-Fi password in
   plain text.
+
+## Driver library on the pen drive (2026-12-04)
+
+Pen drives also carry the **driver library**: maker drivers that laptops of each
+model needed before, kept on the office server (see **auto-check**).
+- Making or updating a pen drive copies new library files. It takes them from
+  this computer's copy or the other DB pen drive when it can, otherwise from the
+  server, and it removes files the library no longer lists.
+- When installing Windows, the pen drive copies **only that model's drivers**
+  onto the laptop. Its model key is read from the BIOS: the Lenovo machine type,
+  HP board ID or Dell system SKU.
+- Auto Check installs them from the laptop's disk, checked against the maker's
+  catalog, instead of searching and downloading.
+
+The library grows by itself: the first laptop of a model downloads from the
+maker, and every later one of that model gets the drivers from the pen drive.
+Press **Update a pen drive** now and then so it picks up new models. Laptops
+installed from the pen drive rejoin Auto Check by themselves after a restart,
+and clean up their hidden Auto Check files when the run is saved.
+

@@ -1463,3 +1463,15 @@ Windows Update had nothing more for the T450s, but Fn+brightness needs Lenovo's 
   - **Update a pen drive** replaces only what changed and keeps the key. It uses a stateless HMAC token, since there's no key to hand out.
   - **Bug:** curl treated `{…}` in three `efi/.../cipolicies` file names as a URL glob. Every curl call now uses `-g`. The first real drive was finished by hand (missing files fetched, a fresh key on its own `qc_usb_keys` row).
 
+## 2026-12-04 — Feature drivers check, driver library, rejoin after restart, cleanup on Save
+
+**Owner requests:** check that every main feature has a driver and install it from the maker; keep a copy on our server so the same model never needs a search again; keep adding drivers to pen drives; rejoin after a restart; leave nothing hidden behind (but keep the DB account and the shop Wi-Fi).
+- "Main features have drivers" reuses the Troubleshoot diagnosis (`diagnose()`), so QC and Troubleshoot judge features the same way.
+- **The library is fed by successful installs, not by scanning catalogs.** The laptop reports the maker catalog's URL and hash for each driver it installed OK.
+  - The ERP accepts only maker hosts.
+  - The server downloads from the maker itself and re-verifies; it never takes the file from the laptop.
+  - Every laptop verifies against its own catalog checksum before installing. A poisoned entry can't reach a laptop.
+- **Delivery is the pen drive, not the server.** The server's upload is about 0.7 MB/s over the internet, slower than the makers' CDNs. The pen drive copies only the laptop's model's drivers during install (model key from the BIOS registry, matching the maker step's keys).
+- **Rejoin:** a logon task re-runs the run's own line. The ERP answers a *saved* run's line with the cleanup script, and an *expired* one with just the task removal. The live loop now tells "saved" from "expired" by the 410 body.
+- **Cleanup** removes only what Auto Check or the pen drive created. Owner decision: the DB account/sign-in and the shop Wi-Fi stay. The Office setup folder and the rejoin task wait if Microsoft 365 is still installing.
+

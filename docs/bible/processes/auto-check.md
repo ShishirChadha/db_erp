@@ -365,3 +365,37 @@ for stock entry, **check only** (no entry, nothing installed) or troubleshoot.
 Check-only runs show **Close check (no entry)** and **Switch to stock entry** on
 the review screen. See **pen-drive**.
 Making a pen drive takes the Windows files from the fastest source first (the computer's copy, another DB pen drive, local ISOs, then the server), and **Update a pen drive** refreshes one in seconds. See **pen-drive**.
+
+## Drivers for the main features, and the driver library (2026-12-04)
+
+- **Main features have drivers** is its own QC check (Windows). It runs the
+  Troubleshoot diagnosis for display/brightness, speakers, microphone, Wi-Fi,
+  Bluetooth, camera, touchpad and Fn keys (desktops: display, sound, plus Wi-Fi
+  and Bluetooth only if fitted). It waits until Windows Update and the maker's
+  catalog have installed drivers, then shows each feature as OK or names the
+  problem. **Check again** also re-searches and installs Windows Update drivers.
+- **Driver library.** Every maker driver (Lenovo, HP, Dell) that a laptop
+  installs OK is recorded per model in `driver_library`. Only the makers' own
+  HTTPS hosts are accepted, with a plain file name and a SHA-1/SHA-256.
+  - The office server fetches that exact file from the maker every 10 minutes
+    (`scripts/pendrive/driverlib-sync.sh`), checks the checksum, and writes a
+    file list per model.
+  - Pen drives carry the library. While installing Windows, a pen drive copies
+    only that laptop model's drivers to `C:\DBDrivers`.
+  - Auto Check's maker step installs from there, or from a DB pen drive that is
+    plugged in, before downloading. Every file must match the maker catalog's
+    checksum on the laptop itself.
+- **After a restart** a pen-drive-installed laptop rejoins its own Auto Check
+  run by itself at sign-in (a scheduled task). The desktop shortcut and the
+  pen drive's option 1 also rejoin the same run.
+- **Cleanup on Save.** When the run is saved in the ERP, the laptop removes the
+  hidden Auto Check items:
+  - the rejoin task and the desktop shortcut;
+  - `C:\DBSetup`, `C:\DBDrivers` and the temp and download folders;
+  - the Office setup folder, once Microsoft 365 has finished installing;
+  - the PowerShell history lines with our address.
+
+  The DB account, its automatic sign-in and the shop Wi-Fi stay (owner's
+  decision); the customer changes them. If the laptop is off at Save, it cleans
+  up at the next sign-in.
+

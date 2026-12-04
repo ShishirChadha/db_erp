@@ -80,6 +80,13 @@ Every CHECK constraint in `public` -- this is where asset status, PO status, pay
 | document_sends | status | document_sends_status_check | `CHECK ((status = ANY (ARRAY['sent'::text, 'failed'::text])))` |
 | document_share_links | code | document_share_links_code_check | `CHECK ((code ~ '^[a-z2-9]{10}$'::text))` |
 | document_share_links | document_id | document_share_links_target_check | `CHECK (((document_id IS NOT NULL) OR (customer_id IS NOT NULL) OR (invoice_id IS NOT NULL)))` |
+| driver_library | file | driver_library_file_check | `CHECK ((file ~ '^[A-Za-z0-9._-]{1,120}$'::text))` |
+| driver_library | hash | driver_library_hash_check | `CHECK ((hash ~ '^[0-9A-F]{40}$\|^[0-9A-F]{64}$'::text))` |
+| driver_library | model_key | driver_library_model_key_check | `CHECK ((model_key ~ '^[A-Z0-9]{2,12}$'::text))` |
+| driver_library | package_id | driver_library_package_id_check | `CHECK (((length(package_id) >= 1) AND (length(package_id) <= 80)))` |
+| driver_library | status | driver_library_status_check | `CHECK ((status = ANY (ARRAY['pending'::text, 'stored'::text, 'failed'::text])))` |
+| driver_library | url | driver_library_url_check | `CHECK ((url ~ '^https://'::text))` |
+| driver_library | vendor | driver_library_vendor_check | `CHECK ((vendor = ANY (ARRAY['lenovo'::text, 'hp'::text, 'dell'::text])))` |
 | expense_reimbursements | payment_account | expense_reimbursements_payment_account_check | `CHECK ((payment_account = ANY (ARRAY['Digitalbluez'::text, 'Techtenth'::text, 'Cash'::text])))` |
 | expenses | itc_status | expenses_itc_status_check | `CHECK (((itc_status IS NULL) OR (itc_status = ANY (ARRAY['pending'::text, 'claimed'::text, 'ineligible'::text, 'reversed'::text]))))` |
 | expenses | payment_account | expenses_payment_account_check | `CHECK ((payment_account = ANY (ARRAY['Digitalbluez'::text, 'Techtenth'::text, 'Cash'::text])))` |

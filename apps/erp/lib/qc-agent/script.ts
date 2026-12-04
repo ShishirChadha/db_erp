@@ -1,3 +1,5 @@
+import { buildCleanupPs } from './cleanup'
+
 // The PowerShell the laptop being checked runs, via
 //   irm https://erp.digitalbluez.com/q/ABC123 | iex
 //
@@ -46,7 +48,12 @@ function Post($path, $obj) {
     # 410: the engineer already saved this check (or the code expired) -- stop.
     $status = 0
     try { $status = [int]$_.Exception.Response.StatusCode } catch {}
-    if ($status -eq 410) { return [pscustomobject]@{ stop = $true; gone = $true } }
+    if ($status -eq 410) {
+      # Saved in the ERP (not just expired): clean up for the customer at the end.
+      $saved = $false
+      try { $saved = ((New-Object IO.StreamReader($_.Exception.Response.GetResponseStream())).ReadToEnd() -match 'completed') } catch {}
+      return [pscustomobject]@{ stop = $true; gone = $true; saved = $saved }
+    }
     $msg = $_.Exception.Message
     try { $msg = (New-Object IO.StreamReader($_.Exception.Response.GetResponseStream())).ReadToEnd() } catch {}
     Say ('  Upload problem: ' + $msg) Yellow
@@ -713,7 +720,7 @@ Q { Remove-Item $bgFile -Force }
 $lenScan = {
   param($mode, $pick, $base, $code)
   $ErrorActionPreference = 'SilentlyContinue'
-  $o = [ordered]@{ vendor = $null; mt = $null; catalog = $null; error = $null; bios = $null; packages = @(); results = @(); reboot_required = $false; state = 'done' }
+  $o = [ordered]@{ vendor = $null; mt = $null; model = $null; catalog = $null; error = $null; bios = $null; packages = @(); results = @(); reboot_required = $false; state = 'done' }
   function Progress($text) {
     if (-not $base) { return }
     $body = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json -InputObject ([ordered]@{ progress = $text; results = $o.results }) -Depth 5 -Compress))
@@ -722,6 +729,7 @@ $lenScan = {
   try {
     $cs = Get-CimInstance Win32_ComputerSystem
     $man = "$($cs.Manufacturer)".Trim()
+    $o.model = "$($cs.Model)".Trim()
     $build = [int](Get-CimInstance Win32_OperatingSystem).BuildNumber
     $is64 = [Environment]::Is64BitOperatingSystem
     $biosLevel = "$((Get-CimInstance Win32_BIOS).SMBIOSBIOSVersion)".Trim()
@@ -772,16 +780,33 @@ $lenScan = {
       if (-not $f) { return $null }
       return [xml]([IO.File]::ReadAllText($f.FullName))
     }
-    # The one installer for every maker: download, checksum, extract, silent install, exit code.
+    # The one installer for every maker: get the file, checksum, extract, silent install, exit code.
+    # The file comes from our driver library first -- C:\DBDrivers (copied from the
+    # pen drive at install) or a DB pen drive plugged in -- else from the maker.
+    # Either way it must match the maker catalog's checksum.
+    function LocalCopy($s) {
+      $roots = @('C:\DBDrivers')
+      foreach ($d in [IO.DriveInfo]::GetDrives()) { if ($d.IsReady -and $d.Name -ne ($env:SystemDrive + '\')) { $roots += (Join-Path $d.RootDirectory.FullName 'db\driverlib') } }
+      foreach ($r in $roots) { $p = Join-Path $r ('pool\' + $o.vendor + '\' + $s.file); if (Test-Path -LiteralPath $p) { return $p } }
+      return $null
+    }
     function InstallSpec($s) {
       $dir = $env:SystemDrive + '\dbqc_upd\' + $s.id
       New-Item -ItemType Directory -Force -Path $dir | Out-Null
       $exe = Join-Path $dir $s.file
-      try { $wc.DownloadFile($s.url, $exe) } catch { return 'download failed' }
       $hash = "$($s.hash)".Trim().ToUpper()
       $alg = 'SHA256'
       if ($hash.Length -eq 40) { $alg = 'SHA1' }
-      if (-not $hash -or (Get-FileHash -Path $exe -Algorithm $alg).Hash.ToUpper() -ne $hash) { Remove-Item $exe -Force; return 'checksum did not match - not installed' }
+      $ok = $false
+      $lc = LocalCopy $s
+      if ($lc -and $hash) {
+        Copy-Item -LiteralPath $lc -Destination $exe -Force
+        if ((Get-FileHash -Path $exe -Algorithm $alg).Hash.ToUpper() -eq $hash) { $ok = $true } else { Remove-Item $exe -Force }
+      }
+      if (-not $ok) {
+        try { $wc.DownloadFile($s.url, $exe) } catch { return 'download failed' }
+        if (-not $hash -or (Get-FileHash -Path $exe -Algorithm $alg).Hash.ToUpper() -ne $hash) { Remove-Item $exe -Force; return 'checksum did not match - not installed' }
+      }
       if ($s.extract) { $p1 = Start-Process -FilePath 'cmd.exe' -ArgumentList ('/c ' + "$($s.extract)".Replace('%PACKAGEPATH%', $dir)) -WorkingDirectory $dir -Wait -PassThru -WindowStyle Hidden }
       $cmd = "$($s.cmd)".Replace('%PACKAGEPATH%', $dir).Trim()
       if (-not $cmd) { return 'no install command' }
@@ -1071,12 +1096,17 @@ $lenScan = {
       $res = InstallSpec $t[1]
       if ($item.kind -eq 'driver' -or $res -ne 'ok') {
         $o.results = @($o.results | Where-Object { $_.id -ne $item.id })
-        $o.results += [ordered]@{ id = $item.id; title = $item.title; result = $res }
+        $entry = [ordered]@{ id = $item.id; title = $item.title; result = $res }
+        # A driver that installed OK goes into the ERP's driver library for this model.
+        if ($res -eq 'ok' -and $item.kind -eq 'driver') { $entry.file = $t[1].file; $entry.url = $t[1].url; $entry.hash = $t[1].hash; $entry.version = $item.version }
+        $o.results += $entry
       }
       if ($res -eq 'ok' -and $t[1].reboot) { $o.reboot_required = $true }
     }
     Remove-Item ($env:SystemDrive + '\dbqc_upd') -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item ($env:SystemDrive + '\dbqc_cat') -Recurse -Force -ErrorAction SilentlyContinue
+    # The pen drive's driver copies for this model are used up after the driver step.
+    if ($mode -eq 'drivers') { Remove-Item 'C:\DBDrivers' -Recurse -Force -ErrorAction SilentlyContinue }
   } catch { $o.error = $_.Exception.Message }
   $o
 }
@@ -1449,6 +1479,9 @@ try {
   Q { Remove-Item $diskPath -Force }
 }
 Say ''
+if ($resp -and $resp.saved) {
+__CLEANUP__
+}
 if ($resp -and $resp.gone) { Say 'This check was saved in the ERP. You can close this window.' Green }
 else { Say 'Auto Check stopped on this laptop. If the ERP still needs it, run the same line again to reconnect.' Yellow }
 }
@@ -1464,6 +1497,8 @@ export function buildAgentScript(opts: { base: string; code: string; heatTest: b
     .replace('__RECONNECT__', opts.reconnect ? '$true' : '$false')
     .replace('__MODE__', opts.mode === 'troubleshoot' ? 'troubleshoot' : 'qc')
     .replace('__STRESS__', opts.stress === false ? '$false' : '$true')
+    // Once saved in the ERP: remove what Auto Check / the pen drive left (lib/qc-agent/cleanup.ts).
+    .replace('__CLEANUP__', () => buildCleanupPs())
     // Windows PowerShell 5.1 reads irm's text as-is; CRLF keeps here-strings happy.
     .replace(/\r?\n/g, '\r\n')
 }

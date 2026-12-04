@@ -315,7 +315,7 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
     const t = setTimeout(() => {
       toast.error('The laptop did not answer. Is its PowerShell / Terminal window still open?')
       setRecheckKey(null); setRecheckAt(null)
-    }, recheckKey === 'windows_updates' || recheckKey === 'drivers' ? 360_000 : 90_000)
+    }, recheckKey === 'windows_updates' || recheckKey === 'drivers' || recheckKey === 'feature_drivers' ? 360_000 : 90_000)
     return () => clearTimeout(t)
   }, [recheckAt, view.rechecked_at, view.recheck_for_at, recheckKey])
   const { values: typeOptions, addOption: addTypeOption } = useCustomOptions('stock_intake_type')

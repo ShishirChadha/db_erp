@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase/service'
 import { liveSessionByCode, readJsonLimited } from '@/lib/qc-agent/session'
+import { recordInstalledDrivers } from '@/lib/qc-agent/driver-library'
 
 // POST -- progress / result of a Lenovo install the engineer chose on the ERP
 // screen (code-gated, like /live). Accepted only while that install is the
@@ -25,6 +26,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ cod
     ? { at: cmd.at, state: fin.state === 'bios' ? 'bios' : 'done', results: results(fin.results), reboot_required: !!fin.reboot_required, error: str(fin.error) ?? null, finished_at: new Date().toISOString() }
     : { at: cmd.at, state: 'running', progress: str(body.progress) ?? null, results: results(body.results) }
 
+  // Drivers the engineer's install got in OK -> the driver library for this model.
+  if (fin) {
+    const scan = (row.background_results as any)?.lenovo
+    await recordInstalledDrivers(scan?.vendor, scan?.mt, scan?.model, fin.results).catch(() => 0)
+  }
   const bg = { ...(row.background_results || {}), lenovo_install: install }
   const { error } = await supabaseAdmin.from('qc_agent_sessions').update({ background_results: bg }).eq('id', row.id)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })

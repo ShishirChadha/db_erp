@@ -104,6 +104,25 @@ if ($key) {
 }
 $key = ''
 
+# The drivers this model needed before (copied from the pen drive's library):
+# Auto Check's maker step installs from here, then deletes it.
+if (Test-Path (Join-Path $S 'driverlib')) {
+  Remove-Item 'C:\DBDrivers' -Recurse -Force -ErrorAction SilentlyContinue
+  Move-Item (Join-Path $S 'driverlib') 'C:\DBDrivers' -Force
+}
+
+# After a restart, rejoin this same Auto Check run by itself (at sign-in). The
+# ERP answers a saved or expired run with a script that removes this task.
+if ($code) {
+  try {
+    $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -ExecutionPolicy Bypass -NoExit -Command "irm ' + $Base + '/q/' + $code + ' | iex"')
+    $trg = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+    $trg.Delay = 'PT30S'
+    $prn = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest
+    Register-ScheduledTask -TaskName 'DB Auto Check' -Action $act -Trigger $trg -Principal $prn -Force | Out-Null
+  } catch {}
+}
+
 # 6. Nothing from the pen drive stays on this laptop.
 Set-Location C:\
 Remove-Item $S -Recurse -Force -ErrorAction SilentlyContinue

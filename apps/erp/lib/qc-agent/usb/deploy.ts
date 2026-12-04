@@ -175,6 +175,23 @@ for %%f in (chrome.msi firstlogon.ps1 unattend.xml chrome-assoc.xml wifi.xml key
 for %%f in (setup.exe office.xml) do if exist "%DB%\office\%%f" copy /y "%DB%\office\%%f" "!S!\office\" >nul
 if not exist "!S!\images\!IMG!.swm" ( set "MSG=Copying from the pen drive failed. Try another USB port, or make the pen drive again." & goto :fail )
 
+rem ---- this model's drivers from the pen drive's driver library (same model keys
+rem as the maker step in Auto Check: Lenovo machine type, HP board ID, Dell system SKU)
+set "VND=" & set "MKEY=" & set "BBP=" & set "SKU="
+for /f "tokens=2,*" %%a in ('reg query HKLM\HARDWARE\DESCRIPTION\System\BIOS /v BaseBoardProduct 2^>nul ^| find "REG_SZ"') do set "BBP=%%b"
+for /f "tokens=2,*" %%a in ('reg query HKLM\HARDWARE\DESCRIPTION\System\BIOS /v SystemSKU 2^>nul ^| find "REG_SZ"') do set "SKU=%%b"
+if defined MAKER (
+  if /i not "!MAKER:LENOVO=!"=="!MAKER!" ( set "VND=lenovo" & set "MKEY=!MODEL:~0,4!" )
+  if /i not "!MAKER:HP=!"=="!MAKER!" ( set "VND=hp" & set "MKEY=!BBP!" )
+  if /i not "!MAKER:Hewlett=!"=="!MAKER!" ( set "VND=hp" & set "MKEY=!BBP!" )
+  if /i not "!MAKER:Dell=!"=="!MAKER!" ( set "VND=dell" & set "MKEY=!SKU!" )
+)
+if defined VND if defined MKEY if exist "%DB%\driverlib\models\!VND!-!MKEY!.txt" (
+  echo   Copying the drivers this model needed before ^(!VND! !MKEY!^)...
+  mkdir "!S!\driverlib\pool\!VND!" >nul 2>&1
+  for /f "usebackq delims=" %%f in ("%DB%\driverlib\models\!VND!-!MKEY!.txt") do if exist "%DB%\driverlib\%%f" copy /y "%DB%\driverlib\%%f" "!S!\driverlib\pool\!VND!\" >nul
+)
+
 echo ${BEL}${BEL}${BEL}
 color 2F
 echo.

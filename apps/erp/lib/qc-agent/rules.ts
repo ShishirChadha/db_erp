@@ -15,6 +15,8 @@ import { CHECKS, checksFor, type CheckDef, type DeviceKind, type Platform } from
 import { macModel } from './mac-models'
 import { VENDOR_LABEL } from './vendors'
 import { batteryHealth, batteryUnits, internalDisks, internalMonitor, isPlaceholderSerial, parseCpu } from './parse'
+import { diagnose } from './troubleshoot'
+import type { FeatureKey } from './troubleshoot-features'
 
 export type VerdictState = 'pass' | 'fail' | 'na' | 'warn' | 'unknown' | 'pending' | 'missing'
 
@@ -361,6 +363,38 @@ function drivers(def: CheckDef, r: HardwareReport, bg: BackgroundResults | null,
   return v(def, 'warn', `${lead}${bad.length} device(s) not working: ${list}${bad.length > 6 ? '…' : ''}. ${core ? 'Includes a core device — check carefully. ' : ''}Install drivers and re-check, or mark fail.`)
 }
 
+// Feature by feature (the same diagnosis Troubleshoot uses): does sound,
+// graphics/brightness, Wi-Fi, Bluetooth, camera, touchpad and the Fn keys have a
+// working driver? A fresh Windows often lacks some until Windows Update and the
+// maker's catalog have run, so this waits for those installs first.
+const LAPTOP_FEATURES: FeatureKey[] = ['display', 'speakers', 'microphone', 'wifi', 'bluetooth', 'camera', 'touchpad', 'keyboard']
+const DESKTOP_FEATURES: FeatureKey[] = ['display', 'speakers', 'wifi', 'bluetooth']
+function featureDrivers(def: CheckDef, input: RuleInput, r: HardwareReport): Verdict {
+  const bg = input.background
+  if (!r.devices) return v(def, 'unknown', 'This run did not list the devices (old script). Run Auto Check again.')
+  if (input.options.install_drivers && r.is_admin && bg?.stage !== 'done') return v(def, 'pending', 'Checked after the driver installs (Windows Update, then the maker\'s own drivers).')
+  if (bg?.lenovo_install?.state === 'running' && Date.now() - Date.parse(bg.lenovo_install.at) < 30 * 60_000) return v(def, 'pending', 'Maker drivers are installing on the laptop…')
+  const desktop = input.device !== 'laptop'
+  const cards = diagnose({ report: r, background: bg, interactive: input.interactive, live: input.live, complaints: desktop ? DESKTOP_FEATURES : LAPTOP_FEATURES, platform: 'windows' })
+  // A desktop without Wi-Fi / Bluetooth simply doesn't have them.
+  const notFitted = (c: (typeof cards)[number]) => desktop && (c.key === 'wifi' || c.key === 'bluetooth') && c.state === 'hardware'
+  const sw = cards.filter((c) => c.state === 'software')
+  const hw = cards.filter((c) => c.state === 'hardware' && !notFitted(c))
+  const unk = cards.filter((c) => c.state === 'unknown')
+  const ok = cards.filter((c) => c.state === 'ok' || c.state === 'needs_test').map((c) => c.label)
+  const restart = !!r.windows_update?.reboot_pending || !!bg?.lenovo_install?.reboot_required || !!bg?.drivers?.reboot_required
+  const parts: string[] = []
+  if (sw.length) parts.push(`Driver missing or not working — ${sw.map((c) => `${c.label}: ${c.summary}`).join(' · ')}`)
+  if (hw.length) parts.push(`Not found — ${hw.map((c) => `${c.label}: ${c.summary}`).join(' · ')}`)
+  if (unk.length) parts.push(`Couldn't tell — ${unk.map((c) => c.label).join(', ')}`)
+  if (ok.length) parts.push(`OK: ${ok.join(', ')}`)
+  if (!sw.length && !hw.length && !unk.length) return v(def, 'pass', `Every main feature has a working driver (${ok.join(', ')}).`)
+  const fix = sw.length
+    ? (restart ? ' Restart the laptop to finish the installs, then reconnect and press Check again.' : ' Install them from the Maker updates / Windows Update boxes below (or run Troubleshoot), then Check again.')
+    : ''
+  return v(def, 'warn', parts.join('. ') + '.' + fix)
+}
+
 function windowsUpdates(def: CheckDef, r: HardwareReport, bg: BackgroundResults | null): Verdict {
   // A "Check again" search is newer than the background one.
   const scan = (r.rechecked_at && r.windows_update_scan) || bg?.drivers
@@ -549,6 +583,7 @@ export function evaluateChecks(input: RuleInput): Verdict[] {
       case 'heat': return heat(def, input.background, input.options, r)
       case 'stability': return stability(def, r)
       case 'drivers': return drivers(def, r, input.background, input.options, input.device)
+      case 'feature_drivers': return featureDrivers(def, input, r)
       case 'windows_updates': return windowsUpdates(def, r, input.background)
       case 'original_parts': return originalParts(def, r)
       case 'battery_health': return batteryHealthRule(def, r)

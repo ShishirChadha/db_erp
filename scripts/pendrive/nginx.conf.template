@@ -14,6 +14,16 @@ http {
   default_type application/octet-stream;
   server {
     listen 8099;
+    # The driver library (scripts/pendrive/driverlib-sync.sh) lives outside the
+    # bundle so a bundle rebuild never touches it; same signed links.
+    location ~ ^/pendrive/([A-Za-z0-9_-]+)/([0-9]+)/db/driverlib/(.+)$ {
+      secure_link $1,$2;
+      secure_link_md5 "$2 __SECRET__";
+      if ($secure_link = "") { return 403; }
+      if ($secure_link = "0") { return 410; }
+      add_header Cache-Control "no-store" always;
+      alias /www/driverlib/$3;
+    }
     location ~ ^/pendrive/([A-Za-z0-9_-]+)/([0-9]+)/(.+)$ {
       secure_link $1,$2;
       secure_link_md5 "$2 __SECRET__";

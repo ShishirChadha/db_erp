@@ -5,6 +5,7 @@ import type { LiveSnapshot, BackgroundResults } from '@/lib/qc-agent/types'
 import { diagnose, proposedFixes } from '@/lib/qc-agent/troubleshoot'
 import { isAutoSafeFix } from '@/lib/qc-agent/troubleshoot-features'
 import { platformOf } from '@/lib/qc-agent/parse'
+import { recordInstalledDrivers } from '@/lib/qc-agent/driver-library'
 
 // POST -- the script's heartbeat every ~3 s while the laptop is being tested:
 // what is plugged in right now + the background tests' progress. Answers with
@@ -78,6 +79,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ cod
 
   const { error } = await supabaseAdmin.from('qc_agent_sessions').update(update).eq('id', row.id)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+
+  // Maker drivers the background step just installed OK -> the driver library
+  // (only when its results first appear, not on every 3-second heartbeat).
+  const newLen = (parsed.body.background as any)?.lenovo
+  const oldLen = (row.background_results as any)?.lenovo
+  if (Array.isArray(newLen?.results) && newLen.results.length && JSON.stringify(newLen.results) !== JSON.stringify(oldLen?.results || [])) {
+    await recordInstalledDrivers(newLen.vendor, newLen.mt, newLen.model, newLen.results).catch(() => 0)
+  }
 
   return NextResponse.json({
     command,

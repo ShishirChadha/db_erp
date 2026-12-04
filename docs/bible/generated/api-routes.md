@@ -37,7 +37,7 @@
 | `/api/assistant/speak` | POST | session | — |
 | `/api/assistant/threads` | GET | session | service-role |
 | `/api/assistant/transcribe` | POST | session | — |
-| `/api/assistant/turn` | POST | session | — |
+| `/api/assistant/turn` | POST | session | service-role |
 | `/api/assistant/wake-log` | POST | session | service-role |
 | `/api/attendance/[id]` | PATCH | session | manager+, edit-grant, service-role |
 | `/api/attendance/me` | GET | session | service-role |

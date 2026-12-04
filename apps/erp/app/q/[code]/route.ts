@@ -2,6 +2,9 @@ import { NextRequest } from 'next/server'
 import { liveSessionByCode } from '@/lib/qc-agent/session'
 import { buildAgentScript } from '@/lib/qc-agent/script'
 import { buildMacScript } from '@/lib/qc-agent/mac-script'
+import { buildCleanupPs } from '@/lib/qc-agent/cleanup'
+import { supabaseAdmin } from '@/lib/supabase/service'
+import { normalizeCode } from '@/lib/qc-agent/session'
 
 // GET /q/ABC123 -- the Auto Check PowerShell script, for
 //   irm https://erp.digitalbluez.com/q/ABC123 | iex
@@ -27,6 +30,17 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ code
       : 'Unknown Auto Check code. Check the 6 letters on your ERP screen and try again.'
     if (check) return psText(msg)
     // 200 so irm hands the text to iex instead of throwing.
+    if (status === 410 && req.nextUrl.searchParams.get('os') !== 'mac') {
+      // A SAVED run (e.g. the "rejoin after restart" task, or the desktop
+      // shortcut, after the laptop was off at save time): clean up for the
+      // customer. An expired one only stops the rejoin task.
+      const c = normalizeCode(code)
+      const { data: gone } = c ? await supabaseAdmin.from('qc_agent_sessions').select('status').eq('code', c).maybeSingle() : { data: null }
+      if (gone?.status === 'completed') {
+        return psText(`Write-Host 'This Auto Check is saved in the ERP.' -ForegroundColor Green\r\n& {\r\n${buildCleanupPs()}\r\n}\r\n`)
+      }
+      return psText(`Write-Host '${msg}' -ForegroundColor Red\r\ntry { Unregister-ScheduledTask -TaskName 'DB Auto Check' -Confirm:$false -ErrorAction Stop } catch {}\r\n`)
+    }
     return psText(`Write-Host '${msg}' -ForegroundColor Red\r\n`)
   }
   const { row } = found

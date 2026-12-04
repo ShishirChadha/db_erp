@@ -22,11 +22,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
   const body = await req.json().catch(() => ({}))
   // Windows Update / drivers: also search Windows Update again (1-2 minutes, no installs).
-  const scanUpdates = ['windows_updates', 'drivers'].includes(String(body?.key || ''))
+  const scanUpdates = ['windows_updates', 'drivers', 'feature_drivers'].includes(String(body?.key || ''))
   const at = new Date().toISOString()
   // "All devices working": also install the drivers Windows Update offers
   // (never firmware), when this check has driver installs switched on.
-  const installDrivers = body?.key === 'drivers' && row.options?.install_drivers !== false
+  const installDrivers = (body?.key === 'drivers' || body?.key === 'feature_drivers') && row.options?.install_drivers !== false
   const command = scanUpdates ? { name: 'recheck' as const, at, scan_updates: true, install_drivers: installDrivers } : { name: 'recheck' as const, at }
   const interactive = { ...(row.interactive_results || {}), command }
   const { error } = await supabaseAdmin.from('qc_agent_sessions').update({ interactive_results: interactive }).eq('id', row.id)
