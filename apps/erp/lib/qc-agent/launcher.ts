@@ -33,6 +33,7 @@ Write-Host ''
 $c = ''
 
 $usbKey = $null
+$usbRoot = ''
 try {
   foreach ($d in [IO.DriveInfo]::GetDrives()) {
     if (-not $d.IsReady) { continue }
@@ -40,7 +41,7 @@ try {
     $f = Join-Path $d.RootDirectory.FullName 'db\key.txt'
     if (Test-Path -LiteralPath $f) {
       $t = ('' + (Get-Content -LiteralPath $f -TotalCount 1)).Trim().ToUpper()
-      if ($t -match '^DBK-[A-Z2-9]{32}$') { $usbKey = $t; break }
+      if ($t -match '^DBK-[A-Z2-9]{32}$') { $usbKey = $t; $usbRoot = $d.RootDirectory.FullName; break }
     }
   }
 } catch {}
@@ -52,12 +53,49 @@ if ($usbKey) {
   Write-Host '    1  QC for stock entry'
   Write-Host '    2  Just check this laptop (no stock entry, nothing installed)'
   Write-Host '    3  Troubleshoot a problem (it fixes what it safely can by itself)'
+  $canBoot = Test-Path -LiteralPath (Join-Path $usbRoot 'efi\boot\bootx64.efi')
+  if ($canBoot) { Write-Host '    4  Restart from this pen drive (to install Windows fresh)' }
   Write-Host '    0  Use a 6-letter code from the ERP instead'
   Write-Host ''
   $purpose = $null
   while ($null -eq $purpose) {
-    $a = ('' + (Read-Host '  Choose 1, 2, 3 or 0')).Trim()
-    if ($a -eq '1') { $purpose = 'entry' } elseif ($a -eq '2') { $purpose = 'check' } elseif ($a -eq '3') { $purpose = 'troubleshoot' } elseif ($a -eq '0') { $purpose = '' }
+    $a = ('' + (Read-Host '  Choose a number')).Trim()
+    if ($a -eq '1') { $purpose = 'entry' } elseif ($a -eq '2') { $purpose = 'check' } elseif ($a -eq '3') { $purpose = 'troubleshoot' } elseif ($a -eq '4' -and $canBoot) { $purpose = 'boot' } elseif ($a -eq '0') { $purpose = '' }
+  }
+  # Option 4: start this laptop from the pen drive ONCE (to install Windows fresh).
+  # Windows tells the firmware to use the pen drive for the next start only
+  # (bcdedit bootsequence) -- no BIOS setting is changed. If the firmware has no
+  # entry for it, Windows' own "Use a device" restart menu is the fallback.
+  if ($purpose -eq 'boot') {
+    Write-Host ''
+    Write-Host '  The laptop restarts now and starts from the pen drive, where you press 1 or 2' -ForegroundColor Yellow
+    Write-Host '  to install Windows (that ERASES this laptop). Save anything open first.' -ForegroundColor Yellow
+    $a = ('' + (Read-Host '  Type Y to restart now')).Trim().ToUpper()
+    if ($a -ne 'Y') { Write-Host '  Not restarted.'; return }
+    if (-not $isAdmin) { Write-Host '  Needs Terminal (Admin) / PowerShell (Admin). Open it as Admin and run the line again.' -ForegroundColor Red; return }
+    $hint = ''
+    try { $hint = '' + (Get-Partition -DriveLetter $usbRoot.Substring(0, 1) | Get-Disk).FriendlyName } catch {}
+    $entries = @(); $fid = $null
+    foreach ($line in @(bcdedit /enum firmware 2>$null)) {
+      if ($line -match '^identifier\s+(\{[0-9a-fA-F-]{36}\})') { $fid = $Matches[1] }
+      elseif ($line -match '^description\s+(.+)$' -and $fid) { $entries += [pscustomobject]@{ id = $fid; d = $Matches[1].Trim() }; $fid = $null }
+    }
+    $pick = $null
+    $words = @(($hint -split '[^A-Za-z0-9]+') | Where-Object { $_.Length -ge 4 -and $_ -notmatch '^(USB|Device|Flash|Disk|Drive)$' })
+    foreach ($e in $entries) { foreach ($w in $words) { if ($e.d -like ('*' + $w + '*')) { $pick = $e; break } }; if ($pick) { break } }
+    if (-not $pick) { $pick = $entries | Where-Object { $_.d -match 'USB' -and $_.d -notmatch 'Network|PXE|IPv4|IPv6|LAN|NIC' } | Select-Object -First 1 }
+    if ($pick) {
+      bcdedit /set '{fwbootmgr}' bootsequence $pick.id | Out-Null
+      if ($LASTEXITCODE -eq 0) {
+        Write-Host ('  Next start: "' + $pick.d + '" (once only). Restarting in 5 seconds...') -ForegroundColor Green
+        shutdown /r /t 5
+        return
+      }
+    }
+    Write-Host '  This laptop does not let Windows choose the pen drive by itself.' -ForegroundColor Yellow
+    Write-Host '  It restarts into a blue menu: choose  Use a device  ->  the USB pen drive.' -ForegroundColor Yellow
+    shutdown /r /o /t 10
+    return
   }
   if ($purpose) {
     $complaints = @()

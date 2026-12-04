@@ -50,6 +50,12 @@ Windows:
    - **3 — Troubleshoot a problem.** Type the numbers of what is wrong (e.g.
      8 = Display / brightness). It diagnoses, **fixes the safe things by
      itself**, and shows the result on the laptop's own screen.
+   - **4 — Restart from this pen drive** (install pen drives only), to install
+     Windows fresh without going into the BIOS. Windows sets the pen drive as the
+     laptop's next start-up device **for one start only** (`bcdedit
+     bootsequence` on the firmware's USB entry). No BIOS setting is changed. If
+     the laptop's firmware offers no such entry, it restarts into Windows' blue
+     **Use a device** menu instead, where you pick the pen drive.
    - **0** — type a 6-letter code instead, as before.
 
 The pen drive is Windows only. Macs keep the Terminal line.
