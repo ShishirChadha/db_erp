@@ -29,7 +29,7 @@ sources:
   - apps/erp/lib/qc-agent/usb/firstlogon.ts
   - apps/erp/lib/qc-agent/usb/config-files.ts
   - apps/erp/app/q/usb-files/[name]/route.ts
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 ## What this is
@@ -199,7 +199,10 @@ Tailscale when the computer has it, because that's faster.
 7. Do the hands-on checks on the laptop, then review and **Save** in the ERP. A
    partial save is fine.
 
-If a BIOS key for Windows Pro is present, Windows activates by itself.
+If a BIOS key for Windows Pro is present, Windows activates by itself; first
+sign-in also triggers activation once the laptop is online. Windows 11's automatic
+drive encryption is blocked, because with the local DB account its recovery key
+would be saved nowhere.
 
 **When it can't finish by itself:**
 - **No internal disk found:** set storage to AHCI in the BIOS, or put the Intel
