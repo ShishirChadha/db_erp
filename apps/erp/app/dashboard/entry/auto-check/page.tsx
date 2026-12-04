@@ -42,7 +42,7 @@ interface SessionView {
   status: 'waiting' | 'running' | 'completed'
   expired: boolean
   expires_at: string
-  options: { heat_test?: boolean; install_drivers?: boolean; asset_id?: string; check_only?: boolean; source?: string }
+  options: { heat_test?: boolean; install_drivers?: boolean; asset_id?: string; check_only?: boolean; source?: string; review?: { decisions?: Record<string, Decision>; sticker_serial?: string; saved_at?: string } }
   qc_fix?: { cards: Card[]; fix_run: FixRunBox | null } | null
   reported_at: string | null
   windows_update?: WindowsUpdateBox | null
@@ -332,7 +332,8 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
   const [specs, setSpecs] = useState<Record<string, any>>(ev.specs)
   const [specsTouched, setSpecsTouched] = useState(false)
   const [serial, setSerial] = useState(ev.serial)
-  const [stickerSerial, setStickerSerial] = useState('')
+  const [stickerSerial, setStickerSerial] = useState(() => view.options.review?.sticker_serial || '')
+
   // 'upgrade' = adopt Auto Check's naming / detail for the matched SKU first
   // (merge or fill-in), 'match' = use the matched SKU as it is, 'new' = a separate SKU.
   const [skuChoice, setSkuChoice] = useState<'upgrade' | 'match' | 'new'>('upgrade')
@@ -363,9 +364,21 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
   const [bundledMonitor, setBundledMonitor] = useState<BundledMonitor>(EMPTY_BUNDLED_MONITOR)
 
   // ----- QC decisions -----
-  const [overrides, setOverrides] = useState<Record<string, Decision>>({})
+  // Saved to the run as you go (sessions/[id]/review), so a reload or a laptop
+  // reconnect never loses the engineer's answers on this screen.
+  const [overrides, setOverrides] = useState<Record<string, Decision>>(() => view.options.review?.decisions || {})
   const setOverride = (key: string, d: Decision | null) =>
     setOverrides((o) => { const n = { ...o }; if (d) n[key] = d; else delete n[key]; return n })
+  const [reviewSaved, setReviewSaved] = useState<string | null>(view.options.review?.saved_at || null)
+  const firstReviewRun = useRef(true)
+  useEffect(() => {
+    if (firstReviewRun.current) { firstReviewRun.current = false; return }
+    const t = setTimeout(() => {
+      apiFetch(`/api/qc-agent/sessions/${view.id}/review`, { method: 'POST', body: JSON.stringify({ decisions: overrides, sticker_serial: stickerSerial }) })
+        .then((r) => r.json()).then((j) => { if (j?.saved_at) setReviewSaved(j.saved_at) }).catch(() => {})
+    }, 700)
+    return () => clearTimeout(t)
+  }, [overrides, stickerSerial, view.id])
 
   // The serial-sticker check is decided here, from what the engineer types.
   const verdicts: Verdict[] = useMemo(() => ev.verdicts.map((v) => {
@@ -709,7 +722,7 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
       <div>
         <div className="flex items-baseline justify-between mb-2">
           <h2 className="text-lg font-semibold">QC</h2>
-          <span className="text-xs text-muted-foreground">{decisions.filter(({ d }) => d).length} of {decisions.length} settled</span>
+          <span className="text-xs text-muted-foreground">{decisions.filter(({ d }) => d).length} of {decisions.length} settled{reviewSaved ? ' · your answers are saved as you go' : ''}</span>
         </div>
         <VerdictList
           verdicts={verdicts}

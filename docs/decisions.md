@@ -1495,4 +1495,5 @@ Windows Update had nothing more for the T450s, but Fn+brightness needs Lenovo's 
 - **Same day, from RSA5WZ again:**
   - Windows 11 24H2+ also blocks `netsh wlan show interfaces` without Location. The connected network is now read from `Get-NetConnectionProfile` (Wi-Fi adapter with Internet/LocalNetwork connectivity), and both the Wi-Fi row and the feature diagnosis treat "connected" as working.
   - `Disable-BitLocker` left the HP's drive FullyEncrypted, with the error hidden. The script now checks the result, falls back to `manage-bde -off`, and reports the real error on the row (`bitlocker.off_error`).
+- **Same day, review answers saved as you go.** The owner lost Pass/Fail clicks made on the ERP review screen: they lived only in React state until Save, so a reload or the laptop reconnecting wiped them. They're now saved to `options.review` (`sessions/[id]/review`, debounced, never shown to the laptop page) and restored when the screen opens. The unit's QC is still written only by the final Save.
 

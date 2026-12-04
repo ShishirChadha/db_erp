@@ -450,3 +450,5 @@ again and passes.
 
 **Drive encryption on stock is turned off by Auto Check itself** (2026-12-04). On a QC-for-stock-entry run the laptop switches BitLocker/device encryption off, which needs no key while Windows is running, and blocks Windows from switching it back on. The row shows it as **being turned off** until done. **Check again** on that row does the same. It never happens on a **Troubleshoot** (customer's) or **Check only** (vendor's) laptop.
 
+**Your answers on the review screen are saved as you go** (2026-12-04): every Pass / Fail / N/A / Skip click, note and the typed sticker serial are kept on the run, so a reload, another device or the laptop reconnecting never loses them. QC is still recorded only when you press Save.
+
