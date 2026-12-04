@@ -3,9 +3,9 @@ import { supabaseAdmin } from '@/lib/supabase/service'
 import { getSessionUser, hasPageAccess } from '@/lib/auth/session'
 import { isExpired, SESSION_COLUMNS, canSeeRun } from '@/lib/qc-agent/session'
 import type { SessionRow } from '@/lib/qc-agent/evaluate'
-import { diagnose, proposedFixes } from '@/lib/qc-agent/troubleshoot'
+import { diagnose, proposedFixes, qcFixCards } from '@/lib/qc-agent/troubleshoot'
 import { isAllowedFix } from '@/lib/qc-agent/troubleshoot-features'
-import { platformOf } from '@/lib/qc-agent/parse'
+import { deviceKind, platformOf } from '@/lib/qc-agent/parse'
 
 // POST { ids } -- run Troubleshoot fixes on the customer's computer. Only ids
 // the server's own diagnosis proposes right now AND the fix whitelist allows
@@ -14,19 +14,23 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const { id } = await params
   const user = await getSessionUser(req)
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  if (!hasPageAccess(user, ['repair_jobs', 'new_entry'])) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  if (!hasPageAccess(user, ['repair_jobs', 'new_entry', 'live_stock', 'stock'])) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
   const { data } = await supabaseAdmin.from('qc_agent_sessions').select(SESSION_COLUMNS).eq('id', id).maybeSingle()
   const row = data as SessionRow | null
   if (!row || !canSeeRun(user, row)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  if (row.options?.mode !== 'troubleshoot') return NextResponse.json({ error: 'Fixes are for Troubleshoot runs only.' }, { status: 400 })
   if (row.status === 'completed' || isExpired(row)) return NextResponse.json({ error: 'This run has ended.' }, { status: 409 })
 
   const running = row.background_results?.fix_run
   if (running?.state === 'running' && Date.now() - new Date(running.at).getTime() < 30 * 60_000) {
     return NextResponse.json({ error: 'Fixes are already running on the computer.' }, { status: 409 })
   }
-  const cards = diagnose({ report: row.hardware_report, background: row.background_results, interactive: row.interactive_results, live: row.live, complaints: row.options?.complaints, platform: platformOf(row.hardware_report) })
+  // Troubleshoot: the chosen complaints. Auto Check (QC): the features "Try to
+  // fix" is offered for (failed hands-on test or driver/setting problem).
+  const input = { report: row.hardware_report, background: row.background_results, interactive: row.interactive_results, live: row.live, platform: platformOf(row.hardware_report) }
+  const cards = row.options?.mode === 'troubleshoot'
+    ? diagnose({ ...input, complaints: row.options?.complaints })
+    : qcFixCards({ ...input, device: row.hardware_report ? deviceKind(row.hardware_report) : "laptop" })
   const allowed = proposedFixes(cards)
   const body = await req.json().catch(() => ({}))
   const ids = (Array.isArray(body?.ids) ? body.ids : []).map(String).filter((x: string) => allowed.has(x) && isAllowedFix(x)).slice(0, 30)

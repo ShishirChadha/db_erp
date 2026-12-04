@@ -356,3 +356,22 @@ export function jobSummary(opts: { code: string; device: string; serial?: string
     ...(fixed.length ? [`Fixed on the computer: ${fixed.map((f) => f.id.replace(/^(\w+):.*/, '$1').replace(/_/g, ' ')).join(', ')}.`] : []),
   ].join('\n')
 }
+
+// ---- "Try to fix" inside an Auto Check (QC) run ----
+const QC_FIX_LAPTOP: FeatureKey[] = ['microphone', 'speakers', 'camera', 'wifi', 'bluetooth', 'display', 'keyboard', 'touchpad', 'usb', 'lan']
+const QC_FIX_DESKTOP: FeatureKey[] = ['microphone', 'speakers', 'wifi', 'bluetooth', 'display', 'usb', 'lan']
+
+/**
+ * The features an Auto Check run should offer "Try to fix" for: a hands-on test
+ * marked Problem, or a driver / setting problem the diagnosis found (on a
+ * laptop also a missing device). The same diagnosis and fix whitelist as
+ * Troubleshoot, so QC and Troubleshoot judge a feature the same way.
+ */
+export function qcFixCards(input: Omit<TroubleshootInput, 'complaints'> & { device: string }): Card[] {
+  const laptop = input.device === 'laptop'
+  const cards = diagnose({ ...input, complaints: laptop ? QC_FIX_LAPTOP : QC_FIX_DESKTOP })
+  const answers = (input.interactive?.answers || {}) as Record<string, { result?: string } | undefined>
+  const failed = (c: Card) => (FEATURES.find((f) => f.key === c.key)?.answers || []).some((a) => answers[a]?.result === 'fail')
+  return cards.filter((c) => failed(c) || c.state === 'software' || (laptop && c.state === 'hardware'))
+}
+

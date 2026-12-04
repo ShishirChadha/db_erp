@@ -1490,4 +1490,5 @@ Windows Update had nothing more for the T450s, but Fn+brightness needs Lenovo's 
   - Every requested step is now inside try/catch: the laptop says why, re-reads and reports back, which marks the request done, so a reconnect never repeats it.
   - The Office install runs as a background job, so the laptop keeps reporting during its 10–20 minutes; it re-checks when the job ends.
   - Also fixed a maker-step message that passed `+` to Write-Host as a colour.
+- **Same day, Try to fix inside Auto Check** (the owner found an HP mic driver problem mid-QC). `sessions/[id]/fix` now also serves QC runs (features from `qcFixCards`), and a new code-gated `[code]/try-fix` lets the laptop's test page run the **auto-safe** fixes for one feature whose hands-on test was marked Problem. The person at the laptop asked for it, the same consent rule as pen-drive troubleshoot. It reuses the Troubleshoot fix job and whitelist; nothing new runs on the laptop.
 

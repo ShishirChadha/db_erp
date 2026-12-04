@@ -30,6 +30,8 @@ import { EMPTY_BUNDLED_MONITOR, type BundledMonitor } from '@/components/BundleM
 import { ReceivedDateField, PurchasedByField, ConditionNotesField, UnitExtrasFields, todayIso } from '@/components/IntakeUnitFields'
 import { CopyLine, LenovoPanel, WindowsUpdatePanel, type LenovoBox, type WindowsUpdateBox } from '@/components/qc-agent/UpdatePanels'
 import { VerdictList, effectiveDecision, overrideMissingReason, savedNote, type Decision } from '@/components/qc-agent/VerdictList'
+import { ReviewFixPanel, type FixRunBox } from '@/components/qc-agent/QcFixPanel'
+import type { Card } from '@/lib/qc-agent/troubleshoot'
 import type { Evaluation } from '@/lib/qc-agent/evaluate'
 import type { Verdict } from '@/lib/qc-agent/rules'
 
@@ -41,6 +43,7 @@ interface SessionView {
   expired: boolean
   expires_at: string
   options: { heat_test?: boolean; install_drivers?: boolean; asset_id?: string; check_only?: boolean; source?: string }
+  qc_fix?: { cards: Card[]; fix_run: FixRunBox | null } | null
   reported_at: string | null
   windows_update?: WindowsUpdateBox | null
   lenovo?: LenovoBox | null
@@ -699,6 +702,8 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
 
       {view.windows_update && <WindowsUpdatePanel wu={view.windows_update} />}
       {view.lenovo && <LenovoPanel lenovo={view.lenovo} sessionId={view.id} connected={view.script_connected} onRefresh={onRefresh} />}
+
+      {view.qc_fix && <ReviewFixPanel sessionId={view.id} cards={view.qc_fix.cards} run={view.qc_fix.fix_run} connected={view.script_connected} onRefresh={onRefresh} />}
 
       {/* QC */}
       <div>

@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { liveSessionByCode } from '@/lib/qc-agent/session'
 import { deviceKind, parseBrand, parseModel, platformOf } from '@/lib/qc-agent/parse'
 import { macModel } from '@/lib/qc-agent/mac-models'
-import { diagnose } from '@/lib/qc-agent/troubleshoot'
+import { diagnose, qcFixCards } from '@/lib/qc-agent/troubleshoot'
+import { isAutoSafeFix, FEATURE_BY_KEY } from '@/lib/qc-agent/troubleshoot-features'
 
 // GET -- what the no-login /qc-test page on the laptop needs: which steps
 // apply to this machine, what's plugged in right now, background progress,
@@ -39,6 +40,18 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ cod
     // Only what the page needs -- not the pen drive's key id or other internals.
     options: { heat_test: opts.heat_test, mode: opts.mode, complaints: opts.complaints, check_only: !!opts.check_only, source: opts.source },
     troubleshoot,
+    // Auto Check: features a hands-on test (or the diagnosis) found a problem
+    // with, for the laptop page's "Try to fix" -- only fixes safe to run by
+    // themselves are offered there.
+    qc_fix: opts.mode !== 'troubleshoot' && r && platform === 'windows'
+      ? {
+          cards: qcFixCards({ report: r, background: row.background_results, interactive: row.interactive_results, live: row.live, platform, device: deviceKind(r) })
+            // The laptop page offers it only where a hands-on test was marked Problem.
+            .filter((c) => (FEATURE_BY_KEY[c.key]?.answers || []).some((a) => (row.interactive_results?.answers as any)?.[a]?.result === 'fail'))
+            .map((c) => ({ key: c.key, label: c.label, state: c.state, summary: c.summary, part: c.part ?? null, can_fix: c.fixes.some((f) => isAutoSafeFix(f.id)) })),
+          fix_run: row.background_results?.fix_run ?? null,
+        }
+      : null,
     machine: r
       ? {
           device: deviceKind(r),

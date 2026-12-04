@@ -15,7 +15,7 @@ sources:
   - apps/erp/app/api/qc-agent/sessions/[id]/save-to-job/route.ts
   - apps/erp/app/api/qc-agent/[code]/fix/route.ts
   - apps/erp/components/qc-agent/UpdatePanels.tsx
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 ## What this is
@@ -97,4 +97,6 @@ A troubleshoot run can also start from the laptop itself, with a shop pen drive
 the safe fixes run by themselves, and the result shows on the laptop's screen.
 Network reset and Windows updates still need the Fix button here. See
 **pen-drive**.
+
+The same diagnosis and fixes are also available **inside Auto Check** (Try to fix on the laptop's test page and on the review screen). See **auto-check**.
 

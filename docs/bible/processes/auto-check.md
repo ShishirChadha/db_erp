@@ -427,3 +427,24 @@ On Save, the cleanup also removes Windows' saved setup answers and automatic
 sign-in. No script, key or command of ours stays on the laptop.
 Microsoft 365 installs **in the background** after Check again; the laptop keeps reporting, and the row updates when the install ends. If any requested step fails, the laptop reports why and carries on. Auto Check never stops because of it.
 
+## Try to fix, inside Auto Check (2026-12-04)
+
+When a hands-on test fails during Auto Check, fix it there and then, with no
+second run:
+- **On the laptop's test page.** A step marked **Problem** (microphone,
+  speakers, camera, keyboard/Fn, touchpad, display/brightness, USB, LAN) shows a
+  **"Problems found — try to fix them here"** box. **Try to fix** runs the safe
+  fixes Troubleshoot's own diagnosis proposes for that feature: driver, device
+  re-enable or reinstall, audio/Bluetooth/camera service restart, privacy
+  permission, Wi-Fi on. It never runs network reset, Windows updates or BIOS.
+  **Test it again** jumps back to that step. If the diagnosis says hardware, it
+  names the part.
+- **On the ERP review screen.** A **"Problems found — fix them here"** box
+  lists failed tests and driver/setting problems, with one button per proposed
+  fix and **Fix all safe ones**.
+
+It uses the same diagnosis (`qcFixCards()` in `lib/qc-agent/troubleshoot.ts`)
+and the same fix whitelist and laptop fix job as Troubleshoot. After the fix
+the laptop re-reads itself. The feature stays listed until its step is tested
+again and passes.
+

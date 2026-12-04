@@ -3,8 +3,8 @@ import { supabaseAdmin } from '@/lib/supabase/service'
 import { getSessionUser, hasPageAccess } from '@/lib/auth/session'
 import { agentCommand, isExpired, SESSION_COLUMNS, AUTO_CHECK_PAGES, canSeeRun } from '@/lib/qc-agent/session'
 import { evaluateSession, type SessionRow } from '@/lib/qc-agent/evaluate'
-import { diagnose } from '@/lib/qc-agent/troubleshoot'
-import { platformOf } from '@/lib/qc-agent/parse'
+import { diagnose, qcFixCards } from '@/lib/qc-agent/troubleshoot'
+import { platformOf, deviceKind } from '@/lib/qc-agent/parse'
 import { supportLink } from '@/lib/qc-agent/vendors'
 
 // What Windows Update found / installed, for the review screen's box. A
@@ -88,6 +88,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
           cards: diagnose({ report: row.hardware_report, background: row.background_results, interactive: row.interactive_results, live: row.live, complaints: row.options?.complaints, platform: platformOf(row.hardware_report) }),
           fix_run: row.background_results?.fix_run ?? null,
           saved_to_job_at: (row.options as any)?.saved_to_job_at ?? null,
+        }
+      : null,
+    // Auto Check: features to offer "Try to fix" for, and the fix in progress.
+    qc_fix: row.options?.mode !== 'troubleshoot' && row.hardware_report && platformOf(row.hardware_report) === 'windows'
+      ? {
+          cards: qcFixCards({ report: row.hardware_report, background: row.background_results, interactive: row.interactive_results, live: row.live, platform: 'windows', device: deviceKind(row.hardware_report) }),
+          fix_run: row.background_results?.fix_run ?? null,
         }
       : null,
     script_connected: liveAgeMs != null && liveAgeMs < 20_000,

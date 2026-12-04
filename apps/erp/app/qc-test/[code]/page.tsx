@@ -14,7 +14,8 @@ import { AnswerButtons } from '@/components/qc-agent/AnswerButtons'
 import { ColourTest, BleedTest, TouchGrid, describeMark, type ScreenMark } from '@/components/qc-agent/ScreenTest'
 import { KeyboardTest } from '@/components/qc-agent/KeyboardTest'
 import { TrackpadTest, SpeakerTest, MicTest, CameraTest } from '@/components/qc-agent/MediaTests'
-import { stepsFor } from '@/lib/qc-agent/troubleshoot-features'
+import { stepsFor, FEATURE_BY_KEY } from '@/lib/qc-agent/troubleshoot-features'
+import { LaptopFixPanel, type LaptopFixCard, type FixRunBox } from '@/components/qc-agent/QcFixPanel'
 import { TroubleshootResult, type TroubleshootBox } from '@/components/qc-agent/TroubleshootResult'
 import { CHECK_BY_KEY, COSMETIC_AREAS, COSMETIC_LEVELS, type DeviceKind } from '@/lib/qc-agent/checklist'
 import type { GuidedAnswer, InteractiveResults, LiveSnapshot } from '@/lib/qc-agent/types'
@@ -25,6 +26,7 @@ interface TestState {
   script_connected: boolean
   options: { heat_test?: boolean; mode?: 'qc' | 'troubleshoot'; complaints?: string[]; check_only?: boolean; source?: string }
   troubleshoot?: TroubleshootBox | null
+  qc_fix?: { cards: LaptopFixCard[]; fix_run: FixRunBox | null } | null
   machine: null | {
     device: DeviceKind; name: string; serial: string; touch: boolean
     has_camera: boolean; has_battery: boolean; has_lan: boolean; bios_password_known: boolean
@@ -430,6 +432,18 @@ export default function QcTestPage() {
         )}
         {saveErr && <div className="rounded-lg border border-destructive bg-destructive/10 text-destructive p-3 text-sm">{saveErr}</div>}
         {state.troubleshoot && <TroubleshootResult t={state.troubleshoot} scansDone={bgStage === 'done'} />}
+        {state.qc_fix && (
+          <LaptopFixPanel
+            code={code}
+            cards={state.qc_fix.cards}
+            run={state.qc_fix.fix_run}
+            onRetest={(k) => {
+              const ids = FEATURE_BY_KEY[k as keyof typeof FEATURE_BY_KEY]?.steps || []
+              const idx = steps.findIndex((s) => ids.includes(s.id))
+              if (idx >= 0) { setStep(idx); window.scrollTo(0, 0) }
+            }}
+          />
+        )}
         {!onFinish && current ? (
           <>
             <div className="flex items-baseline justify-between">
