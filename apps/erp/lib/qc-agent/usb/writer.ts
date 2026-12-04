@@ -1,21 +1,28 @@
-// The scripts behind "New Entry -> Make Pen Drive". The ERP page shows one
-// line; the person pastes it in Terminal (Mac) or PowerShell (Windows):
+// The scripts behind "New Entry -> Make Pen Drive" (and "Update a pen drive").
+// The ERP page shows one line; the person pastes it in Terminal (Mac) or
+// PowerShell (Windows):
 //   curl -fsSL https://erp.digitalbluez.com/q/pendrive/<ticket>/mac | bash
 //   irm https://erp.digitalbluez.com/q/pendrive/<ticket>/win | iex
-// The ticket is used once (app/q/pendrive/[ticket]/[os]/route.ts); the script it
-// returns carries this pen drive's key and signed download links. It:
-//   1. lists USB disks only and asks to confirm by typing the size,
-//   2. erases the pen drive as FAT32 (UEFI-bootable),
-//   3. downloads the office server's bundle (boot files, Windows 11/10 Pro
-//      images, Chrome, the Office installer) -- over Tailscale when it can,
-//      else through db.digitalbluez.com -- resuming if the line drops,
-//   4. adds the small per-pen-drive files (scripts, key, shop Wi-Fi) and ejects.
-// A web page is not allowed to erase or write a USB disk, hence the one line.
 //
-// Mac: bash 3.2 + built-in tools only. Windows: PowerShell 5.1 + the curl.exe
-// every Windows 10/11 has. ASCII, no backticks, no dollar-brace.
+// MAKE (a new pen drive; the ticket works once and carries the drive's new key):
+//   1. lists USB disks only, confirms by typed size, erases FAT32;
+//   2. gets the big files (boot files, Windows 11/10 Pro, Chrome, Office
+//      installer) from the FASTEST source available, in this order:
+//        a. this computer's own copy   (~/DBPenDrive/bundle, C:\DBPenDrive\bundle)
+//        b. another DB pen drive plugged in at the same time
+//        c. Windows only: Windows ISO files on this PC (built with DISM)
+//        d. the office server -- over Tailscale (~35 min) or the internet
+//           (hours; emergency). Keeps a copy on this computer when there's room.
+//   3. adds the small files (scripts, key, shop Wi-Fi) and ejects.
+// UPDATE (an existing DB pen drive; keeps its key): replaces the small files,
+// and only the big files that differ from the newest copy available.
+//
+// Mac: bash 3.2 + built-in tools. Windows: PowerShell 5.1 + curl.exe + DISM.
+// curl always runs with -g: some boot files have {braces} in their names.
+// ASCII, no backticks, no dollar-brace.
 
 export interface WriterInput {
+  mode: 'make' | 'update'
   erp: string
   key: string
   bases: { public: string; tailscale: string }
@@ -26,84 +33,205 @@ export interface WriterInput {
 const b64 = (s: string) => Buffer.from(s, 'utf8').toString('base64')
 const q = (s: string) => s.replace(/'/g, '')
 
-const SMALL_FILES = ['deploy.cmd', 'firstlogon.ps1', 'unattend.xml', 'chrome-assoc.xml']
+export const SMALL_FILES = ['deploy.cmd', 'firstlogon.ps1', 'unattend.xml', 'chrome-assoc.xml']
 
 const MAC = String.raw`#!/bin/bash
 # DB pen drive writer (Mac)
+MODE='__MODE__'
 KEY='__KEY__'
 TS='__TS__'
 PUB='__PUB__'
 ERP='__ERP__'
 OFFICE='__OFFICE__'
 WIFI_B64='__WIFI__'
+CACHE="$HOME/DBPenDrive/bundle"
+T="/tmp/dbpen.$$"
+mkdir -p "$T"
 say() { printf '  %s\n' "$*"; }
-die() { printf '\n  \033[31m%s\033[0m\n\n' "$*"; exit 1; }
+die() { printf '\n  \033[31m%s\033[0m\n\n' "$*"; rm -rf "$T"; exit 1; }
+ask() { REPLY=''; printf '  %s ' "$1"; read -r REPLY < /dev/tty; }
+built() { sed -n 's/^# built //p' "$1" 2>/dev/null | head -1; }
+gb() { awk '/^[0-9]/ {s+=$1} END {printf "%.1f", s/1e9}' "$1"; }
+# complete DIR MANIFEST -> true if every listed file is there with the right size
+complete() {
+  [ -f "$2" ] || return 1
+  local bad
+  bad=$(grep '^[0-9]' "$2" | while read -r SZ P; do H=$(stat -f %z "$1/$P" 2>/dev/null || echo x); [ "$H" = "$SZ" ] || { echo x; break; }; done)
+  [ -z "$bad" ]
+}
+# copy_local SRC MANIFEST DEST -- only files missing or of the wrong size
+copy_local() {
+  local n=0 tot
+  tot=$(grep -c '^[0-9]' "$2")
+  grep '^[0-9]' "$2" | while read -r SZ P; do
+    n=$((n + 1))
+    H=$(stat -f %z "$3/$P" 2>/dev/null || echo x)
+    [ "$H" = "$SZ" ] && continue
+    mkdir -p "$3/$(dirname "$P")"
+    say "[$n/$tot] $P"
+    cp "$1/$P" "$3/$P" || echo "$P" >> "$T/bad"
+  done
+}
+# copy_server BASE MANIFEST DEST -- resumes; skips files already complete
+copy_server() {
+  local n=0 tot
+  tot=$(grep -c '^[0-9]' "$2")
+  grep '^[0-9]' "$2" | while read -r SZ P; do
+    n=$((n + 1))
+    H=$(stat -f %z "$3/$P" 2>/dev/null || echo x)
+    [ "$H" = "$SZ" ] && continue
+    mkdir -p "$3/$(dirname "$P")"
+    say "[$n/$tot] $P"
+    for TRY in 1 2 3 4 5; do
+      curl -fLg --retry 5 --retry-delay 3 -C - -# -o "$3/$P" "$1/$P" < /dev/null && break
+      sleep 3
+    done
+  done
+}
+# prune DEST MANIFEST -- drop Windows image parts the manifest no longer lists
+prune() {
+  for f in "$1"/db/images/*.swm; do
+    [ -e "$f" ] || continue
+    p="db/images/$(basename "$f")"
+    grep -q " $p\$" "$2" || rm -f "$f"
+  done
+}
+room_for() { # MANIFEST -> true if this Mac has the bundle size + 5 GB free
+  local freek needk
+  freek=$(df -k "$HOME" | awk 'NR==2 {print $4}')
+  needk=$(awk '/^[0-9]/ {s+=$1} END {printf "%d", s/1024 + 5*1024*1024}' "$1")
+  [ "$freek" -gt "$needk" ]
+}
+
 echo
-say 'DB pen drive - Windows 11/10 Pro + Chrome + Microsoft 365 + Auto Check'
+if [ "$MODE" = update ]; then say 'DB pen drive - update'; else say 'DB pen drive - Windows 11/10 Pro + Chrome + Microsoft 365 + Auto Check'; fi
 say '-----------------------------------------------------------------------'
 echo
-say 'USB disks on this Mac:'
-DISKS=$(diskutil list external physical 2>/dev/null | sed -n 's|^/dev/\(disk[0-9]*\) (external, physical):.*|\1|p')
-[ -n "$DISKS" ] || die 'No USB pen drive found. Plug it in and run the same line again (click Make Pen Drive again if it says the line was used).'
-for d in $DISKS; do
-  NAME=$(diskutil info "$d" | sed -n 's/^ *Device \/ Media Name: *//p')
-  SIZE=$(diskutil info "$d" | sed -n 's/^ *Disk Size: *\([0-9.]* [A-Z]B\).*/\1/p')
-  say "   $d   $NAME   $SIZE"
-done
-echo
-D=''
-while [ -z "$D" ]; do
-  printf '  Type the disk to use (e.g. %s): ' "$(echo $DISKS | awk '{print $1}')"
-  read -r A < /dev/tty
-  A=$(echo "$A" | sed 's|/dev/||')
-  for d in $DISKS; do [ "$d" = "$A" ] && D=$d; done
-done
-BYTES=$(diskutil info "$D" | sed -n 's/^ *Disk Size:.*(\([0-9]*\) Bytes).*/\1/p')
-GB=$(( (BYTES + 500000000) / 1000000000 ))
-[ "$GB" -ge 15 ] || die "That pen drive is $GB GB - it needs 16 GB or more."
-printf '\n  \033[31mEVERYTHING ON %s WILL BE ERASED.\033[0m\n' "$D"
-printf '  To confirm, type its size in GB (%s): ' "$GB"
-read -r A < /dev/tty
-[ "$A" = "$GB" ] || die 'Not confirmed - nothing was changed.'
 
-say 'Erasing...'
-diskutil eraseDisk FAT32 DBPENDRIVE MBRFormat "/dev/$D" >/dev/null || die 'Could not erase the pen drive.'
-V=/Volumes/DBPENDRIVE
-for i in 1 2 3 4 5 6 7 8 9 10; do [ -d "$V" ] && break; sleep 1; done
-[ -d "$V" ] || die 'The pen drive did not come back after erasing. Unplug it, plug it in and try again.'
-mdutil -i off "$V" >/dev/null 2>&1; touch "$V/.metadata_never_index"
+# The server's list of files (tiny): which Windows is newest, and what to copy.
+SRV=''
+if curl -fsg -m 4 -o "$T/srv.txt" "$TS/manifest.txt"; then SRV="$TS"
+elif curl -fsg -m 30 -o "$T/srv.txt" "$PUB/manifest.txt"; then SRV="$PUB"; fi
 
-BASE="$PUB"
-if curl -fs -m 4 -o /dev/null "$TS/manifest.txt"; then BASE="$TS"; say 'Downloading over Tailscale (fast).'; else say 'Downloading over the internet.'; fi
-curl -fsSL --retry 5 -o /tmp/dbpen-manifest.txt "$BASE/manifest.txt" || die 'Could not reach the office server. Check the internet and try again (click Make Pen Drive for a new line).'
-TOTAL=$(awk '/^[0-9]/ {s+=$1} END {printf "%.1f", s/1e9}' /tmp/dbpen-manifest.txt)
-N=$(grep -c '^[0-9]' /tmp/dbpen-manifest.txt)
-say "Copying $N files, $TOTAL GB. This takes a while - leave this window open."
-I=0
-grep '^[0-9]' /tmp/dbpen-manifest.txt | while read -r SZ P; do
-  I=$((I + 1))
-  mkdir -p "$V/$(dirname "$P")"
-  say "[$I/$N] $P"
-  for TRY in 1 2 3 4 5; do
-    curl -fL --retry 5 --retry-delay 3 -C - -# -o "$V/$P" "$BASE/$P" < /dev/null && break
-    sleep 3
+# ---------------- the pen drive ----------------
+if [ "$MODE" = update ]; then
+  N=0
+  for v in /Volumes/*; do [ -f "$v/db/key.txt" ] && { N=$((N + 1)); eval "DRV$N=\"\$v\""; say "   $N  $v"; }; done
+  [ "$N" -gt 0 ] || die 'No DB pen drive found. Plug it in and run the same line again.'
+  V="$DRV1"
+  if [ "$N" -gt 1 ]; then
+    while :; do ask "Which one to update (1-$N)?"; case "$REPLY" in [1-9]) [ "$REPLY" -le "$N" ] && { eval "V=\"\$DRV$REPLY\""; break; } ;; esac; done
+  fi
+  say "Updating $V"
+  NEED=0
+  if [ -n "$SRV" ]; then complete "$V" "$T/srv.txt" || NEED=1; fi
+else
+  say 'USB disks on this Mac:'
+  DISKS=$(diskutil list external physical 2>/dev/null | sed -n 's|^/dev/\(disk[0-9]*\) (external, physical):.*|\1|p')
+  [ -n "$DISKS" ] || die 'No USB pen drive found. Plug it in, then click Make Pen Drive again for a new line.'
+  for d in $DISKS; do
+    NAME=$(diskutil info "$d" | sed -n 's/^ *Device \/ Media Name: *//p')
+    SIZE=$(diskutil info "$d" | sed -n 's/^ *Disk Size: *\([0-9.]* [A-Z]B\).*/\1/p')
+    TAG=''
+    for v in $(diskutil list "$d" | awk '/s[0-9]+$/ {print $NF}'); do
+      MP=$(diskutil info "$v" 2>/dev/null | sed -n 's/^ *Mount Point: *//p')
+      [ -n "$MP" ] && [ -f "$MP/db/key.txt" ] && TAG='   (already a DB pen drive)'
+    done
+    say "   $d   $NAME   $SIZE$TAG"
   done
-  HAVE=$(stat -f %z "$V/$P" 2>/dev/null || echo 0)
-  [ "$HAVE" = "$SZ" ] || { echo "BAD $P" >> /tmp/dbpen-bad.txt; }
-done
-if [ -s /tmp/dbpen-bad.txt ]; then rm -f /tmp/dbpen-bad.txt; die 'Some files did not copy completely. Run Make Pen Drive again.'; fi
+  echo
+  D=''
+  while [ -z "$D" ]; do
+    ask "Type the disk to ERASE and make a pen drive (e.g. $(echo $DISKS | awk '{print $1}')):"
+    A=$(echo "$REPLY" | sed 's|/dev/||')
+    for d in $DISKS; do [ "$d" = "$A" ] && D=$d; done
+  done
+  BYTES=$(diskutil info "$D" | sed -n 's/^ *Disk Size:.*(\([0-9]*\) Bytes).*/\1/p')
+  GB=$(( (BYTES + 500000000) / 1000000000 ))
+  [ "$GB" -ge 15 ] || die "That pen drive is $GB GB - it needs 16 GB or more."
+  printf '\n  \033[31mEVERYTHING ON %s WILL BE ERASED.\033[0m\n' "$D"
+  ask "To confirm, type its size in GB ($GB):"
+  [ "$REPLY" = "$GB" ] || die 'Not confirmed - nothing was changed.'
+  say 'Erasing...'
+  diskutil eraseDisk FAT32 DBPENDRIVE MBRFormat "/dev/$D" >/dev/null || die 'Could not erase the pen drive.'
+  V=''
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+    V=$(diskutil info "/dev/$D"s1 2>/dev/null | sed -n 's/^ *Mount Point: *//p')
+    [ -n "$V" ] && [ -d "$V" ] && break
+    sleep 1
+  done
+  [ -n "$V" ] || die 'The pen drive did not come back after erasing. Unplug it, plug it in and try again.'
+  mdutil -i off "$V" >/dev/null 2>&1; touch "$V/.metadata_never_index"
+  NEED=1
+fi
 
+# ---------------- the big files: fastest source first ----------------
+SRC=''; SRCMAN=''
+if [ "$NEED" = 1 ]; then
+  if complete "$CACHE" "$CACHE/manifest.txt"; then
+    SRC="$CACHE"; SRCMAN="$CACHE/manifest.txt"
+    say "Using this Mac's copy of the Windows files (from $(built "$SRCMAN"))."
+    if [ -n "$SRV" ] && [ "$(built "$T/srv.txt")" != "$(built "$SRCMAN")" ]; then
+      ask 'The office server has newer Windows files. Enter = use this Mac'"'"'s copy (fast), U = refresh this Mac'"'"'s copy from the server first:'
+      case "$REPLY" in u|U) SRC='' ;; esac
+    fi
+  fi
+  if [ -z "$SRC" ]; then
+    for v in /Volumes/*; do
+      [ "$v" = "$V" ] && continue
+      [ -f "$v/db/deploy.cmd" ] || continue
+      m="$v/db/manifest.txt"; [ -f "$m" ] || m="$T/srv.txt"
+      if complete "$v" "$m"; then SRC="$v"; SRCMAN="$m"; say "Copying from the DB pen drive in $v (fast)."; break; fi
+    done
+  fi
+  if [ -z "$SRC" ]; then
+    [ -n "$SRV" ] || die 'No copy of the Windows files on this Mac, no other DB pen drive plugged in, and the office server cannot be reached.'
+    if [ "$SRV" = "$TS" ]; then
+      say "Downloading $(gb "$T/srv.txt") GB from the office server over the private route (about 35 minutes)."
+    else
+      say 'No copy on this Mac and no other DB pen drive plugged in.'
+      say "Downloading $(gb "$T/srv.txt") GB from the office server over the internet can take SEVERAL HOURS."
+      say 'Faster: plug a DB pen drive in next to this one, or use the computer that has a copy.'
+      ask 'Type Y to download from the server anyway (emergency):'
+      case "$REPLY" in y|Y) ;; *) die 'Stopped. Plug in a DB pen drive next to this one and run the same line again.' ;; esac
+    fi
+    if room_for "$T/srv.txt"; then
+      ask "Keep a copy on this Mac too, so the next pen drive takes minutes ($(gb "$T/srv.txt") GB)? Enter = yes, N = no:"
+      case "$REPLY" in n|N) ;; *)
+        mkdir -p "$CACHE"
+        copy_server "$SRV" "$T/srv.txt" "$CACHE"
+        prune "$CACHE" "$T/srv.txt"
+        if complete "$CACHE" "$T/srv.txt"; then cp "$T/srv.txt" "$CACHE/manifest.txt"; SRC="$CACHE"; SRCMAN="$CACHE/manifest.txt"; fi
+      ;; esac
+    fi
+    if [ -z "$SRC" ]; then
+      copy_server "$SRV" "$T/srv.txt" "$V"
+      SRCMAN="$T/srv.txt"
+    fi
+  elif [ "$SRC" != "$CACHE" ] && [ ! -f "$CACHE/manifest.txt" ] && room_for "$SRCMAN"; then
+    ask "Also keep a copy on this Mac, so the next pen drive needs no other drive ($(gb "$SRCMAN") GB)? Enter = no, Y = yes:"
+    case "$REPLY" in y|Y) mkdir -p "$CACHE"; copy_local "$SRC" "$SRCMAN" "$CACHE"; complete "$CACHE" "$SRCMAN" && cp "$SRCMAN" "$CACHE/manifest.txt" ;; esac
+  fi
+  [ -n "$SRC" ] && copy_local "$SRC" "$SRCMAN" "$V"
+  prune "$V" "$SRCMAN"
+  complete "$V" "$SRCMAN" || die 'Some files did not copy completely. Run the same line again (or click again for a new one) - it carries on where it stopped.'
+  mkdir -p "$V/db"
+  cp "$SRCMAN" "$V/db/manifest.txt"
+else
+  say 'The Windows files on this pen drive are already the newest - only the small files are updated.'
+fi
+
+# ---------------- the small files ----------------
 mkdir -p "$V/db/office" "$V/db/drivers"
-for f in __SMALL__; do curl -fsSL --retry 5 -o "$V/db/$f" "$ERP/q/usb-files/$f" || die "Could not get $f from the ERP."; done
-curl -fsSL --retry 5 -o "$V/db/office/office.xml" "$ERP/q/usb-files/office.xml?kind=$OFFICE" || die 'Could not get office.xml.'
-printf '%s\r\n' "$KEY" > "$V/db/key.txt"
-[ -n "$WIFI_B64" ] && echo "$WIFI_B64" | base64 -D > "$V/db/wifi.xml"
+for f in __SMALL__; do curl -fsSLg --retry 5 -o "$V/db/$f" "$ERP/q/usb-files/$f" || die "Could not get $f from the ERP."; done
+curl -fsSLg --retry 5 -o "$V/db/office/office.xml" "$ERP/q/usb-files/office.xml?kind=$OFFICE" || die 'Could not get office.xml.'
+[ -n "$KEY" ] && printf '%s\r\n' "$KEY" > "$V/db/key.txt"
+if [ -n "$WIFI_B64" ]; then echo "$WIFI_B64" | base64 -D > "$V/db/wifi.xml"; else rm -f "$V/db/wifi.xml"; fi
 printf 'Put storage drivers (.inf with their files, e.g. Intel RST / VMD) here if a laptop says "No internal disk found".\r\n' > "$V/db/drivers/README.txt"
-rm -f /tmp/dbpen-manifest.txt
 dot_clean -m "$V" >/dev/null 2>&1
-rm -rf "$V/.fseventsd" "$V/.Spotlight-V100" "$V/.Trashes" >/dev/null 2>&1
 sync
-diskutil eject "/dev/$D" >/dev/null 2>&1
+rm -rf "$T"
+diskutil eject "$V" >/dev/null 2>&1
 echo
 printf '  \033[32mThe pen drive is ready - you can unplug it.\033[0m\n'
 say 'On each laptop: plug it in, power on, press the boot-menu key (Lenovo / Dell F12, HP F9),'
@@ -116,82 +244,230 @@ const WIN = String.raw`
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
+$Mode = '__MODE__'
 $Key = '__KEY__'
 $TS = '__TS__'
 $PUB = '__PUB__'
 $ERP = '__ERP__'
 $Office = '__OFFICE__'
 $WifiB64 = '__WIFI__'
+$Cache = 'C:\DBPenDrive\bundle'
+$T = Join-Path $env:TEMP ('dbpen-' + $PID)
+New-Item -ItemType Directory -Force -Path $T | Out-Null
 function Say($t, $c) { if (-not $c) { $c = 'White' }; Write-Host ('  ' + $t) -ForegroundColor $c }
+function Ask($t) { return ('' + (Read-Host ('  ' + $t))).Trim() }
+function Built($m) { if (Test-Path $m) { $l = Get-Content $m | Where-Object { $_ -like '# built *' } | Select-Object -First 1; if ($l) { return $l.Substring(8) } }; return '' }
+function Lines($m) { return @(Get-Content $m | Where-Object { $_ -match '^\d+ ' }) }
+function GB($m) { $s = 0; foreach ($l in (Lines $m)) { $s += [double]($l.Split(' ')[0]) }; return [math]::Round($s / 1e9, 1) }
+function Complete($dir, $m) {
+  if (-not (Test-Path $m)) { return $false }
+  foreach ($l in (Lines $m)) {
+    $sz = [int64]($l.Split(' ')[0]); $p = $l.Substring($l.IndexOf(' ') + 1)
+    $f = Join-Path $dir ($p -replace '/', '\')
+    if (-not (Test-Path -LiteralPath $f) -or (Get-Item -LiteralPath $f).Length -ne $sz) { return $false }
+  }
+  return $true
+}
+function Copy-Local($src, $m, $dest) {
+  $all = Lines $m; $i = 0
+  foreach ($l in $all) {
+    $i++
+    $sz = [int64]($l.Split(' ')[0]); $p = $l.Substring($l.IndexOf(' ') + 1) -replace '/', '\'
+    $to = Join-Path $dest $p
+    if ((Test-Path -LiteralPath $to) -and (Get-Item -LiteralPath $to).Length -eq $sz) { continue }
+    New-Item -ItemType Directory -Force -Path (Split-Path $to) | Out-Null
+    Say ('[' + $i + '/' + $all.Count + '] ' + $p)
+    Copy-Item -LiteralPath (Join-Path $src $p) -Destination $to -Force
+  }
+}
+$curl = Join-Path $env:SystemRoot 'System32\curl.exe'
+function Copy-Server($base, $m, $dest) {
+  $all = Lines $m; $i = 0
+  foreach ($l in $all) {
+    $i++
+    $sz = [int64]($l.Split(' ')[0]); $p = $l.Substring($l.IndexOf(' ') + 1)
+    $to = Join-Path $dest ($p -replace '/', '\')
+    if ((Test-Path -LiteralPath $to) -and (Get-Item -LiteralPath $to).Length -eq $sz) { continue }
+    New-Item -ItemType Directory -Force -Path (Split-Path $to) | Out-Null
+    Say ('[' + $i + '/' + $all.Count + '] ' + $p)
+    for ($t = 0; $t -lt 5; $t++) { & $curl -fLg --retry 5 --retry-delay 3 -C - -# -o $to ($base + '/' + $p); if ($LASTEXITCODE -eq 0) { break }; Start-Sleep 3 }
+  }
+}
+function Prune($dest, $m) {
+  $listed = Lines $m | ForEach-Object { $_.Substring($_.IndexOf(' ') + 1) }
+  Get-ChildItem (Join-Path $dest 'db\images') -Filter *.swm -ErrorAction SilentlyContinue | ForEach-Object {
+    if ($listed -notcontains ('db/images/' + $_.Name)) { Remove-Item -LiteralPath $_.FullName -Force }
+  }
+}
+function RoomFor($m) {
+  $free = (Get-PSDrive C).Free
+  $s = 0; foreach ($l in (Lines $m)) { $s += [double]($l.Split(' ')[0]) }
+  return ($free -gt ($s + 5GB))
+}
+function Write-Manifest($dir, $head) {
+  $out = @('# built ' + (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')) + $head
+  $root = (Resolve-Path $dir).Path.TrimEnd('\') + '\'
+  Get-ChildItem $dir -Recurse -File | Where-Object { $_.Name -ne 'manifest.txt' } | Sort-Object FullName | ForEach-Object {
+    $out += ('' + $_.Length + ' ' + ($_.FullName.Substring($root.Length) -replace '\\', '/'))
+  }
+  Set-Content (Join-Path $dir 'manifest.txt') $out -Encoding ASCII
+}
+function Pro-Image($iso, $tag) {
+  $img = Mount-DiskImage -ImagePath $iso -PassThru
+  $dl = ($img | Get-Volume).DriveLetter + ':'
+  $src = $dl + '\sources\install.wim'; if (-not (Test-Path $src)) { $src = $dl + '\sources\install.esd' }
+  $pro = Get-WindowsImage -ImagePath $src | Where-Object { $_.ImageName -match '^Windows 1[01] Pro$' } | Select-Object -First 1
+  if (-not $pro) { Dismount-DiskImage -ImagePath $iso | Out-Null; return $null }
+  $info = Get-WindowsImage -ImagePath $src -Index $pro.ImageIndex
+  Say ('Taking ' + $pro.ImageName + ' from the ISO (10-20 minutes)...')
+  $tmp = Join-Path $T ($tag + '.wim')
+  dism /Export-Image ('/SourceImageFile:' + $src) ('/SourceIndex:' + $pro.ImageIndex) ('/DestinationImageFile:' + $tmp) /Compress:max | Out-Null
+  New-Item -ItemType Directory -Force -Path (Join-Path $Cache 'db\images') | Out-Null
+  dism /Split-Image ('/ImageFile:' + $tmp) ('/SWMFile:' + (Join-Path $Cache ('db\images\' + $tag + '.swm'))) /FileSize:3800 | Out-Null
+  Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+  return @{ letter = $dl; head = ('# image ' + $tag + ' ' + $pro.ImageName + ' ' + $info.Version) }
+}
+function Build-FromIso {
+  $iso11 = (Ask 'Full path of the Windows 11 ISO on this PC (e.g. C:\Users\you\Downloads\Win11.iso)').Trim('"')
+  if (-not (Test-Path $iso11)) { Say 'File not found.' Red; return $false }
+  $iso10 = (Ask 'Full path of the Windows 10 ISO (Enter to skip)').Trim('"')
+  if (Test-Path $Cache) { Remove-Item $Cache -Recurse -Force }
+  New-Item -ItemType Directory -Force -Path (Join-Path $Cache 'sources'), (Join-Path $Cache 'db\office') | Out-Null
+  $r = Pro-Image $iso11 'win11pro'
+  if (-not $r) { Say 'That ISO has no Windows 11 Pro edition.' Red; return $false }
+  $head = @($r.head)
+  foreach ($x in @('bootmgr', 'bootmgr.efi')) { Copy-Item ($r.letter + '\' + $x) $Cache -Force }
+  foreach ($x in @('boot', 'efi')) { Copy-Item ($r.letter + '\' + $x) $Cache -Recurse -Force }
+  Say 'Preparing the boot system...'
+  $bw = Join-Path $Cache 'sources\boot.wim'
+  dism /Export-Image ('/SourceImageFile:' + $r.letter + '\sources\boot.wim') /SourceIndex:2 ('/DestinationImageFile:' + $bw) /Bootable | Out-Null
+  Dismount-DiskImage -ImagePath $iso11 | Out-Null
+  $mnt = Join-Path $T 'mount'
+  New-Item -ItemType Directory -Force -Path $mnt | Out-Null
+  dism /Mount-Image ('/ImageFile:' + $bw) /Index:1 ('/MountDir:' + $mnt) | Out-Null
+  foreach ($x in @('dbstart.cmd', 'winpeshl.ini')) { & $curl -fsSLg -o (Join-Path $mnt ('Windows\System32\' + $x)) ($ERP + '/q/usb-files/' + $x) }
+  dism /Unmount-Image ('/MountDir:' + $mnt) /Commit | Out-Null
+  if ($iso10 -and (Test-Path $iso10)) { $r10 = Pro-Image $iso10 'win10pro'; if ($r10) { Dismount-DiskImage -ImagePath $iso10 | Out-Null; $head += $r10.head } }
+  Say 'Downloading Chrome and the Office installer...'
+  & $curl -fsSLg -o (Join-Path $Cache 'db\chrome.msi') 'https://dl.google.com/dl/chrome/install/googlechromestandaloneenterprise64.msi'
+  & $curl -fsSLg -o (Join-Path $Cache 'db\office\setup.exe') 'https://officecdn.microsoft.com/pr/wsus/setup.exe'
+  Write-Manifest $Cache $head
+  return (Complete $Cache (Join-Path $Cache 'manifest.txt'))
+}
+
 try { $host.UI.RawUI.WindowTitle = 'DB pen drive' } catch {}
 Say ''
-Say 'DB pen drive - Windows 11/10 Pro + Chrome + Microsoft 365 + Auto Check' Cyan
+if ($Mode -eq 'update') { Say 'DB pen drive - update' Cyan } else { Say 'DB pen drive - Windows 11/10 Pro + Chrome + Microsoft 365 + Auto Check' Cyan }
 Say '-----------------------------------------------------------------------' Cyan
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-if (-not $isAdmin) { Say 'Run this in Terminal (Admin) / PowerShell (Admin). Click Make Pen Drive again for a new line.' Red; return }
-$curl = Join-Path $env:SystemRoot 'System32\curl.exe'
+if (-not $isAdmin) { Say 'Run this in Terminal (Admin) / PowerShell (Admin). Click again on the ERP for a new line.' Red; return }
 if (-not (Test-Path $curl)) { Say 'This Windows is too old (no curl.exe). Use Windows 10 1803 or newer, or a Mac.' Red; return }
 
-$usb = @(Get-Disk | Where-Object { $_.BusType -eq 'USB' } | Sort-Object Number)
-if ($usb.Count -eq 0) { Say 'No USB pen drive found. Plug it in and click Make Pen Drive again.' Red; return }
-Say 'USB disks on this PC:'
-foreach ($d in $usb) { Say ('   ' + $d.Number + '   ' + $d.FriendlyName + '   ' + [math]::Round($d.Size / 1GB) + ' GB') }
-$disk = $null
-while (-not $disk) {
-  $a = ('' + (Read-Host '  Type the number of the pen drive')).Trim()
-  $disk = $usb | Where-Object { ('' + $_.Number) -eq $a } | Select-Object -First 1
-}
-$gb = [math]::Round($disk.Size / 1e9)
-if ($gb -lt 15) { Say ('That pen drive is ' + $gb + ' GB - it needs 16 GB or more.') Red; return }
-Say ('EVERYTHING ON "' + $disk.FriendlyName + '" WILL BE ERASED.') Red
-$a = ('' + (Read-Host ('  To confirm, type its size in GB (' + $gb + ')'))).Trim()
-if ($a -ne ('' + $gb)) { Say 'Not confirmed - nothing was changed.' Yellow; return }
+$srvMan = Join-Path $T 'srv.txt'
+$Srv = ''
+& $curl -fsg -m 4 -o $srvMan ($TS + '/manifest.txt')
+if ($LASTEXITCODE -eq 0) { $Srv = $TS } else { & $curl -fsg -m 30 -o $srvMan ($PUB + '/manifest.txt'); if ($LASTEXITCODE -eq 0) { $Srv = $PUB } }
 
-Say 'Erasing...'
-try { Clear-Disk -Number $disk.Number -RemoveData -RemoveOEM -Confirm:$false -ErrorAction Stop } catch {}
-Initialize-Disk -Number $disk.Number -PartitionStyle MBR -ErrorAction SilentlyContinue
-$size = [math]::Min($disk.Size - 8MB, 32GB - 8MB)
-$part = New-Partition -DiskNumber $disk.Number -Size $size -IsActive -AssignDriveLetter
-Format-Volume -Partition $part -FileSystem FAT32 -NewFileSystemLabel 'DBPENDRIVE' -Confirm:$false | Out-Null
-$V = '' + (Get-Partition -DiskNumber $disk.Number -PartitionNumber $part.PartitionNumber).DriveLetter + ':'
-if (-not (Test-Path ($V + '\'))) { Say 'Could not format the pen drive.' Red; return }
-
-$Base = $PUB
-& $curl -fs -m 4 -o NUL ($TS + '/manifest.txt')
-if ($LASTEXITCODE -eq 0) { $Base = $TS; Say 'Downloading over Tailscale (fast).' } else { Say 'Downloading over the internet.' }
-$man = Join-Path $env:TEMP 'dbpen-manifest.txt'
-& $curl -fsSL --retry 5 -o $man ($Base + '/manifest.txt')
-if ($LASTEXITCODE -ne 0) { Say 'Could not reach the office server. Check the internet and click Make Pen Drive again.' Red; return }
-$files = @(Get-Content $man | Where-Object { $_ -match '^\d+ ' })
-$total = 0; foreach ($l in $files) { $total += [double]($l.Split(' ')[0]) }
-Say ('Copying ' + $files.Count + ' files, ' + [math]::Round($total / 1e9, 1) + ' GB. This takes a while - leave this window open.')
-$bad = 0; $i = 0
-foreach ($l in $files) {
-  $i++
-  $sz = [int64]($l.Split(' ')[0]); $p = $l.Substring($l.IndexOf(' ') + 1)
-  $dest = Join-Path $V ($p -replace '/', '\')
-  New-Item -ItemType Directory -Force -Path (Split-Path $dest) | Out-Null
-  Say ('[' + $i + '/' + $files.Count + '] ' + $p)
-  for ($t = 0; $t -lt 5; $t++) {
-    & $curl -fL --retry 5 --retry-delay 3 -C - -# -o $dest ($Base + '/' + $p)
-    if ($LASTEXITCODE -eq 0) { break }
-    Start-Sleep 3
+# ---------------- the pen drive ----------------
+$V = ''
+if ($Mode -eq 'update') {
+  $drives = @([IO.DriveInfo]::GetDrives() | Where-Object { $_.IsReady -and (Test-Path (Join-Path $_.RootDirectory.FullName 'db\key.txt')) })
+  if ($drives.Count -eq 0) { Say 'No DB pen drive found. Plug it in and run the same line again.' Red; return }
+  for ($i = 0; $i -lt $drives.Count; $i++) { Say ('   ' + ($i + 1) + '  ' + $drives[$i].Name + '  ' + $drives[$i].VolumeLabel) }
+  $pick = 0
+  if ($drives.Count -gt 1) { while ($pick -lt 1 -or $pick -gt $drives.Count) { $a = Ask ('Which one to update (1-' + $drives.Count + ')'); [int]::TryParse($a, [ref]$pick) | Out-Null } } else { $pick = 1 }
+  $V = $drives[$pick - 1].Name.TrimEnd('\')
+  Say ('Updating ' + $V)
+  $need = $false
+  if ($Srv) { $need = -not (Complete $V $srvMan) }
+} else {
+  $usb = @(Get-Disk | Where-Object { $_.BusType -eq 'USB' } | Sort-Object Number)
+  if ($usb.Count -eq 0) { Say 'No USB pen drive found. Plug it in and click Make Pen Drive again.' Red; return }
+  Say 'USB disks on this PC:'
+  foreach ($d in $usb) {
+    $tag = ''
+    foreach ($pp in @(Get-Partition -DiskNumber $d.Number -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter })) { if (Test-Path ('' + $pp.DriveLetter + ':\db\key.txt')) { $tag = '   (already a DB pen drive)' } }
+    Say ('   ' + $d.Number + '   ' + $d.FriendlyName + '   ' + [math]::Round($d.Size / 1GB) + ' GB' + $tag)
   }
-  if (-not (Test-Path $dest) -or (Get-Item $dest).Length -ne $sz) { $bad++ }
+  $disk = $null
+  while (-not $disk) { $a = Ask 'Type the number of the disk to ERASE and make a pen drive'; $disk = $usb | Where-Object { ('' + $_.Number) -eq $a } | Select-Object -First 1 }
+  $gb = [math]::Round($disk.Size / 1e9)
+  if ($gb -lt 15) { Say ('That pen drive is ' + $gb + ' GB - it needs 16 GB or more.') Red; return }
+  Say ('EVERYTHING ON "' + $disk.FriendlyName + '" WILL BE ERASED.') Red
+  $a = Ask ('To confirm, type its size in GB (' + $gb + ')')
+  if ($a -ne ('' + $gb)) { Say 'Not confirmed - nothing was changed.' Yellow; return }
+  Say 'Erasing...'
+  try { Clear-Disk -Number $disk.Number -RemoveData -RemoveOEM -Confirm:$false -ErrorAction Stop } catch {}
+  Initialize-Disk -Number $disk.Number -PartitionStyle MBR -ErrorAction SilentlyContinue
+  $size = [math]::Min($disk.Size - 8MB, 32GB - 8MB)
+  $part = New-Partition -DiskNumber $disk.Number -Size $size -IsActive -AssignDriveLetter
+  Format-Volume -Partition $part -FileSystem FAT32 -NewFileSystemLabel 'DBPENDRIVE' -Confirm:$false | Out-Null
+  $V = '' + (Get-Partition -DiskNumber $disk.Number -PartitionNumber $part.PartitionNumber).DriveLetter + ':'
+  if (-not (Test-Path ($V + '\'))) { Say 'Could not format the pen drive.' Red; return }
+  $need = $true
 }
-if ($bad -gt 0) { Say ('' + $bad + ' file(s) did not copy completely. Click Make Pen Drive again.') Red; return }
 
+# ---------------- the big files: fastest source first ----------------
+$Src = ''; $SrcMan = ''
+if ($need) {
+  $cMan = Join-Path $Cache 'manifest.txt'
+  if (Complete $Cache $cMan) {
+    $Src = $Cache; $SrcMan = $cMan
+    Say ('Using this PC' + "'" + 's copy of the Windows files (from ' + (Built $cMan) + ').')
+    if ($Srv -and ((Built $srvMan) -ne (Built $cMan))) {
+      $a = Ask ('The office server has newer Windows files. Enter = use this PC' + "'" + 's copy (fast), U = refresh it from the server first')
+      if ($a.ToUpper() -eq 'U') { $Src = '' }
+    }
+  }
+  if (-not $Src) {
+    foreach ($dr in [IO.DriveInfo]::GetDrives()) {
+      if (-not $dr.IsReady) { continue }
+      $root = $dr.Name.TrimEnd('\')
+      if ($root -eq $V) { continue }
+      if (-not (Test-Path ($root + '\db\deploy.cmd'))) { continue }
+      $m = $root + '\db\manifest.txt'; if (-not (Test-Path $m)) { $m = $srvMan }
+      if (Complete $root $m) { $Src = $root; $SrcMan = $m; Say ('Copying from the DB pen drive in ' + $root + ' (fast).'); break }
+    }
+  }
+  if (-not $Src) {
+    Say 'No copy of the Windows files on this PC and no other DB pen drive plugged in.' Yellow
+    Say '   1  Use Windows ISO files on this PC (about 20-30 minutes, keeps a copy for next time)'
+    if ($Srv -eq $TS) { Say ('   2  Download ' + (GB $srvMan) + ' GB from the office server (private route, about 35 minutes)') }
+    elseif ($Srv) { Say ('   2  Download ' + (GB $srvMan) + ' GB from the office server over the internet (can take SEVERAL HOURS - emergency)') }
+    $a = Ask 'Choose 1 or 2 (or plug in a DB pen drive next to this one and run the line again)'
+    if ($a -eq '1') {
+      if (-not (Build-FromIso)) { Say 'Could not prepare the Windows files from the ISO.' Red; return }
+      $Src = $Cache; $SrcMan = Join-Path $Cache 'manifest.txt'
+    } elseif ($a -eq '2' -and $Srv) {
+      if (RoomFor $srvMan) {
+        $k = Ask ('Keep a copy on this PC too, so the next pen drive takes minutes (' + (GB $srvMan) + ' GB)? Enter = yes, N = no')
+        if ($k.ToUpper() -ne 'N') {
+          Copy-Server $Srv $srvMan $Cache; Prune $Cache $srvMan
+          if (Complete $Cache $srvMan) { Copy-Item $srvMan (Join-Path $Cache 'manifest.txt') -Force; $Src = $Cache; $SrcMan = Join-Path $Cache 'manifest.txt' }
+        }
+      }
+      if (-not $Src) { Copy-Server $Srv $srvMan $V; $SrcMan = $srvMan }
+    } else { Say 'Stopped.' Yellow; return }
+  }
+  if ($Src) { Copy-Local $Src $SrcMan $V }
+  Prune $V $SrcMan
+  if (-not (Complete $V $SrcMan)) { Say 'Some files did not copy completely. Run the line again - it carries on where it stopped.' Red; return }
+  New-Item -ItemType Directory -Force -Path ($V + '\db') | Out-Null
+  Copy-Item $SrcMan ($V + '\db\manifest.txt') -Force
+} else { Say 'The Windows files on this pen drive are already the newest - only the small files are updated.' }
+
+# ---------------- the small files ----------------
 $D = $V + '\db'
 New-Item -ItemType Directory -Force -Path ($D + '\office'), ($D + '\drivers') | Out-Null
 foreach ($f in @(__SMALLPS__)) {
-  & $curl -fsSL --retry 5 -o (Join-Path $D $f) ($ERP + '/q/usb-files/' + $f)
+  & $curl -fsSLg --retry 5 -o (Join-Path $D $f) ($ERP + '/q/usb-files/' + $f)
   if ($LASTEXITCODE -ne 0) { Say ('Could not get ' + $f + ' from the ERP.') Red; return }
 }
-& $curl -fsSL --retry 5 -o ($D + '\office\office.xml') ($ERP + '/q/usb-files/office.xml?kind=' + $Office)
-Set-Content ($D + '\key.txt') $Key -Encoding ASCII
-if ($WifiB64) { [IO.File]::WriteAllBytes(($D + '\wifi.xml'), [Convert]::FromBase64String($WifiB64)) }
+& $curl -fsSLg --retry 5 -o ($D + '\office\office.xml') ($ERP + '/q/usb-files/office.xml?kind=' + $Office)
+if ($Key) { Set-Content ($D + '\key.txt') $Key -Encoding ASCII }
+if ($WifiB64) { [IO.File]::WriteAllBytes(($D + '\wifi.xml'), [Convert]::FromBase64String($WifiB64)) } else { Remove-Item ($D + '\wifi.xml') -Force -ErrorAction SilentlyContinue }
 Set-Content ($D + '\drivers\README.txt') 'Put storage drivers (.inf with their files, e.g. Intel RST / VMD) here if a laptop says "No internal disk found".' -Encoding ASCII
-Remove-Item $man -Force -ErrorAction SilentlyContinue
+Remove-Item $T -Recurse -Force -ErrorAction SilentlyContinue
 Say ''
 Say 'The pen drive is ready - remove it safely from the taskbar, then unplug it.' Green
 Say 'On each laptop: plug it in, power on, press the boot-menu key (Lenovo / Dell F12, HP F9),'
@@ -200,6 +476,7 @@ Say 'pick the pen drive, press 1 or 2, and pull the pen drive out when it beeps.
 `
 
 const fill = (tpl: string, i: WriterInput) => tpl
+  .replace('__MODE__', i.mode)
   .replace('__KEY__', q(i.key))
   .replace('__TS__', q(i.bases.tailscale))
   .replace('__PUB__', q(i.bases.public))
@@ -215,7 +492,7 @@ export function buildWinWriter(i: WriterInput): string {
   return fill(WIN, i).replace('__SMALLPS__', SMALL_FILES.map((f) => `'${f}'`).join(', ')).replace(/\r?\n/g, '\r\n')
 }
 
-/** What to print when a ticket can't be used (as a script, so the pasted line shows it). */
+/** What to print when a line can't be used (as a script, so the pasted line shows it). */
 export function writerError(os: 'mac' | 'win', msg: string): string {
   const m = q(msg)
   return os === 'mac' ? `echo; echo '  ${m}'; echo\n` : `Write-Host ''; Write-Host '  ${m}' -ForegroundColor Red\r\n`

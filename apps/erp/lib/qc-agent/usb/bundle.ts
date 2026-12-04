@@ -9,7 +9,7 @@
 // The secret is app_settings 'pendrive_link_secret' (RLS on, no policies:
 // service role only), the same value as in the server's nginx.conf.
 
-import { createHash } from 'crypto'
+import { createHash, createHmac, timingSafeEqual } from 'crypto'
 import { supabaseAdmin } from '@/lib/supabase/service'
 
 export const BUNDLE_PUBLIC_ORIGIN = 'https://db.digitalbluez.com'
@@ -29,6 +29,32 @@ export async function signedBundleBases(): Promise<{ public: string; tailscale: 
   const tok = createHash('md5').update(`${exp} ${secret}`).digest('base64url')
   const path = `/pendrive/${tok}/${exp}`
   return { public: BUNDLE_PUBLIC_ORIGIN + path, tailscale: BUNDLE_TAILSCALE_ORIGIN + path }
+}
+
+/**
+ * "Update a pen drive" lines need no key (the drive keeps its own), so they are
+ * a stateless signed token instead of a stored ticket: <expires>-<h|b>-<hmac>,
+ * valid 2 hours. All they unlock is a script that refreshes files on a pen
+ * drive the person already has.
+ */
+export async function signUpdateToken(office: 'home' | 'business'): Promise<string | null> {
+  const secret = (await getSetting('pendrive_link_secret'))?.trim()
+  if (!secret) return null
+  const exp = Math.floor(Date.now() / 1000) + 2 * 3600
+  const o = office === 'business' ? 'b' : 'h'
+  const sig = createHmac('sha256', secret).update(`update:${exp}:${o}`).digest('base64url').slice(0, 24)
+  return `${exp}-${o}-${sig}`
+}
+
+export async function verifyUpdateToken(token: string): Promise<{ office: 'home' | 'business' } | { error: string }> {
+  const m = /^(\d{10})-([hb])-([A-Za-z0-9_-]{24})$/.exec(token || '')
+  if (!m) return { error: 'This line is not valid. Click New Entry > Make Pen Drive > Update for a new one.' }
+  if (Number(m[1]) < Date.now() / 1000) return { error: 'This line has expired (lines last 2 hours). Click Update again for a new one.' }
+  const secret = (await getSetting('pendrive_link_secret'))?.trim()
+  if (!secret) return { error: 'The office server is not set up for pen drives yet.' }
+  const want = createHmac('sha256', secret).update(`update:${m[1]}:${m[2]}`).digest('base64url').slice(0, 24)
+  if (!timingSafeEqual(Buffer.from(want), Buffer.from(m[3]))) return { error: 'This line is not valid. Click Update again for a new one.' }
+  return { office: m[2] === 'b' ? 'business' : 'home' }
 }
 
 export interface BundleInfo { reachable: boolean; built_at: string | null; windows: string[]; total_gb: number | null; error?: string }

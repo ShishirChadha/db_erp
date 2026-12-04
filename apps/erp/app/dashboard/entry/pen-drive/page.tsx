@@ -20,7 +20,7 @@ interface Status {
   wifi_ssid: string | null
   can_edit_wifi: boolean
 }
-interface Made { label: string; mac: string; windows: string; expires_in_minutes: number }
+interface Made { mode: 'make' | 'update'; label?: string; mac: string; windows: string; expires_in_minutes: number }
 
 function PenDrivePage() {
   const router = useRouter()
@@ -43,10 +43,10 @@ function PenDrivePage() {
     if (typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent)) setOs('windows')
   }, [])
 
-  const make = async () => {
+  const make = async (mode: 'make' | 'update') => {
     setMaking(true)
     try {
-      const res = await apiFetch('/api/pen-drive/make', { method: 'POST', body: JSON.stringify({ office }) })
+      const res = await apiFetch('/api/pen-drive/make', { method: 'POST', body: JSON.stringify({ office, mode }) })
       const json = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(json.error || 'Could not start')
       setMade(json)
@@ -113,14 +113,21 @@ function PenDrivePage() {
               </button>
             ))}
           </div>
-          <Button onClick={make} disabled={making || !ready}>
-            {making ? <Loader2 className="size-4 animate-spin" /> : <Usb className="size-4" />} Make pen drive
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => make('make')} disabled={making || !ready}>
+              {making ? <Loader2 className="size-4 animate-spin" /> : <Usb className="size-4" />} Make a new pen drive
+            </Button>
+            <Button variant="outline" onClick={() => make('update')} disabled={making || !ready}>Update a pen drive</Button>
+          </div>
+          <div className="text-xs text-muted-foreground space-y-1">
+            <p><b>Fastest (2–5 minutes):</b> a computer that keeps a copy of the Windows files, or plug an <b>existing DB pen drive</b> in next to the new one — it copies drive to drive. Otherwise the first pen drive downloads from the office server (about 35 minutes on the office network, hours over the internet) and offers to keep a copy for next time. On Windows you can also use Windows ISO files on that PC.</p>
+            <p><b>Update</b> keeps the pen drive&apos;s key and only replaces what changed — usually seconds.</p>
+          </div>
           {!ready && status && <div className="text-xs text-muted-foreground">Available once the office server has the Windows files.</div>}
         </div>
       ) : (
         <div className="rounded-md border border-primary/40 bg-card p-4 space-y-3 text-sm">
-          <div className="font-semibold">Plug in a pen drive (16 GB or more, USB 3), then:</div>
+          <div className="font-semibold">{made.mode === 'update' ? 'Plug in the DB pen drive to update, then:' : 'Plug in a pen drive (16 GB or more, USB 3) — and, for speed, an existing DB pen drive next to it — then:'}</div>
           <div className="flex gap-2">
             {(['mac', 'windows'] as const).map((k) => (
               <button key={k} type="button" onClick={() => setOs(k)}
@@ -140,13 +147,19 @@ function PenDrivePage() {
               <li>Paste this line and press Enter:<div className="mt-1.5"><CopyLine text={made.windows} /></div></li>
             </ol>
           )}
-          <ol className="list-decimal pl-5 space-y-1 text-muted-foreground" start={3}>
-            <li>It lists the USB pen drives. Type the one to use, then its size to confirm — <b>it erases that pen drive</b>.</li>
-            <li>It copies about {b?.total_gb ?? 11} GB from the office server and says when the pen drive is ready.</li>
-          </ol>
+          {made.mode === 'update' ? (
+            <ol className="list-decimal pl-5 space-y-1 text-muted-foreground" start={3}>
+              <li>It finds the DB pen drive, replaces the small files and copies only Windows files that changed. Its key stays the same.</li>
+            </ol>
+          ) : (
+            <ol className="list-decimal pl-5 space-y-1 text-muted-foreground" start={3}>
+              <li>It lists the USB disks. Type the one to use, then its size to confirm — <b>it erases that disk</b>. (An existing DB pen drive is marked, so you don&apos;t pick it by mistake.)</li>
+              <li>It copies the Windows files from the fastest place it finds and says when the pen drive is ready.</li>
+            </ol>
+          )}
           <div className="text-xs text-muted-foreground">
-            This line works once, for {made.expires_in_minutes / 60} hours. For another pen drive, press <button type="button" className="underline" onClick={() => setMade(null)}>Make pen drive</button> again.
-            Lost a pen drive? The owner can revoke &quot;{made.label}&quot; in Settings → Auto Check Pen Drives.
+            This line works {made.mode === 'update' ? '' : 'once, '}for {made.expires_in_minutes / 60} hours. <button type="button" className="underline" onClick={() => setMade(null)}>Back</button>
+            {made.label && <> · Lost a pen drive? The owner can revoke &quot;{made.label}&quot; in Settings → Auto Check Pen Drives.</>}
           </div>
         </div>
       )}

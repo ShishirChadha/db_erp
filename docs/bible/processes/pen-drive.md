@@ -115,19 +115,42 @@ stops a reconnecting script from repeating fixes.
 The same pen drive can also **install Windows** on a blank or wiped laptop.
 
 **Making it: New Entry → Make Pen Drive**, from a Mac or a Windows PC.
-1. Choose Microsoft 365 for home users or business, and press **Make pen drive**.
+1. Choose Microsoft 365 for home users or business, and press **Make a new pen
+   drive**.
 2. Plug in a pen drive (16 GB or more, USB 3).
 3. Paste the line it shows into **Terminal** (Mac) or **Terminal (Admin)**
    (Windows). A web page is not allowed to erase or write a USB disk, which is
    why there is one line to paste.
-4. The line lists **USB disks only** and asks you to type the pen drive's size
-   before erasing it (FAT32).
-5. It then copies about 11 GB from the office server, and adds this pen drive's
-   own key and the shop Wi-Fi.
+4. The line lists **USB disks only**, marks any disk that is already a DB pen
+   drive, and asks you to type the size before erasing (FAT32).
+5. It takes the Windows files from the **fastest place it finds**:
+   1. **This computer's own copy** (`~/DBPenDrive/bundle` on a Mac,
+      `C:\DBPenDrive\bundle` on Windows): 2–5 minutes.
+   2. **Another DB pen drive plugged in at the same time** (copies drive to
+      drive): 2–5 minutes. Needs no space on the computer.
+   3. **Windows only: Windows ISO files on that PC.** It prepares them with the
+      DISM tool built into Windows, takes 20–30 minutes, and keeps a copy for
+      next time.
+   4. **The office server.** About 35 minutes on the office network, or several
+      hours over the internet, so it's for emergencies only and needs a typed Y.
+      It offers to keep a copy on the computer when there is room (bundle size +
+      5 GB).
 
-Each line works **once**, for 2 hours, and the pen drive it makes appears in
+   If the server has a newer Windows than the local copy, it asks; pressing Enter
+   keeps the fast local copy.
+6. It adds this pen drive's own key, the scripts and the shop Wi-Fi, then ejects.
+
+**Update a pen drive** (same page) keeps the drive's key. It replaces the small
+files (install screen, first-login script, settings, Wi-Fi) and only the Windows
+files that differ from the newest copy, so it usually takes seconds. Stale image
+parts are removed. Update lines are signed tokens valid for 2 hours, and they
+never make a key.
+
+Each make line works **once**, for 2 hours, and the pen drive it makes appears in
 Settings → Auto Check Pen Drives, where the owner can revoke it. The owner sets
-the shop Wi-Fi once on the Make Pen Drive page.
+the shop Wi-Fi once on the Make Pen Drive page. Every pen drive carries
+`db/manifest.txt` (the file list with sizes), which is how a drive is checked as
+complete and used as a source for the next one.
 
 **Where the files come from.** The office server keeps them in
 `/srv/pendrive/www/bundle`:

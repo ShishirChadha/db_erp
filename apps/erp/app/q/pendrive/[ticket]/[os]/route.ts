@@ -39,6 +39,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ tick
 
   const wifi = await getShopWifi()
   const input = {
+    mode: 'make' as const,
     erp: publicOrigin(req.nextUrl.origin),
     key,
     bases,

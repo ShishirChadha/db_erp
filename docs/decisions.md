@@ -1459,4 +1459,7 @@ Windows Update had nothing more for the T450s, but Fn+brightness needs Lenovo's 
 - **Microsoft 365 installs online** at first sign-in, in the background. The Office Deployment Tool's `/download` only runs on Windows.
 - **Microsoft blocks automated ISO downloads** ("Sentinel rejected" from the official download API). ISOs are downloaded by hand and rebuilt with `build-bundle.sh`; Auto Check's Windows Update keeps each laptop current regardless.
 - The old ADK maker (`/q/usb-maker`, `maker.ts`, the PowerShell WinPE `deploy.ps1`) was removed.
+- **Same day, faster pen drives (owner: "35 minutes is too much").** The Wi-Fi between the Mac and the server (about 5 MB/s) was the limit, not the drive. Over the internet it was about 0.7 MB/s: the server's upload. So the writer now takes the fastest source first: the computer's own copy, then another DB pen drive plugged in alongside, then (Windows only) local ISOs prepared with built-in DISM, then the server as a last resort, with a typed Y when it's over the internet. It also keeps a copy when there's room; the owner's Mac had only 24 GB free, so it asks.
+  - **Update a pen drive** replaces only what changed and keeps the key. It uses a stateless HMAC token, since there's no key to hand out.
+  - **Bug:** curl treated `{…}` in three `efi/.../cipolicies` file names as a URL glob. Every curl call now uses `-g`. The first real drive was finished by hand (missing files fetched, a fresh key on its own `qc_usb_keys` row).
 

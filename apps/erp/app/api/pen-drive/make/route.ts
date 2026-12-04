@@ -5,6 +5,7 @@ import { getSessionUser, hasPageAccess } from '@/lib/auth/session'
 import { logAuditEvent } from '@/lib/audit-log'
 import { CODE_ALPHABET } from '@/lib/qc-agent/session'
 import { publicOrigin } from '@/lib/qc-agent/origin'
+import { signUpdateToken } from '@/lib/qc-agent/usb/bundle'
 
 // POST { office: 'home' | 'business' } -- "New Entry -> Make Pen Drive".
 // Makes a pen-drive key row and a one-time MAKE TICKET (2 hours). The lines it
@@ -17,6 +18,18 @@ export async function POST(req: NextRequest) {
   if (!hasPageAccess(user, 'new_entry')) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   const body = await req.json().catch(() => ({}))
   const office = body?.office === 'business' ? 'business' : 'home'
+  const erp = publicOrigin(req.nextUrl.origin)
+
+  // "Update a pen drive": no new key, just a signed 2-hour line.
+  if (body?.mode === 'update') {
+    const tok = await signUpdateToken(office)
+    if (!tok) return NextResponse.json({ error: 'The office server is not set up for pen drives yet.' }, { status: 503 })
+    return NextResponse.json({
+      mode: 'update', expires_in_minutes: 120,
+      mac: `curl -fsSL ${erp}/q/pendrive-update/${tok}/mac | bash`,
+      windows: `irm ${erp}/q/pendrive-update/${tok}/win | iex`,
+    })
+  }
 
   let ticket = ''
   for (let i = 0; i < 10; i++) ticket += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]
@@ -37,8 +50,8 @@ export async function POST(req: NextRequest) {
     actionType: 'create', module: 'settings', tableName: 'qc_usb_keys', recordId: data.id,
     recordLabel: `Auto Check pen drive "${data.label}" (Make Pen Drive)`,
   })
-  const erp = publicOrigin(req.nextUrl.origin)
   return NextResponse.json({
+    mode: 'make',
     label: data.label,
     expires_in_minutes: 120,
     mac: `curl -fsSL ${erp}/q/pendrive/${ticket}/mac | bash`,
