@@ -530,6 +530,11 @@ after nothing was heard. If the browser stops the mic almost at once (under 2 s)
 three times in a row, she backs off, then ends the conversation with "The
 microphone kept stopping", so it can't become a loop of beeps. The reason is
 listed under Settings → *What DB heard* (2026-11-28).
+The usual cause was two speech listeners overlapping: Chrome runs one at a time,
+and her next listen started while the "stop" or "Hey DB" listener was still
+closing, so Chrome aborted hers at once. Now anything that takes the mic stops
+every other listener and waits until each has fully ended (2026-12-04). Chatter
+she heard and ignored no longer counts as the mic stopping.
 
 **Ignoring other people:** each listen measures how loud the speech was (raw mic
 level). Speech quieter than the *Ignore far-away voices* level (off/low/medium/high),

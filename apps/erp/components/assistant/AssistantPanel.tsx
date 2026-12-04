@@ -611,7 +611,9 @@ function AssistantConversation({ config, wakeKey, quietWake, wakeActive, wakeNot
     // The browser ended the mic almost at once (cut off, mic taken, or it
     // heard its own echo). Back off, and after 3 in a row stop the
     // conversation instead of restarting it over and over.
-    const quick = Date.now() - listenStarted.current < 2000
+    // A short bit of shop chatter she heard and ignored is not the mic
+    // stopping: the mic worked. Only an empty, almost instant end counts.
+    const quick = why !== 'ignored' && Date.now() - listenStarted.current < 2000
     quickEnds.current = quick ? quickEnds.current + 1 : 0
     if (quickEnds.current >= 3) {
       quickEnds.current = 0

@@ -109,11 +109,34 @@ const MIC = { echoCancellation: true, noiseSuppression: true, autoGainControl: f
 // wake listener and marks it busy, and the wake listener waits until it is free.
 const mic = { wake: null as any, busy: 0, since: 0 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+// Every recogniser that has started and not yet ended, whoever made it.
+// Chrome runs one at a time: starting a new one while an old one is still
+// shutting down (abort is not instant) gets the NEW one "aborted" within a
+// second -- in a conversation that was "the microphone kept stopping"
+// (2026-12-04, Mac: the "stop" listener was still closing when her next
+// listen began). So taking the mic stops them all and waits for each to end.
+const liveRecs = new Set<any>()
+function makeRec(Ctor: any) {
+  const r = new Ctor()
+  const start = r.start.bind(r)
+  r.start = () => { start(); liveRecs.add(r) }
+  r.addEventListener('end', () => liveRecs.delete(r))
+  return r
+}
+async function quietMic() {
+  if (!liveRecs.size) return
+  for (const r of liveRecs) { try { r.abort() } catch {} }
+  const until = Date.now() + 1500
+  while (liveRecs.size && Date.now() < until) await sleep(50)
+  liveRecs.clear() // one that never fired "end" is dead anyway
+  await sleep(150) // Chrome needs a moment after "end" before the next start
+}
 async function takeMic() {
   mic.busy++
   mic.since = Date.now()
   iosAudioSession('auto')
-  if (mic.wake) { try { mic.wake.abort() } catch {} mic.wake = null; await sleep(250) }
+  if (mic.wake) { try { mic.wake.abort() } catch {} mic.wake = null }
+  await quietMic()
 }
 function releaseMic() { mic.busy = Math.max(0, mic.busy - 1) }
 
@@ -506,7 +529,7 @@ export function useVoice(config: VoiceConfig, onFinal: Final, onNothingHeard?: (
     let meter: ReturnType<typeof createMeter> | null = null
     if (!isPhoneAudio()) { try { meter = createMeter(await navigator.mediaDevices.getUserMedia({ audio: MIC }), levelRef) } catch { /* meter is optional */ } }
     const gate = effectiveGate(cfgRef.current.gate)
-    const rec = new Ctor()
+    const rec = makeRec(Ctor)
     rec.lang = 'en-IN'
     rec.interimResults = true
     rec.continuous = false
@@ -856,7 +879,7 @@ export function useWakeWord(enabled: boolean, phrases: string[], paused: boolean
       if (disposed || standDown || rec || !mayListen()) return
       if (mic.busy > 0 && Date.now() - mic.since > 90_000) mic.busy = 0 // a holder that never let go; no listen lasts 90s
       if (mic.busy > 0) { schedule(800); return } // DB is using the mic; try again shortly (not a failure)
-      const r = new Ctor()
+      const r = makeRec(Ctor)
       r.lang = 'en-IN'
       r.continuous = true
       r.interimResults = true
@@ -974,7 +997,7 @@ export function useNameTrainer() {
     window.dispatchEvent(new CustomEvent('db-wake-pause', { detail: true }))
     // Take the mic from the wake listener first.
     takeMic().then(() => {
-      const r = new Ctor()
+      const r = makeRec(Ctor)
       r.lang = 'en-IN'
       r.continuous = false
       r.interimResults = false
@@ -1049,7 +1072,7 @@ export function useStopWords(activeIn: boolean, saying: string, onStop: () => vo
     const begin = async () => {
       if (done || restarts > 3) return
       if (!holding) { holding = true; await takeMic(); if (done) { holding = false; releaseMic(); return } }
-      const r = new Ctor()
+      const r = makeRec(Ctor)
       r.lang = 'en-IN'
       r.continuous = true
       r.interimResults = true
