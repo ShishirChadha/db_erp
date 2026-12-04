@@ -16,9 +16,23 @@
 const BEL = '\u0007'
 
 const DEPLOY_CMD = String.raw`@echo off
+rem cmd.exe reads a batch file line by line WHILE it runs. This one is told to
+rem pull the pen drive out half way, so it first copies itself into WinPE's RAM
+rem disk (X:) and continues from that copy (batch chaining, no "call": the copy
+rem on the pen drive is never read again).
+set "DBARG=%~1"
+if not defined DBARG set "DBARG=%~d0"
+if /i "%~d0"=="X:" goto :inram
+copy /y "%~f0" "X:\dbdeploy.cmd" >nul
+if exist "X:\dbdeploy.cmd" "X:\dbdeploy.cmd" "%DBARG%"
+echo   Could not copy the install screen into memory. Restart from the pen drive.
+pause
+exit /b
+:inram
 setlocal EnableExtensions EnableDelayedExpansion
-set "USB=%~1"
-if "%USB%"=="" set "USB=%~d0"
+set "USB=%DBARG%"
+if not defined TEMP set "TEMP=X:\Windows\Temp"
+if not exist "%TEMP%\" mkdir "%TEMP%" >nul 2>&1
 set "DB=%USB%\db"
 title DB pen drive - install Windows
 color 0F
