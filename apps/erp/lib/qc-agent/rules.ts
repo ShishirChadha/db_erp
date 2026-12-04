@@ -500,7 +500,13 @@ function wifi(def: CheckDef, r: HardwareReport, device: DeviceKind): Verdict {
   if (!adapters.length) return device === 'laptop' ? v(def, 'fail', 'No Wi-Fi adapter found.', true) : v(def, 'na', 'No Wi-Fi card in this desktop.')
   const off = adapters.every((a) => /disabled|not present/i.test(a.status || ''))
   if (off) return v(def, 'unknown', `Wi-Fi adapter is ${adapters[0].status}. Switch it on and re-check.`)
+  // Connected to a network = the adapter and antenna work.
+  if (r.wifi_connected) {
+    const sig = r.wifi_connected_signal ?? r.wifi_best_signal
+    return v(def, 'pass', `Connected to Wi-Fi${r.wifi_ssid ? ` "${r.wifi_ssid}"` : ''}${sig != null ? `, signal ${sig}%` : ''}${r.wifi_networks ? `; sees ${r.wifi_networks} network(s)` : ''}.`)
+  }
   const n = r.wifi_networks
+  if (r.wifi_location_blocked && !n) return v(def, 'unknown', 'Windows only lists nearby Wi-Fi networks when Location is on. Connect to a Wi-Fi (or turn Location on), then press Check again.')
   if (n == null) return v(def, 'unknown', 'Could not scan for networks.')
   if (n === 0) return v(def, 'warn', 'Adapter works but sees no networks — check the antenna.')
   return v(def, 'pass', `${adapters[0].description || 'Wi-Fi'} sees ${n} network(s)${r.wifi_best_signal != null ? `, best signal ${r.wifi_best_signal}%` : ''}.`)

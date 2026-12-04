@@ -265,6 +265,16 @@ if ($wl -and $wl -match 'SSID') {
   $sig = @([regex]::Matches($wl, 'Signal\s*:\s*(\d+)%') | ForEach-Object { [int]$_.Groups[1].Value })
   if ($sig.Count) { $r.wifi_best_signal = ($sig | Measure-Object -Maximum).Maximum }
 } elseif (@($r.net | Where-Object { $_.media -eq 'wifi' }).Count) { $r.wifi_networks = 0 }
+# Windows 11 (24H2+) lists nearby networks only when Location is on -- an empty
+# list then says nothing about the antenna. The network it is connected to is
+# proof enough that Wi-Fi works.
+if ($wl -match 'location') { $r.wifi_location_blocked = $true; if (-not $r.wifi_networks) { $r.wifi_networks = $null } }
+$wi = Q { (netsh wlan show interfaces) -join [Environment]::NewLine }
+if ($wi -and $wi -match '(?m)^\s*State\s*:\s*connected') {
+  $r.wifi_connected = $true
+  $m = [regex]::Match($wi, '(?m)^\s*SSID\s*:\s*(.+)$'); if ($m.Success) { $r.wifi_ssid = $m.Groups[1].Value.Trim() }
+  $m2 = [regex]::Match($wi, '(?m)^\s*Signal\s*:\s*(\d+)%'); if ($m2.Success) { $r.wifi_connected_signal = [int]$m2.Groups[1].Value }
+}
 
 # Battery: three sources, best first, so one failing (it did on Lenovo T450s
 # with Windows 10) doesn't leave the capacity blank:

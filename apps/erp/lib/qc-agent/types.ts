@@ -93,6 +93,10 @@ export interface HardwareReport {
   bluetooth?: { name?: string; status?: string }[]
   net?: { name?: string; description?: string; status?: string; media?: 'wifi' | 'ethernet' | 'other' }[]
   wifi_networks?: number | null
+  wifi_connected?: boolean
+  wifi_ssid?: string
+  wifi_connected_signal?: number
+  wifi_location_blocked?: boolean
   wifi_best_signal?: number | null
   battery?: {
     present?: boolean
