@@ -24,6 +24,7 @@ OUT=$ROOT/www/bundle.new
 LIVE=$ROOT/www/bundle
 ERP=${ERP:-https://erp.digitalbluez.com}
 log() { echo "[$(date +%H:%M:%S)] $*"; }
+trap 'echo "[$(date +%H:%M:%S)] FAILED at line $LINENO: $BASH_COMMAND"' ERR
 
 W11=$(ls "$ISO"/*11*.iso 2>/dev/null | head -1 || true)
 W10=$(ls "$ISO"/*10*.iso 2>/dev/null | grep -v 11 | head -1 || true)
@@ -59,7 +60,7 @@ HEAD=""
 pro_image() { # dir tag
   local f="$1/sources/install.wim"; [ -f "$f" ] || f="$1/sources/install.esd"
   local idx name build
-  idx=$(wimlib-imagex info "$f" | awk '/^Index:/{i=$2} /^Name:/{sub(/^Name: */,""); if ($0 ~ /^Windows 1[01] Pro$/) {print i; exit}}')
+  idx=$(wimlib-imagex info "$f" | awk '/^Index:/{i=$2} /^Name:/{sub(/^Name: */,""); if ($0 ~ /^Windows 1[01] Pro$/ && !f) {print i; f=1}}')
   [ -n "$idx" ] || { echo "No 'Pro' edition in $f"; exit 1; }
   name=$(wimlib-imagex info "$f" "$idx" | sed -n 's/^Name: *//p' | head -1)
   build=$(wimlib-imagex info "$f" "$idx" | awk '/^Build:/{b=$2} /^Service Pack Build:/{s=$4} END{print b (s!=""?"."s:"")}')
