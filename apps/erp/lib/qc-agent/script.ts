@@ -1489,6 +1489,8 @@ try {
             try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
             $od = 'C:\ProgramData\DBOfficeSetup'
             $msg = 'done'
+            # Already there (e.g. installed while the laptop was not reporting): just confirm.
+            foreach ($pf in @($env:ProgramFiles, [Environment]::GetEnvironmentVariable('ProgramFiles(x86)'))) { if ($pf -and (Test-Path (Join-Path $pf 'Microsoft Office\root\Office16\WINWORD.EXE'))) { return 'already installed' } }
             try {
               New-Item -ItemType Directory -Force -Path $od | Out-Null
               Invoke-WebRequest -Uri 'https://officecdn.microsoft.com/pr/wsus/setup.exe' -OutFile (Join-Path $od 'setup.exe') -UseBasicParsing
