@@ -476,7 +476,7 @@ Live schema snapshot -- 151 tables. Regenerate with `npm run bible:generate`.
 
 ## assistant_threads
 
-~27 rows (estimate)
+~30 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1470,7 +1470,7 @@ Acknowledges a doc_series_gap number as one that was genuinely raised and cancel
 
 Heading-level chunks of a kb_chapters row, for search-hit highlighting/deep-linking within a chapter.
 
-~685 rows (estimate)
+~687 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2057,7 +2057,7 @@ Blocks writes dated on or before locked_through_date for a module. Enforced in t
 
 ## qc_agent_sessions
 
-~37 rows (estimate)
+~38 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|

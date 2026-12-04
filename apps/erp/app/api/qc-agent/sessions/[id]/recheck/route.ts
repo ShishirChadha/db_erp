@@ -31,7 +31,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   // "Windows activated" tries activation with the key in the BIOS.
   const command = scanUpdates
     ? { name: 'recheck' as const, at, scan_updates: true, install_drivers: installDrivers, maker: installDrivers }
-    : { name: 'recheck' as const, at, ...(body?.key === 'activation' ? { activate: true } : {}) }
+    : {
+        name: 'recheck' as const, at,
+        ...(body?.key === 'activation' ? { activate: true } : {}),
+        // "Microsoft 365 installed": install it (edition from the pen drive, else home).
+        ...(body?.key === 'office' ? { install_office: (row.options?.office_kind === 'business' ? 'business' : 'home') as 'home' | 'business' } : {}),
+      }
   const interactive = { ...(row.interactive_results || {}), command }
   const { error } = await supabaseAdmin.from('qc_agent_sessions').update({ interactive_results: interactive }).eq('id', row.id)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })

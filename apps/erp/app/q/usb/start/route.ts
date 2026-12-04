@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
     .eq('options->>usb_key_id', key.id).gt('created_at', new Date(now - 3600_000).toISOString())
   if ((count || 0) >= USB_RUNS_PER_HOUR) return NextResponse.json({ error: 'Too many checks started from this pen drive in the last hour. Try again later.' }, { status: 429 })
 
-  const made = await createRun(key.created_by, usbRunOptions(purpose, key.id, serial, complaints), USB_CODE_TTL_MS)
+  const made = await createRun(key.created_by, usbRunOptions(purpose, key.id, serial, complaints, key.office_kind), USB_CODE_TTL_MS)
   if ('error' in made) return NextResponse.json({ error: made.error }, { status: 500 })
   await supabaseAdmin.from('qc_usb_keys')
     .update({ last_used_at: new Date().toISOString(), runs_started: key.runs_started + 1 })

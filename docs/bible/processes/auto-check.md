@@ -416,3 +416,13 @@ pen drive's install blocks it (`PreventDeviceEncryption`), and the first sign-in
 turns it off if it started anyway. First sign-in also activates Windows with the
 BIOS key once online.
 
+**Microsoft 365 installed** (2026-12-04) is a QC row on Windows laptops:
+- **Installed**: shows the version.
+- **Installing**: still installing in the background.
+- **Not installed**: shows the Office installer's own last error lines.
+
+**Check again** installs it, taking 10–20 minutes, in the pen drive's edition
+(home or business). Mark it **N/A** when a laptop is sold without Microsoft 365.
+On Save, the cleanup also removes Windows' saved setup answers and automatic
+sign-in. No script, key or command of ours stays on the laptop.
+

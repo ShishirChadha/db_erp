@@ -4,9 +4,13 @@
 // sign-in (the ERP answers a saved run's line with this script).
 //
 // Only the hidden things Auto Check / the pen drive created: the rejoin task,
-// the desktop shortcut, its temp, setup and driver folders and the PowerShell
-// history lines with our address. The DB account, its sign-in and the shop
-// Wi-Fi STAY -- owner's decision (2026-12-04): the customer changes them. While
+// the desktop shortcut, its temp, setup and driver folders, Windows' saved copy
+// of the setup answers (C:\Windows\Panther\unattend.xml -- our commands and
+// the DB password), automatic sign-in with the password Windows stored for it,
+// and the PowerShell history lines with our address. The DB account (password
+// 1234) and the shop Wi-Fi STAY -- owner's decision (2026-12-04): the customer
+// changes them. No script, key or command of ours is left (owner: company
+// contracts, data security). While
 // Microsoft 365 is still installing from C:\ProgramData\DBOfficeSetup, that
 // folder and the rejoin task stay, so it is finished at the next sign-in.
 //
@@ -17,6 +21,13 @@ $ErrorActionPreference = 'SilentlyContinue'
 foreach ($dsk in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFolderPath('CommonDesktopDirectory'))) { if ($dsk) { Remove-Item (Join-Path $dsk 'DB Auto Check.lnk') -Force } }
 foreach ($p in @('C:\DBDrivers', 'C:\DBSetup', ($env:SystemDrive + '\dbqc_upd'), ($env:SystemDrive + '\dbqc_cat'))) { Remove-Item $p -Recurse -Force }
 Get-ChildItem $env:TEMP -Filter 'dbqc_*' | Remove-Item -Recurse -Force
+foreach ($u in @('C:\Windows\Panther\unattend.xml', 'C:\Windows\Panther\Unattend\unattend.xml')) { Remove-Item $u -Force }
+$wl = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+if ("$((Get-ItemProperty $wl).DefaultUserName)" -eq 'DB') {
+  Set-ItemProperty $wl -Name AutoAdminLogon -Value '0'
+  Remove-ItemProperty $wl -Name DefaultPassword
+  Remove-ItemProperty $wl -Name AutoLogonCount
+}
 $hist = Join-Path $env:APPDATA 'Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt'
 if (Test-Path $hist) { $keep = @(Get-Content $hist | Where-Object { $_ -notmatch 'digitalbluez' }); Set-Content $hist $keep }
 $officeBusy = $false
@@ -26,7 +37,7 @@ if ($officeBusy) {
 } else {
   Remove-Item 'C:\ProgramData\DBOfficeSetup' -Recurse -Force
   Unregister-ScheduledTask -TaskName 'DB Auto Check' -Confirm:$false
-  Write-Host '  Cleaned up for the customer: Auto Check files and shortcut removed.' -ForegroundColor Green
+  Write-Host '  Cleaned up for the customer: no Auto Check files, scripts or keys are left on this laptop.' -ForegroundColor Green
 }
 `
 

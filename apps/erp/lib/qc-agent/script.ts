@@ -482,6 +482,22 @@ foreach ($sn in 'Audiosrv', 'AudioEndpointBuilder', 'bthserv', 'WlanSvc', 'Frame
 $wl = "$(Q { (& netsh.exe wlan show interfaces 2>$null | Out-String) })"
 $r.wifi_radio = $(if ($wl -match 'Software Off') { 'software_off' } elseif ($wl -match 'Hardware Off') { 'hardware_off' } elseif ($wl -match 'State\s*:') { 'on' } else { $null })
 $rbKeys = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired', 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')
+# Microsoft 365 / Office (Click-to-Run): installed? still installing? and, if
+# neither, the last lines of the Office installer's own log (why it failed).
+$c2r = Q { Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration' }
+$offInstalled = $false
+foreach ($pf in @($env:ProgramFiles, [Environment]::GetEnvironmentVariable('ProgramFiles(x86)'))) { if ($pf -and (Test-Path (Join-Path $pf 'Microsoft Office\root\Office16\WINWORD.EXE'))) { $offInstalled = $true } }
+$offBusy = $false
+foreach ($pr in @(Get-Process -Name setup -ErrorAction SilentlyContinue)) { if ("$($pr.Path)" -like '*DBOffice*') { $offBusy = $true } }
+$offErr = $null
+if (-not $offInstalled -and -not $offBusy) {
+  $lg = Get-ChildItem @((Join-Path $env:SystemRoot 'Temp'), $env:TEMP) -Filter '*.log' -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^[A-Za-z0-9-]+-\d{8}-\d{4}[a-z]?\.log$' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+  if ($lg) {
+    $offErr = (@(Select-String -Path $lg.FullName -Pattern 'error|fail|0x8[0-9A-Fa-f]{7}' -ErrorAction SilentlyContinue | Select-Object -Last 3 | ForEach-Object { "$($_.Line)".Trim() }) -join ' | ')
+    if ($offErr.Length -gt 400) { $offErr = $offErr.Substring($offErr.Length - 400) }
+  }
+}
+$r.office = [ordered]@{ installed = $offInstalled; installing = $offBusy; version = "$($c2r.VersionToReport)"; products = "$($c2r.ProductReleaseIds)"; error = $offErr }
 $r.windows_update = [ordered]@{ reboot_pending = (@($rbKeys | Where-Object { Test-Path $_ }).Count -gt 0) }
 $r.problem_devices = @(Q { Get-CimInstance Win32_PnPEntity } | Where-Object { $_.ConfigManagerErrorCode -ne 0 -and $_.ConfigManagerErrorCode -ne 45 } |
   Select-Object -First 40 | ForEach-Object { [ordered]@{ name = "$($_.Name)"; class = "$($_.PNPClass)"; code = [int]$_.ConfigManagerErrorCode } })
@@ -1458,6 +1474,20 @@ try {
           Say '  Checking the maker' + "'" + 's own drivers and installing missing ones (can take 5-15 minutes)...'
           $mk = & $lenScan 'drivers' $null $Base $Code
         }
+        # Microsoft 365, when this check asked for it (Office Deployment Tool from
+        # Microsoft + our settings; the folder is removed afterwards).
+        if ($resp.command.install_office -and $isAdmin) {
+          Say '  Installing Microsoft 365 from Microsoft (10-20 minutes)...'
+          $od = 'C:\ProgramData\DBOfficeSetup'
+          New-Item -ItemType Directory -Force -Path $od | Out-Null
+          try {
+            Invoke-WebRequest -Uri 'https://officecdn.microsoft.com/pr/wsus/setup.exe' -OutFile (Join-Path $od 'setup.exe') -UseBasicParsing
+            Invoke-WebRequest -Uri ($Base + '/q/usb-files/office.xml?kind=' + $resp.command.install_office) -OutFile (Join-Path $od 'office.xml') -UseBasicParsing
+            Start-Process (Join-Path $od 'setup.exe') -ArgumentList @('/configure', 'office.xml') -WorkingDirectory $od -Wait -WindowStyle Hidden
+          } catch { Say ('  Could not install Microsoft 365: ' + $_.Exception.Message) Yellow }
+          Set-Location ($env:SystemDrive + '\')
+          Remove-Item $od -Recurse -Force -ErrorAction SilentlyContinue
+        }
         # Activation with the key built into the BIOS.
         if ($resp.command.activate -and $isAdmin) {
           Say '  Activating Windows...'
@@ -1526,4 +1556,31 @@ export function buildAgentScript(opts: { base: string; code: string; heatTest: b
     .replace('__CLEANUP__', () => buildCleanupPs())
     // Windows PowerShell 5.1 reads irm's text as-is; CRLF keeps here-strings happy.
     .replace(/\r?\n/g, '\r\n')
+}
+
+/**
+ * The drivers step alone, for a pen-drive install where Auto Check was unticked
+ * (served by app/q/drivers/route.ts): Windows Update drivers (never firmware),
+ * then the maker's own catalog drivers (never BIOS) -- the same blocks Auto
+ * Check uses, nothing reported anywhere, nothing left on disk.
+ */
+export function buildDriversScript(): string {
+  const cut = (from: string, to: string) => SCRIPT.slice(SCRIPT.indexOf(from), SCRIPT.indexOf(to))
+  const blocks = cut('$lenScan = {', '$lenScanText = ') + cut('$wuScan = {', '$wuScanText = ')
+  return ['& {',
+    "$ErrorActionPreference = 'SilentlyContinue'",
+    "$ProgressPreference = 'SilentlyContinue'",
+    'try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}',
+    blocks,
+    "Write-Host '  Windows Update drivers...'",
+    '$wu = & $wuScan $true $false',
+    "Write-Host ('  Windows Update: ' + @($wu.installed | Where-Object { $_.ok }).Count + ' driver(s) installed.')",
+    "Write-Host '  Maker drivers (HP / Lenovo / Dell)...'",
+    "$mk = & $lenScan 'drivers' $null $null $null",
+    "if ($mk.error) { Write-Host ('  Maker drivers: ' + $mk.error) } else { Write-Host ('  Maker drivers: ' + @($mk.results | Where-Object { $_.result -eq 'ok' }).Count + ' installed.') }",
+    "if ($wu.reboot_required -or $mk.reboot_required) { Write-Host '  Restart the laptop to finish installing the drivers.' -ForegroundColor Yellow }",
+    "Remove-Item ($env:SystemDrive + '\\dbqc_upd') -Recurse -Force",
+    "Remove-Item ($env:SystemDrive + '\\dbqc_cat') -Recurse -Force",
+    '}',
+  ].join('\n').replace(/\r?\n/g, '\r\n')
 }

@@ -30,13 +30,13 @@ export function looksLikeUsbKey(raw: unknown): raw is string {
   return typeof raw === 'string' && /^DBK-[A-Z2-9]{32}$/.test(raw.trim().toUpperCase())
 }
 
-export interface UsbKeyRow { id: string; label: string; created_by: string; revoked_at: string | null; runs_started: number }
+export interface UsbKeyRow { id: string; label: string; created_by: string; revoked_at: string | null; runs_started: number; office_kind: string | null }
 
 /** The live (not revoked) key row for a raw key, or null. */
 export async function findUsbKey(raw: unknown): Promise<UsbKeyRow | null> {
   if (!looksLikeUsbKey(raw)) return null
   const { data } = await supabaseAdmin
-    .from('qc_usb_keys').select('id, label, created_by, revoked_at, runs_started')
+    .from('qc_usb_keys').select('id, label, created_by, revoked_at, runs_started, office_kind')
     .eq('token_hash', hashUsbKey(raw)).maybeSingle()
   if (!data || data.revoked_at) return null
   return data as UsbKeyRow
@@ -51,8 +51,8 @@ export function usableSerial(raw: unknown): string | null {
 }
 
 /** The options a pen-drive run is created with, per purpose. */
-export function usbRunOptions(purpose: UsbPurpose, keyId: string, serial: string | null, complaints: string[]): Record<string, unknown> {
-  const base = { source: 'usb', usb_key_id: keyId, usb_purpose: purpose, ...(serial ? { usb_serial: serial } : {}) }
+export function usbRunOptions(purpose: UsbPurpose, keyId: string, serial: string | null, complaints: string[], officeKind?: string | null): Record<string, unknown> {
+  const base = { source: 'usb', usb_key_id: keyId, usb_purpose: purpose, ...(serial ? { usb_serial: serial } : {}), ...(officeKind === 'business' || officeKind === 'home' ? { office_kind: officeKind } : {}) }
   if (purpose === 'troubleshoot') {
     // The person at the laptop chose the problems: that is the consent for the
     // safe fixes to run by themselves (see /api/qc-agent/[code]/live).

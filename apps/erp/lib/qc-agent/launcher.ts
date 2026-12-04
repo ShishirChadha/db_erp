@@ -55,12 +55,35 @@ if ($usbKey) {
   Write-Host '    3  Troubleshoot a problem (it fixes what it safely can by itself)'
   $canBoot = Test-Path -LiteralPath (Join-Path $usbRoot 'efi\boot\bootx64.efi')
   if ($canBoot) { Write-Host '    4  Restart from this pen drive (to install Windows fresh)' }
+  Write-Host '    5  Install Microsoft 365 on this laptop (not activated)'
   Write-Host '    0  Use a 6-letter code from the ERP instead'
   Write-Host ''
   $purpose = $null
   while ($null -eq $purpose) {
     $a = ('' + (Read-Host '  Choose a number')).Trim()
-    if ($a -eq '1') { $purpose = 'entry' } elseif ($a -eq '2') { $purpose = 'check' } elseif ($a -eq '3') { $purpose = 'troubleshoot' } elseif ($a -eq '4' -and $canBoot) { $purpose = 'boot' } elseif ($a -eq '0') { $purpose = '' }
+    if ($a -eq '1') { $purpose = 'entry' } elseif ($a -eq '2') { $purpose = 'check' } elseif ($a -eq '3') { $purpose = 'troubleshoot' } elseif ($a -eq '4' -and $canBoot) { $purpose = 'boot' } elseif ($a -eq '5') { $purpose = 'office' } elseif ($a -eq '0') { $purpose = '' }
+  }
+  # Option 5: install Microsoft 365 on this laptop (the pen drive's own Office
+  # settings and installer when it has them; else downloaded). Not activated.
+  if ($purpose -eq 'office') {
+    if (-not $isAdmin) { Write-Host '  Needs Terminal (Admin) / PowerShell (Admin). Open it as Admin and run the line again.' -ForegroundColor Red; return }
+    $ProgressPreference = 'SilentlyContinue'
+    $od = 'C:\ProgramData\DBOfficeSetup'
+    New-Item -ItemType Directory -Force -Path $od | Out-Null
+    $src = Join-Path $usbRoot 'db\office'
+    try {
+      if (Test-Path (Join-Path $src 'office.xml')) { Copy-Item (Join-Path $src 'office.xml') $od -Force } else { Invoke-WebRequest -Uri ($Base + '/q/usb-files/office.xml?kind=home') -OutFile (Join-Path $od 'office.xml') -UseBasicParsing }
+      if (Test-Path (Join-Path $src 'setup.exe')) { Copy-Item (Join-Path $src 'setup.exe') $od -Force } else { Invoke-WebRequest -Uri 'https://officecdn.microsoft.com/pr/wsus/setup.exe' -OutFile (Join-Path $od 'setup.exe') -UseBasicParsing }
+      Write-Host '  Installing Microsoft 365 (10-20 minutes, downloads from Microsoft). Keep this window open and the laptop online.' -ForegroundColor Cyan
+      Start-Process (Join-Path $od 'setup.exe') -ArgumentList @('/configure', 'office.xml') -WorkingDirectory $od -Wait -WindowStyle Hidden
+    } catch { Write-Host ('  Could not install: ' + $_.Exception.Message) -ForegroundColor Red }
+    Set-Location ($env:SystemDrive + '\')
+    Remove-Item $od -Recurse -Force -ErrorAction SilentlyContinue
+    $done = $false
+    foreach ($pf in @($env:ProgramFiles, [Environment]::GetEnvironmentVariable('ProgramFiles(x86)'))) { if ($pf -and (Test-Path (Join-Path $pf 'Microsoft Office\root\Office16\WINWORD.EXE'))) { $done = $true } }
+    if ($done) { Write-Host '  Microsoft 365 is installed (Word, Excel, PowerPoint, Outlook). The customer signs in to activate.' -ForegroundColor Green }
+    else { Write-Host '  Microsoft 365 did not install. Check the internet and try again; the reason is in the newest .log in C:\Windows\Temp.' -ForegroundColor Yellow }
+    return
   }
   # Option 4: start this laptop from the pen drive ONCE (to install Windows fresh).
   # Windows tells the firmware to use the pen drive for the next start only

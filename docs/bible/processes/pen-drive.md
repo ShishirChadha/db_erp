@@ -235,3 +235,34 @@ Press **Update a pen drive** now and then so it picks up new models. Laptops
 installed from the pen drive rejoin Auto Check by themselves after a restart,
 and clean up their hidden Auto Check files when the run is saved.
 
+## After Windows installs: the checklist, and nothing left behind (2026-12-04)
+
+At the first sign-in a small **DB setup** window asks what the laptop should
+get. Every item starts ticked, and it starts by itself after 60 seconds:
+- **Microsoft 365** (the edition chosen when the pen drive was made; not
+  activated);
+- **Google Chrome** (as the default browser);
+- **Drivers** (Windows Update, plus HP/Lenovo/Dell drivers and the pen drive's
+  driver library);
+- **Auto Check** (QC and stock entry).
+
+Untick Auto Check for a plain Windows install, e.g. for a customer or a company
+order; the drivers still install. Microsoft 365 installs in the background.
+
+**Nothing of ours stays on the laptop** (company contracts, data security):
+- the pen drive's key is deleted at once;
+- the setup folder (this script, the installers and the Wi-Fi file), the driver
+  copies and the Office setup folder are all deleted;
+- Windows' saved copy of the setup answers (`C:\Windows\Panther\unattend.xml`,
+  which holds our setup commands and the DB password) is deleted;
+- automatic sign-in and the password Windows stored for it are removed;
+- for an Auto Check laptop, the rejoin task and the desktop shortcut are removed
+  when the run is saved.
+
+What stays by design: the **DB account (password 1234)**, the **shop Wi-Fi**, and
+the Chrome-default setting, which removes itself after the next sign-in.
+
+**Option 5, "Install Microsoft 365"**, on the usual line's pen-drive menu
+installs Office on any laptop with Windows. It uses the pen drive's own Office
+settings and leaves no files behind.
+

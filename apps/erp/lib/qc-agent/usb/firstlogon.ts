@@ -1,11 +1,24 @@
 // firstlogon.ps1 -- the first time Windows (installed from the DB pen drive)
-// logs in as DB, unattend.xml starts this from C:\DBSetup. It installs Chrome
-// (offline MSI), makes Chrome the default browser, joins the shop Wi-Fi,
-// installs Microsoft 365 from Microsoft's servers (Office Deployment Tool --
-// it can only be prepared on Windows, so the pen drive carries just the
-// installer), starts an Auto Check run with the pen drive's key,
-// DELETES the key and C:\DBSetup (the key never stays on a laptop we sell),
-// then runs the normal Auto Check script.
+// signs in as DB, unattend.xml starts this from C:\DBSetup.
+//
+// It first shows a CHECKLIST (owner, 2026-12-04): Microsoft 365, Chrome,
+// drivers, Auto Check -- all ticked; it starts by itself after 60 seconds, or
+// untick what this laptop shouldn't get (e.g. a plain Windows install for a
+// customer: no Auto Check). Then it does the ticked items.
+//
+// NOTHING OF OURS STAYS ON THE LAPTOP (owner: company contracts -- data
+// security). Removed here or, for an Auto Check laptop, when the run is saved
+// (lib/qc-agent/cleanup.ts):
+//   - the pen drive's key (read into memory, file deleted at once)
+//   - C:\Windows\Panther\unattend.xml (Windows keeps a copy with our setup
+//     commands and the DB password in it)
+//   - C:\DBSetup (this script, installers, Wi-Fi file), C:\DBDrivers,
+//     C:\ProgramData\DBOfficeSetup (deleted when the Office install ends)
+//   - automatic sign-in and the password Windows stored in the registry for it
+//     (the DB account itself stays, password 1234)
+//   - Auto Check laptops: the rejoin task and desktop shortcut, on Save
+// What stays by design: the DB account, the shop Wi-Fi profile (owner), and the
+// self-removing Chrome-default policy until the next sign-in.
 //
 // Windows PowerShell 5.1, ASCII, no backticks, no dollar-brace.
 
@@ -17,6 +30,14 @@ $Base = '__BASE__'
 $S = 'C:\DBSetup'
 try { $host.UI.RawUI.WindowTitle = 'DB setup' } catch {}
 function Say($t, $c) { if (-not $c) { $c = 'White' }; Write-Host ('  ' + $t) -ForegroundColor $c }
+function NoAutoSignIn {
+  $wl = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+  if ("$((Get-ItemProperty $wl -ErrorAction SilentlyContinue).DefaultUserName)" -eq 'DB') {
+    Set-ItemProperty $wl -Name AutoAdminLogon -Value '0' -ErrorAction SilentlyContinue
+    Remove-ItemProperty $wl -Name DefaultPassword -ErrorAction SilentlyContinue
+    Remove-ItemProperty $wl -Name AutoLogonCount -ErrorAction SilentlyContinue
+  }
+}
 
 Say ''
 Say 'DB pen drive - finishing this laptop. Leave this window open.' Cyan
@@ -26,32 +47,70 @@ Say ''
 $key = ''
 $kf = Join-Path $S 'key.txt'
 if (Test-Path $kf) { $key = ('' + (Get-Content $kf -TotalCount 1)).Trim().ToUpper(); Remove-Item $kf -Force -ErrorAction SilentlyContinue }
+# Windows keeps a copy of the setup answers (our commands, the DB password).
+foreach ($u in @('C:\Windows\Panther\unattend.xml', 'C:\Windows\Panther\Unattend\unattend.xml', 'C:\Windows\Panther\Unattend\Unattend.xml')) { Remove-Item $u -Force -ErrorAction SilentlyContinue }
 
 # No automatic drive encryption: with a local account its recovery key is saved
 # nowhere (unattend.xml blocks it too; this catches one that started anyway).
 reg add 'HKLM\SYSTEM\CurrentControlSet\Control\BitLocker' /v PreventDeviceEncryption /t REG_DWORD /d 1 /f | Out-Null
 try { $bl = Get-BitLockerVolume -MountPoint 'C:' -ErrorAction Stop; if ("$($bl.VolumeStatus)" -ne 'FullyDecrypted') { Disable-BitLocker -MountPoint 'C:' | Out-Null } } catch {}
 
-# 1. Chrome (offline installer).
+# ---------------- the checklist ----------------
 $msi = Join-Path $S 'chrome.msi'
-if (Test-Path $msi) {
+$hasChrome = Test-Path $msi
+$hasOffice = (Test-Path (Join-Path $S 'office\setup.exe')) -and (Test-Path (Join-Path $S 'office\office.xml'))
+$offName = 'Microsoft 365'
+try { if ((Get-Content (Join-Path $S 'office\office.xml') -Raw) -match 'O365BusinessRetail') { $offName = 'Microsoft 365 Apps for business' } else { $offName = 'Microsoft 365 (home)' } } catch {}
+$wantOffice = $hasOffice; $wantChrome = $hasChrome; $wantDrivers = $true; $wantAC = [bool]$key
+try {
+  Add-Type -AssemblyName System.Windows.Forms
+  Add-Type -AssemblyName System.Drawing
+  $form = New-Object System.Windows.Forms.Form
+  $form.Text = 'DB setup'; $form.Width = 560; $form.Height = 340; $form.StartPosition = 'CenterScreen'
+  $form.TopMost = $true; $form.ControlBox = $false; $form.FormBorderStyle = 'FixedDialog'
+  $form.Font = New-Object System.Drawing.Font('Segoe UI', 10)
+  $lbl = New-Object System.Windows.Forms.Label
+  $lbl.Text = 'Windows is installed. What else should this laptop get?'; $lbl.SetBounds(20, 15, 510, 25); $form.Controls.Add($lbl)
+  function Box($text, $y, $on) { $b = New-Object System.Windows.Forms.CheckBox; $b.Text = $text; $b.SetBounds(30, $y, 500, 28); $b.Checked = $on; $b.Enabled = $on; $form.Controls.Add($b); return $b }
+  $cOff = Box ($offName + ' (not activated - the customer signs in)') 50 $hasOffice
+  $cChr = Box 'Google Chrome (as the default browser)' 82 $hasChrome
+  $cDrv = Box 'Drivers (Windows Update + HP / Lenovo / Dell)' 114 $true
+  $cAc = Box 'Auto Check (QC and stock entry in the ERP)' 146 ([bool]$key)
+  $cnt = New-Object System.Windows.Forms.Label; $cnt.SetBounds(20, 195, 510, 25); $form.Controls.Add($cnt)
+  $btn = New-Object System.Windows.Forms.Button; $btn.Text = 'Start'; $btn.SetBounds(420, 240, 110, 36)
+  $btn.DialogResult = [System.Windows.Forms.DialogResult]::OK; $form.AcceptButton = $btn; $form.Controls.Add($btn)
+  $script:left = 60
+  $tm = New-Object System.Windows.Forms.Timer; $tm.Interval = 1000
+  $tm.Add_Tick({ $script:left--; $cnt.Text = 'Starts by itself in ' + $script:left + ' seconds with the ticked items.'; if ($script:left -le 0) { $tm.Stop(); $form.DialogResult = [System.Windows.Forms.DialogResult]::OK; $form.Close() } })
+  foreach ($b in @($cOff, $cChr, $cDrv, $cAc)) { $b.Add_Click({ $tm.Stop(); $cnt.Text = 'Press Start when ready.' }) }
+  $cnt.Text = 'Starts by itself in 60 seconds with the ticked items.'
+  $tm.Start()
+  [void]$form.ShowDialog()
+  $tm.Stop()
+  $wantOffice = $cOff.Checked; $wantChrome = $cChr.Checked; $wantDrivers = $cDrv.Checked; $wantAC = $cAc.Checked
+} catch {}
+if (-not $wantAC) { $key = '' }
+$list = @(); if ($wantOffice) { $list += $offName }; if ($wantChrome) { $list += 'Chrome' }; if ($wantDrivers -or $wantAC) { $list += 'drivers' }; if ($wantAC) { $list += 'Auto Check' }
+if ($list.Count) { Say ('Doing: ' + ($list -join ', ')) Cyan } else { Say 'Nothing extra chosen.' Cyan }
+
+# ---------------- Chrome ----------------
+if ($wantChrome) {
   Say 'Installing Google Chrome...'
   Start-Process msiexec.exe -ArgumentList @('/i', ('"' + $msi + '"'), '/qn', '/norestart') -Wait
+  # Default browser: Windows applies this policy at the next sign-in; a one-time
+  # task removes the policy (and itself) 10 minutes after a sign-in, so the
+  # customer can still choose another browser.
+  $assoc = Join-Path $S 'chrome-assoc.xml'
+  if (Test-Path $assoc) {
+    $keep = 'C:\Windows\System32\DBDefaultApps.xml'
+    Copy-Item $assoc $keep -Force
+    reg add 'HKLM\SOFTWARE\Policies\Microsoft\Windows\System' /v DefaultAssociationsConfiguration /t REG_SZ /d $keep /f | Out-Null
+    $cmd = 'cmd /c reg delete HKLM\SOFTWARE\Policies\Microsoft\Windows\System /v DefaultAssociationsConfiguration /f & del /f /q ' + $keep + ' & schtasks /Delete /TN DBDefaultBrowserDone /F'
+    schtasks /Create /TN DBDefaultBrowserDone /SC ONLOGON /DELAY 0010:00 /RU SYSTEM /RL HIGHEST /TR $cmd /F | Out-Null
+  }
 }
 
-# 3. Chrome as the default browser. Windows applies this policy at the next
-#    sign-in; a one-time task removes the policy 10 minutes after a sign-in so
-#    the customer can still choose another browser later.
-$assoc = Join-Path $S 'chrome-assoc.xml'
-if (Test-Path $assoc) {
-  $keep = 'C:\Windows\System32\DBDefaultApps.xml'
-  Copy-Item $assoc $keep -Force
-  reg add 'HKLM\SOFTWARE\Policies\Microsoft\Windows\System' /v DefaultAssociationsConfiguration /t REG_SZ /d $keep /f | Out-Null
-  $cmd = 'cmd /c reg delete HKLM\SOFTWARE\Policies\Microsoft\Windows\System /v DefaultAssociationsConfiguration /f & del /f /q ' + $keep + ' & schtasks /Delete /TN DBDefaultBrowserDone /F'
-  schtasks /Create /TN DBDefaultBrowserDone /SC ONLOGON /DELAY 0010:00 /RU SYSTEM /RL HIGHEST /TR $cmd /F | Out-Null
-}
-
-# 4. Internet: the shop Wi-Fi from the pen drive, else LAN / phone hotspot.
+# ---------------- internet (only if something needs it) ----------------
 $wifi = Join-Path $S 'wifi.xml'
 if (Test-Path $wifi) {
   try {
@@ -60,39 +119,44 @@ if (Test-Path $wifi) {
     netsh wlan connect ('name=' + $name) | Out-Null
   } catch {}
 }
-$online = $false
-$waited = 0
-while (-not $online) {
-  try { $null = Invoke-WebRequest -Uri ($Base + '/q/go') -UseBasicParsing -TimeoutSec 8; $online = $true } catch {}
-  if (-not $online) {
-    if ($waited -eq 60) {
-      Say 'No internet yet. Plug in a LAN cable, or connect a phone by USB and turn on USB tethering.' Yellow
-      Say '(If Wi-Fi does not show up at all, its driver is missing - LAN or USB tethering will work.)' Yellow
+if ($wantOffice -or $wantDrivers -or $wantAC) {
+  $online = $false
+  $waited = 0
+  while (-not $online) {
+    try { $null = Invoke-WebRequest -Uri ($Base + '/q/go') -UseBasicParsing -TimeoutSec 8; $online = $true } catch {}
+    if (-not $online) {
+      if ($waited -eq 60) {
+        Say 'No internet yet. Plug in a LAN cable, or connect a phone by USB and turn on USB tethering.' Yellow
+        Say '(If Wi-Fi does not show up at all, its driver is missing - LAN or USB tethering will work.)' Yellow
+      }
+      Start-Sleep 5
+      $waited += 5
     }
-    Start-Sleep 5
-    $waited += 5
   }
+  Say 'Internet OK.' Green
+  # Activate with the Windows key built into the BIOS (if there is one).
+  Start-Process cscript.exe -ArgumentList @('//nologo', (Join-Path $env:SystemRoot 'System32\slmgr.vbs'), '/ato') -WindowStyle Hidden
 }
-Say 'Internet OK.' Green
-# Activate with the Windows key built into the BIOS (if there is one).
-Start-Process cscript.exe -ArgumentList @('//nologo', (Join-Path $env:SystemRoot 'System32\slmgr.vbs'), '/ato') -WindowStyle Hidden
 
-# Microsoft 365 from Microsoft's servers (about 3 GB; not activated -- the customer signs in).
-$odt = Join-Path $S 'office\setup.exe'
-if ((Test-Path $odt) -and (Test-Path (Join-Path $S 'office\office.xml'))) {
-  # Runs on its own while Auto Check starts; it needs its files, so they are
-  # moved out of C:\DBSetup (deleted below) first.
+# ---------------- Microsoft 365 (background; its folder deletes itself after) ----------------
+if ($wantOffice) {
   $ofs = 'C:\ProgramData\DBOfficeSetup'
   New-Item -ItemType Directory -Force -Path $ofs | Out-Null
   Copy-Item (Join-Path $S 'office\*') $ofs -Force
   Say 'Installing Microsoft 365 in the background (10-20 minutes, downloads from Microsoft)...'
-  $cmd = '"' + $ofs + '\setup.exe" /configure office.xml & rd /s /q "' + $ofs + '"'
+  $cmd = '"' + $ofs + '\setup.exe" /configure office.xml & cd /d C:\ & rd /s /q "' + $ofs + '"'
   Start-Process cmd.exe -ArgumentList @('/c', $cmd) -WorkingDirectory $ofs -WindowStyle Hidden
 }
 
-# 5. Start Auto Check with the pen drive's key.
+# The drivers this model needed before (copied from the pen drive's library).
+if (($wantDrivers -or $wantAC) -and (Test-Path (Join-Path $S 'driverlib'))) {
+  Remove-Item 'C:\DBDrivers' -Recurse -Force -ErrorAction SilentlyContinue
+  Move-Item (Join-Path $S 'driverlib') 'C:\DBDrivers' -Force
+}
+
+# ---------------- Auto Check ----------------
 $code = ''
-if ($key) {
+if ($wantAC -and $key) {
   $sn = ''; $mf = ''; $md = ''
   try { $sn = '' + (Get-CimInstance Win32_BIOS).SerialNumber } catch {}
   try { $cs = Get-CimInstance Win32_ComputerSystem; $mf = '' + $cs.Manufacturer; $md = '' + $cs.Model } catch {}
@@ -110,17 +174,15 @@ if ($key) {
   }
 }
 $key = ''
+$body = $null
 
-# The drivers this model needed before (copied from the pen drive's library):
-# Auto Check's maker step installs from here, then deletes it.
-if (Test-Path (Join-Path $S 'driverlib')) {
-  Remove-Item 'C:\DBDrivers' -Recurse -Force -ErrorAction SilentlyContinue
-  Move-Item (Join-Path $S 'driverlib') 'C:\DBDrivers' -Force
-}
+# Nothing from the pen drive stays in C:\DBSetup.
+Set-Location C:\
+Remove-Item $S -Recurse -Force -ErrorAction SilentlyContinue
 
-# After a restart, rejoin this same Auto Check run by itself (at sign-in). The
-# ERP answers a saved or expired run with a script that removes this task.
 if ($code) {
+  # After a restart, rejoin this same run by itself. Saving the run in the ERP
+  # removes this task, the shortcut and every other Auto Check file.
   try {
     $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -ExecutionPolicy Bypass -NoExit -Command "irm ' + $Base + '/q/' + $code + ' | iex"')
     $trg = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
@@ -128,37 +190,33 @@ if ($code) {
     $prn = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest
     Register-ScheduledTask -TaskName 'DB Auto Check' -Action $act -Trigger $trg -Principal $prn -Force | Out-Null
   } catch {}
-}
-
-# 6. Nothing from the pen drive stays on this laptop.
-Set-Location C:\
-Remove-Item $S -Recurse -Force -ErrorAction SilentlyContinue
-
-# 7. A desktop shortcut to reconnect Auto Check after a restart (runs as admin).
-try {
-  $line = 'irm ' + $Base + '/q/go | iex'
-  if ($code) { $line = 'irm ' + $Base + '/q/' + $code + ' | iex' }
-  $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'DB Auto Check.lnk'
-  $sh = New-Object -ComObject WScript.Shell
-  $sc = $sh.CreateShortcut($lnk)
-  $sc.TargetPath = 'powershell.exe'
-  $sc.Arguments = '-NoProfile -ExecutionPolicy Bypass -NoExit -Command "' + $line + '"'
-  $sc.Save()
-  $bytes = [IO.File]::ReadAllBytes($lnk)
-  $bytes[0x15] = $bytes[0x15] -bor 0x20
-  [IO.File]::WriteAllBytes($lnk, $bytes)
-} catch {}
-
-if (-not $code) {
-  Say ''
-  Say 'Could not start Auto Check by itself. Start it on the ERP and type the code here:' Yellow
-  $agent = Invoke-RestMethod -Uri ($Base + '/q/go') -UseBasicParsing
+  try {
+    $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'DB Auto Check.lnk'
+    $sh = New-Object -ComObject WScript.Shell
+    $sc = $sh.CreateShortcut($lnk)
+    $sc.TargetPath = 'powershell.exe'
+    $sc.Arguments = '-NoProfile -ExecutionPolicy Bypass -NoExit -Command "irm ' + $Base + '/q/' + $code + ' | iex"'
+    $sc.Save()
+    $bytes = [IO.File]::ReadAllBytes($lnk)
+    $bytes[0x15] = $bytes[0x15] -bor 0x20
+    [IO.File]::WriteAllBytes($lnk, $bytes)
+  } catch {}
+  Say ('Auto Check ' + $code + ' started - it shows in the ERP under Auto Check (from pen drive).') Green
+  $agent = Invoke-RestMethod -Uri ($Base + '/q/' + $code) -UseBasicParsing
   Invoke-Expression $agent
   return
 }
-Say ('Auto Check ' + $code + ' started - it shows in the ERP under Auto Check (from pen drive).') Green
-$agent = Invoke-RestMethod -Uri ($Base + '/q/' + $code) -UseBasicParsing
-Invoke-Expression $agent
+if ($wantAC) { Say 'Could not start Auto Check by itself. Start it later from the ERP with the usual line.' Yellow }
+
+# ---------------- drivers only (no Auto Check) ----------------
+if ($wantDrivers) {
+  Say 'Installing drivers from Windows Update and the maker (can take 10-30 minutes)...'
+  try { $drv = Invoke-RestMethod -Uri ($Base + '/q/drivers') -UseBasicParsing; Invoke-Expression $drv } catch { Say 'Could not get the driver step - run Windows Update by hand.' Yellow }
+}
+Remove-Item 'C:\DBDrivers' -Recurse -Force -ErrorAction SilentlyContinue
+NoAutoSignIn
+Say ''
+Say 'This laptop is ready. Microsoft 365 may still be installing for a few minutes. You can close this window.' Green
 `
 
 const safe = (base: string) => base.replace(/['"%^&|<>]/g, '')

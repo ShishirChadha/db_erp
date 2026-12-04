@@ -65,6 +65,7 @@ export const CHECKS: CheckDef[] = [
   { key: 'drivers', label: 'All devices working', area: 'Performance', kind: 'auto', platform: 'windows' },
   { key: 'feature_drivers', label: 'Main features have drivers', area: 'Performance', kind: 'auto', platform: 'windows' },
   { key: 'windows_updates', label: 'Windows up to date', area: 'Performance', kind: 'auto', platform: 'windows' },
+  { key: 'office', label: 'Microsoft 365 installed', area: 'Performance', kind: 'auto', platform: 'windows', naLabel: 'Sold without Microsoft 365' },
   { key: 'original_parts', label: 'Original parts check', area: 'Performance', kind: 'auto', platform: 'windows' },
   { key: 'psu', label: 'Power supply stable', area: 'Performance', kind: 'guided', only: 'desktop' },
 

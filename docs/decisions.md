@@ -1480,3 +1480,10 @@ Windows Update had nothing more for the T450s, but Fn+brightness needs Lenovo's 
   - Check again on the driver rows re-runs the maker step (`maker_scan` in the re-read, stored as `background_results.lenovo`). Check again on activation runs `slmgr /ato`.
   - Windows 11 had auto-started BitLocker device encryption with no recovery key saved anywhere. The pen-drive install now blocks it (unattend specialize `PreventDeviceEncryption`), and first sign-in turns it off and activates with the BIOS key.
 
+## 2026-12-04 — Checklist after install, Microsoft 365 in Auto Check, no leftovers
+
+**Owner:** the pen drive is also for plain installs (Windows + Office + Chrome, no Auto Check). Microsoft 365 didn't install on the first laptop and nothing showed why. And because of company contracts, no command, script or key of ours may stay on a laptop.
+- First sign-in opens a WinForms checklist (Microsoft 365 / Chrome / drivers / Auto Check). Everything starts ticked and it runs by itself after 60 seconds. "Drivers" without Auto Check runs `/q/drivers`: the same Windows Update and maker blocks as Auto Check, reporting nothing.
+- "Microsoft 365 installed" QC row: the Collect step reads Click-to-Run, a running DBOffice setup, and the newest ODT log's error lines. Check again installs it in the edition from `options.office_kind` (from the pen drive key). Option 5 on the pen-drive menu installs it too.
+- **No leftovers:** the key, `C:\DBSetup`, `C:\DBDrivers`, the Office setup folder (removed by its own `& rd`), `C:\Windows\Panther\unattend.xml` (Windows keeps the setup answers there, including the DB password and our commands), and automatic sign-in with its stored password. Removed at first sign-in for plain installs, and on Save for Auto Check laptops. **Changed from the morning:** automatic sign-in is now removed, because Windows stores its password in the registry as plain text. The DB account and password 1234 and the shop Wi-Fi still stay, as decided.
+

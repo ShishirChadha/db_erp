@@ -112,6 +112,8 @@ export interface HardwareReport {
   } | null
   /** Display driver state: the Microsoft Basic Display Adapter means no real driver (brightness won't work). */
   display?: { basic_adapter?: boolean | null; brightness_control?: boolean | null }
+  /** Microsoft 365 (Click-to-Run). */
+  office?: { installed?: boolean; installing?: boolean; version?: string | null; products?: string | null; error?: string | null }
   os?: { caption?: string; version?: string; build?: string; display_version?: string; edition?: string; arch?: string; install_date?: string }
   activation?: { licensed?: boolean | null; oem_key_in_bios?: boolean | null }
   join?: {
@@ -233,7 +235,7 @@ export interface InteractiveResults {
   usb_ports_declared?: number | null
   // A request for the script on the laptop (e.g. step the brightness). The
   // script remembers the last `at` it ran, so this is never cleared.
-  command?: { name: 'brightness_sweep' | 'recheck' | 'lenovo_install' | 'fix'; at: string; scan_updates?: boolean; install_drivers?: boolean; maker?: boolean; activate?: boolean; ids?: string[] } | null
+  command?: { name: 'brightness_sweep' | 'recheck' | 'lenovo_install' | 'fix'; at: string; scan_updates?: boolean; install_drivers?: boolean; maker?: boolean; activate?: boolean; install_office?: 'home' | 'business'; ids?: string[] } | null
   finished?: boolean
 }
 
@@ -254,6 +256,8 @@ export interface SessionOptions {
   usb_key_id?: string
   usb_serial?: string
   usb_purpose?: 'entry' | 'check' | 'troubleshoot'
+  /** Microsoft 365 edition for Check again on "Microsoft 365 installed" (from the pen drive). */
+  office_kind?: 'home' | 'business' | null
   /** Pen drive "just check": looked at only, never stocked in (unless switched). */
   check_only?: boolean
   /** Pen-drive Troubleshoot: apply the safe fixes by itself (isAutoSafeFix). */
