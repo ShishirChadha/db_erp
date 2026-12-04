@@ -27,6 +27,11 @@ $key = ''
 $kf = Join-Path $S 'key.txt'
 if (Test-Path $kf) { $key = ('' + (Get-Content $kf -TotalCount 1)).Trim().ToUpper(); Remove-Item $kf -Force -ErrorAction SilentlyContinue }
 
+# No automatic drive encryption: with a local account its recovery key is saved
+# nowhere (unattend.xml blocks it too; this catches one that started anyway).
+reg add 'HKLM\SYSTEM\CurrentControlSet\Control\BitLocker' /v PreventDeviceEncryption /t REG_DWORD /d 1 /f | Out-Null
+try { $bl = Get-BitLockerVolume -MountPoint 'C:' -ErrorAction Stop; if ("$($bl.VolumeStatus)" -ne 'FullyDecrypted') { Disable-BitLocker -MountPoint 'C:' | Out-Null } } catch {}
+
 # 1. Chrome (offline installer).
 $msi = Join-Path $S 'chrome.msi'
 if (Test-Path $msi) {
@@ -69,6 +74,8 @@ while (-not $online) {
   }
 }
 Say 'Internet OK.' Green
+# Activate with the Windows key built into the BIOS (if there is one).
+Start-Process cscript.exe -ArgumentList @('//nologo', (Join-Path $env:SystemRoot 'System32\slmgr.vbs'), '/ato') -WindowStyle Hidden
 
 # Microsoft 365 from Microsoft's servers (about 3 GB; not activated -- the customer signs in).
 $odt = Join-Path $S 'office\setup.exe'

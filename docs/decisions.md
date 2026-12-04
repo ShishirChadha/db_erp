@@ -1475,4 +1475,8 @@ Windows Update had nothing more for the T450s, but Fn+brightness needs Lenovo's 
 - **Rejoin:** a logon task re-runs the run's own line. The ERP answers a *saved* run's line with the cleanup script, and an *expired* one with just the task removal. The live loop now tells "saved" from "expired" by the 410 body.
 - **Cleanup** removes only what Auto Check or the pen drive created. Owner decision: the DB account/sign-in and the shop Wi-Fi stay. The Office setup folder and the rejoin task wait if Microsoft 365 is still installing.
 - **Same day, option 4 "Restart from this pen drive".** It's a one-time `bcdedit /set {fwbootmgr} bootsequence` to the firmware's USB entry (matched by the stick's name, else any USB entry, never a network one), with `shutdown /r /o` (Use a device) as the fallback. It never edits BIOS settings through the makers' management interfaces, which would be permanent and blocked by BIOS passwords.
+- **Same day, from the first real laptop (HP 830 G7, run RSA5WZ).**
+  - The HP step failed with "no update list for 8723" although HP has 24H2/23H2/22H2 catalogs. The likeliest cause: the Wi-Fi went down while Windows Update replaced its driver, and every download error was reported as "no list". The maker step now waits for DNS of the maker host (up to 3 minutes) and reports network errors as such.
+  - Check again on the driver rows re-runs the maker step (`maker_scan` in the re-read, stored as `background_results.lenovo`). Check again on activation runs `slmgr /ato`.
+  - Windows 11 had auto-started BitLocker device encryption with no recovery key saved anywhere. The pen-drive install now blocks it (unattend specialize `PreventDeviceEncryption`), and first sign-in turns it off and activates with the BIOS key.
 

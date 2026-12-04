@@ -401,3 +401,18 @@ Making a pen drive takes the Windows files from the fastest source first (the co
   decision); the customer changes them. If the laptop is off at Save, it cleans
   up at the next sign-in.
 
+**Check again on the driver rows (2026-12-04, later):** besides re-reading the
+laptop and Windows Update drivers, it re-runs the maker's own catalog
+(Lenovo/HP/Dell) and installs its drivers, which takes 5–15 minutes. Its results
+replace an earlier failed maker step on the review screen. Before asking the
+maker, the step waits up to 3 minutes for the internet, because Windows Update
+often swaps the Wi-Fi driver just before. If it still can't reach the maker, it
+says "no internet" instead of "no update list". **Check again on Windows
+activated** runs activation with the key built into the BIOS.
+
+**Drive encryption:** clean Windows 11 installs switch on device encryption by
+themselves, and with the local DB account the recovery key is saved nowhere. The
+pen drive's install blocks it (`PreventDeviceEncryption`), and the first sign-in
+turns it off if it started anyway. First sign-in also activates Windows with the
+BIOS key once online.
+

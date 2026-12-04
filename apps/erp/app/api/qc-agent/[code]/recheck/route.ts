@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase/service'
 import { liveSessionByCode, readJsonLimited } from '@/lib/qc-agent/session'
 import { cleanSerial } from '@/lib/qc-agent/parse'
+import { recordInstalledDrivers } from '@/lib/qc-agent/driver-library'
 
 // POST -- fresh hardware facts after a "Check again" from the ERP (code-gated,
 // like /report). Unlike /report it replaces ONLY hardware_report: the finished
@@ -26,9 +27,18 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ cod
     return NextResponse.json({ error: 'This is a different machine from the one this check started on.' }, { status: 409 })
   }
 
+  // A "Check again" on the driver rows also re-ran the maker's catalog: that
+  // result replaces the background one (the engineer's own install is kept),
+  // and drivers it installed OK go into the driver library.
+  const { maker_scan: makerScan, ...report } = parsed.body as Record<string, any>
+  const update: Record<string, unknown> = { hardware_report: { ...report, rechecked_at: new Date().toISOString(), recheck_for: cmd.at } }
+  if (makerScan && typeof makerScan === 'object' && !Array.isArray(makerScan)) {
+    update.background_results = { ...(row.background_results || {}), lenovo: makerScan }
+    await recordInstalledDrivers(makerScan.vendor, makerScan.mt, makerScan.model, makerScan.results).catch(() => 0)
+  }
   const { error } = await supabaseAdmin
     .from('qc_agent_sessions')
-    .update({ hardware_report: { ...parsed.body, rechecked_at: new Date().toISOString(), recheck_for: cmd.at } })
+    .update(update)
     .eq('id', row.id)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   return NextResponse.json({ ok: true })

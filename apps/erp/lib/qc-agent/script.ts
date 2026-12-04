@@ -820,6 +820,17 @@ $lenScan = {
       if ($mode -eq 'selected' -and (@($pick) -contains $item.id)) { return $true }
       return $false
     }
+    # This step can follow Windows Update replacing the network driver: give the
+    # connection up to 3 minutes to come back before asking the maker.
+    $mkHost = $null
+    if ($man -match 'LENOVO') { $o.vendor = 'lenovo'; $mkHost = 'download.lenovo.com' }
+    elseif ($man -match '^HP|Hewlett') { $o.vendor = 'hp'; $mkHost = 'hpia.hpcloud.hp.com' }
+    elseif ($man -match 'Dell') { $o.vendor = 'dell'; $mkHost = 'downloads.dell.com' }
+    if ($mkHost) {
+      $netOk = $false
+      for ($w = 0; $w -lt 36; $w++) { try { [void][Net.Dns]::GetHostAddresses($mkHost); $netOk = $true; break } catch { Start-Sleep -Seconds 5 } }
+      if (-not $netOk) { $o.error = 'no internet - could not reach ' + $mkHost + '. Connect the laptop, then press Check again'; return $o }
+    }
     $todo = @()
 
     if ($man -match 'LENOVO') {
@@ -902,11 +913,13 @@ $lenScan = {
       $rels = @($dv)
       if ($osv -eq '11.0') { $rels += @('24h2', '23h2', '22h2', '21h2') } else { $rels += @('22h2', '21h2', '21h1', '2009') }
       $x = $null
+      $netErr = $null
       foreach ($rel in ($rels | Where-Object { $_ } | Select-Object -Unique)) {
         $u = 'https://hpia.hpcloud.hp.com/ref/' + $board + '/' + $board + '_64_' + $osv + '.' + $rel + '.cab'
-        try { $x = CabXml $u ('hp_' + $rel) } catch { $x = $null }
+        try { $x = CabXml $u ('hp_' + $rel) } catch { $x = $null; if ("$($_.Exception.Message)" -notmatch '404') { $netErr = "$($_.Exception.Message)" } }
         if ($x) { $o.catalog = $u; break }
       }
+      if (-not $x -and $netErr) { $o.error = 'could not download HP' + "'" + 's update list (' + $netErr + '). Press Check again when the internet works'; return $o }
       if (-not $x) { $o.error = 'HP has no update list for this model (' + $o.mt + ')'; return $o }
       $osTag = 'WT64_' + $dv.ToUpper()
       if ($osv -eq '11.0') { $osTag = 'W11_' + $dv.ToUpper() }
@@ -1439,8 +1452,20 @@ try {
           if ($resp.command.install_drivers) { Say '  Installing missing drivers from Windows Update (a few minutes)...' } else { Say '  Searching Windows Update again (1-2 minutes)...' }
           $scan = & $wuScan ([bool]$resp.command.install_drivers)
         }
+        # The maker's own drivers too (Lenovo / HP / Dell catalog; never BIOS/firmware).
+        $mk = $null
+        if ($resp.command.maker -and $isAdmin) {
+          Say '  Checking the maker' + "'" + 's own drivers and installing missing ones (can take 5-15 minutes)...'
+          $mk = & $lenScan 'drivers' $null $Base $Code
+        }
+        # Activation with the key built into the BIOS.
+        if ($resp.command.activate -and $isAdmin) {
+          Say '  Activating Windows...'
+          & cscript.exe //nologo (Join-Path $env:SystemRoot 'System32\slmgr.vbs') /ato | Out-Null
+        }
         Collect | Out-Null
         if ($scan) { $holder.r.windows_update_scan = $scan }
+        if ($mk) { $holder.r.maker_scan = $mk }
         $rc = Post ('/api/qc-agent/' + $Code + '/recheck') $holder.r
         if ($rc -and $rc.ok) { Say '  Re-checked. The ERP screen updates in a moment.' Green; if ($holder.r.battery) { $r = $holder.r } }
       }

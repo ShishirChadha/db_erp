@@ -33,6 +33,13 @@ ${comp('Microsoft-Windows-Deployment', [
   '          <Order>1</Order>',
   '          <Path>reg add HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\OOBE /v BypassNRO /t REG_DWORD /d 1 /f</Path>',
   '        </RunSynchronousCommand>',
+  // Windows 11 switches on drive encryption by itself on a clean install, and
+  // with a local account the recovery key is saved nowhere -- a customer could
+  // be locked out. Stop it before it starts.
+  '        <RunSynchronousCommand wcm:action="add">',
+  '          <Order>2</Order>',
+  '          <Path>reg add HKLM\\SYSTEM\\CurrentControlSet\\Control\\BitLocker /v PreventDeviceEncryption /t REG_DWORD /d 1 /f</Path>',
+  '        </RunSynchronousCommand>',
   '      </RunSynchronous>',
 ].join('\n'))}
 ${INTL}

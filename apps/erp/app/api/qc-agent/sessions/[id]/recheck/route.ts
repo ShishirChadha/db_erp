@@ -27,7 +27,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   // "All devices working": also install the drivers Windows Update offers
   // (never firmware), when this check has driver installs switched on.
   const installDrivers = (body?.key === 'drivers' || body?.key === 'feature_drivers') && row.options?.install_drivers !== false
-  const command = scanUpdates ? { name: 'recheck' as const, at, scan_updates: true, install_drivers: installDrivers } : { name: 'recheck' as const, at }
+  // ...and then the maker's own catalog (Lenovo / HP / Dell drivers), and
+  // "Windows activated" tries activation with the key in the BIOS.
+  const command = scanUpdates
+    ? { name: 'recheck' as const, at, scan_updates: true, install_drivers: installDrivers, maker: installDrivers }
+    : { name: 'recheck' as const, at, ...(body?.key === 'activation' ? { activate: true } : {}) }
   const interactive = { ...(row.interactive_results || {}), command }
   const { error } = await supabaseAdmin.from('qc_agent_sessions').update({ interactive_results: interactive }).eq('id', row.id)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
