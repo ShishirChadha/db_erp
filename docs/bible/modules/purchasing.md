@@ -9,7 +9,7 @@ sources:
   - apps/erp/app/api/purchase-orders/**
   - apps/erp/app/api/purchase-invoices/**
   - apps/erp/lib/purchase-utils.ts
-updated: 2026-11-23
+updated: 2026-12-04
 ---
 
 ## What this covers
@@ -65,6 +65,19 @@ PO will ever exist. A laptop we sold and took back keeps needing its original
 purchase PO as usual: that PO's price is `cost_price` for its first sale, and
 it never overwrites the trade-in value used for the next one. See
 **take-a-trade-in**.
+
+## A bill booked by DB (2026-12-04)
+
+The owner can send DB a vendor's bill (PDF or photo). On his tap she runs the
+same chain a person would:
+1. register the vendor if new
+2. create SKUs for new accessories
+3. receive the quantity items
+4. make one PO (laptops must already be in stock by serial)
+5. record its Purchase Invoice with the bill attached
+
+All of it runs with his own session. See **assistant** → *Purchase bills*.
+Purchase Invoices now also accept a GST total of 0, for non-GST bills.
 
 ## Related
 
