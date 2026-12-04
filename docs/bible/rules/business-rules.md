@@ -155,7 +155,13 @@ per model on the office server and carried by pen drives. Only the makers' own
 download hosts are accepted, the server re-downloads and verifies each file
 itself, and every laptop re-checks it against the maker's catalog before
 installing. When a run is saved, the laptop removes the hidden Auto Check items
-(not the DB account, its sign-in or the shop Wi-Fi). See **auto-check**.
+(not the DB account or the shop Wi-Fi). See **auto-check**.
+
+**No leftovers on a sold laptop (2026-12-04):** no script, key or command of ours
+may stay on a laptop (company contracts, data security). The pen drive's first
+sign-in, or the cleanup on Save, removes the key, the setup, driver and Office
+folders, Windows' saved setup answers and automatic sign-in. Only the DB account
+and the shop Wi-Fi stay. See **pen-drive**.
 
 **Firmware is never flashed without a person (2026-12-01):** Auto Check installs
 missing drivers (Windows Update, and the maker's own catalog on Lenovo, HP and
