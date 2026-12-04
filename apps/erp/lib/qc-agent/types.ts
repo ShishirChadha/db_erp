@@ -128,7 +128,7 @@ export interface HardwareReport {
     mdm_enrollments?: number | null
     autopilot_tenant?: string | null
   }
-  bitlocker?: { protection_on?: boolean | null; volume_status?: string | null; percent?: number | null } | null
+  bitlocker?: { protection_on?: boolean | null; volume_status?: string | null; percent?: number | null; off_error?: string | null } | null
   tpm?: { present?: boolean | null; ready?: boolean | null; version?: string | null } | null
   secure_boot?: boolean | null
   bios_password?: { source?: 'lenovo' | 'hp' | 'dell' | null; set?: boolean | null; detail?: string | null }

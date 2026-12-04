@@ -276,6 +276,14 @@ if ($wi -and $wi -match '(?m)^\s*State\s*:\s*connected') {
   $m = [regex]::Match($wi, '(?m)^\s*SSID\s*:\s*(.+)$'); if ($m.Success) { $r.wifi_ssid = $m.Groups[1].Value.Trim() }
   $m2 = [regex]::Match($wi, '(?m)^\s*Signal\s*:\s*(\d+)%'); if ($m2.Success) { $r.wifi_connected_signal = [int]$m2.Groups[1].Value }
 }
+# Same Windows builds block "show interfaces" too without Location: Windows'
+# network profile still says which network the Wi-Fi adapter is on.
+if (-not $r.wifi_connected) {
+  foreach ($wa in @($r.net | Where-Object { $_.media -eq 'wifi' -and $_.status -eq 'Up' })) {
+    $np = Q { Get-NetConnectionProfile -InterfaceAlias $wa.name -ErrorAction Stop | Select-Object -First 1 }
+    if ($np -and "$($np.IPv4Connectivity)$($np.IPv6Connectivity)" -match 'Internet|LocalNetwork') { $r.wifi_connected = $true; $r.wifi_ssid = "$($np.Name)" }
+  }
+}
 
 # Battery: three sources, best first, so one failing (it did on Lenovo T450s
 # with Windows 10) doesn't leave the capacity blank:
@@ -1416,9 +1424,22 @@ function DriveEncryptionOff {
   if (-not $blv) { return }
   $vs = "$($blv.VolumeStatus)"
   Q { & reg.exe add 'HKLM\SYSTEM\CurrentControlSet\Control\BitLocker' /v PreventDeviceEncryption /t REG_DWORD /d 1 /f | Out-Null }
-  if ($vs -ne 'FullyDecrypted' -and $vs -ne 'DecryptionInProgress') {
-    Say '  Turning off drive encryption (BitLocker) - it finishes by itself in the background...'
-    Q { Disable-BitLocker -MountPoint $env:SystemDrive | Out-Null }
+  if ($vs -eq 'FullyDecrypted' -or $vs -eq 'DecryptionInProgress') { return }
+  Say '  Turning off drive encryption (BitLocker) - it finishes by itself in the background...'
+  $err = $null
+  try { Disable-BitLocker -MountPoint $env:SystemDrive -ErrorAction Stop | Out-Null } catch { $err = $_.Exception.Message }
+  Start-Sleep -Seconds 3
+  $now = "$((Q { Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop }).VolumeStatus)"
+  if ($now -ne 'DecryptionInProgress' -and $now -ne 'FullyDecrypted') {
+    # Fallback: Windows' own command-line tool.
+    $out = (& manage-bde.exe -off $env:SystemDrive 2>&1 | Out-String).Trim()
+    Start-Sleep -Seconds 3
+    $now = "$((Q { Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop }).VolumeStatus)"
+    if ($now -ne 'DecryptionInProgress' -and $now -ne 'FullyDecrypted') {
+      $script:blOffError = ('' + $err + ' | manage-bde: ' + $out)
+      if ($script:blOffError.Length -gt 400) { $script:blOffError = $script:blOffError.Substring(0, 400) }
+      Say ('  Could not turn drive encryption off: ' + $script:blOffError) Yellow
+    }
   }
 }
 if ($Decrypt) { DriveEncryptionOff }
@@ -1539,6 +1560,7 @@ try {
           & cscript.exe //nologo (Join-Path $env:SystemRoot 'System32\slmgr.vbs') /ato | Out-Null
         }
         Collect | Out-Null
+        if ($script:blOffError -and $holder.r.bitlocker) { $holder.r.bitlocker.off_error = $script:blOffError }
         if ($scan) { $holder.r.windows_update_scan = $scan }
         if ($mk) { $holder.r.maker_scan = $mk }
         $rc = Post ('/api/qc-agent/' + $Code + '/recheck') $holder.r
