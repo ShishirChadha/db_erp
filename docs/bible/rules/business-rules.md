@@ -7,7 +7,7 @@ routes: []
 keywords: [rules, policy, invariant, must not, redaction, cost price, vendor, margin, approval, employee entry, immediately real, numbering, appointment number generation]
 sources:
   - CLAUDE.md
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 ## Entries are immediately real — there is no owner-approval gate
@@ -149,6 +149,13 @@ non-owner merge, and it is limited to the SKU that run matched.
 saves stock or QC. Keys are per stick, revocable, and stored hashed. A pen-drive
 troubleshoot run applies only the safe fixes by itself; network reset and
 Windows updates still need the Fix button. See **pen-drive**.
+
+**Driver library (2026-12-04):** maker drivers a laptop installed OK are kept
+per model on the office server and carried by pen drives. Only the makers' own
+download hosts are accepted, the server re-downloads and verifies each file
+itself, and every laptop re-checks it against the maker's catalog before
+installing. When a run is saved, the laptop removes the hidden Auto Check items
+(not the DB account, its sign-in or the shop Wi-Fi). See **auto-check**.
 
 **Firmware is never flashed without a person (2026-12-01):** Auto Check installs
 missing drivers (Windows Update, and the maker's own catalog on Lenovo, HP and
