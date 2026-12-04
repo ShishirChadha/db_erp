@@ -20,6 +20,7 @@ import { TAP_ONLY_KINDS, ALWAYS_TAP_KINDS } from './approval'
 import { prepareStockIn, prepareAccessoryIn, STOCK_TYPES, BUYERS, PAY_ACCOUNTS } from './stock-in'
 import { prepareTradeIn } from './trade-in'
 import { prepareCustomerReturn, REFUND_ACCOUNTS } from './customer-return'
+import { preparePurchaseBill, executePurchaseBill, PURCHASE_BUYERS, type PurchaseBillInput } from './purchase-bill'
 import { ID_PROOF_TYPES } from '@/lib/trade-ins'
 import {
   ALL_READ_MODULES, type ReadModule, stockOverview, soldStock, salesReport, paymentsDue, customerHistory,
@@ -50,7 +51,7 @@ const ADDRESS_FIELDS = {
 
 export interface PendingAction {
   id: string
-  kind: RouteKey | 'customer' | 'customer_address' | 'note' | 'merge_expense_types' | 'enable_skill'
+  kind: RouteKey | 'customer' | 'customer_address' | 'purchase_bill' | 'note' | 'merge_expense_types' | 'enable_skill'
   body: any
   // Done just before the route call on confirm (e.g. create the new expense type).
   prepare?: { new_expense_type?: { value: string; owner_only: boolean }; reactivate_type_id?: string }
@@ -65,6 +66,8 @@ export interface ToolContext {
   turn: number
   pending: PendingAction | null
   db: { profileId: string; sessionId: string }
+  // The owner's own session from the current request (purchase bills only).
+  ownerAuth?: { token: string; sessionId: string } | null
   modules?: readonly ReadModule[] // read modules switched on; omitted = all
   skills?: readonly WriteSkill[] // write skills switched on; omitted = all
   // The owner's approval in his latest message, checked in code (approval.ts):
@@ -318,6 +321,30 @@ const S = {
     refund_account: z.enum(REFUND_ACCOUNTS).nullish().describe('Account the refund is paid from.'),
     notes: z.string().nullish(),
   }),
+  propose_purchase_bill: z.object({
+    attachment_ref: z.string().nullish().describe('The file ref from his message ("file ref: assistant-attachments/...").'),
+    vendor: z.object({
+      name: z.string().describe('The SELLER on the bill (not Digitalbluez/Techtenth).'),
+      gstin: z.string().nullish(), phone: z.string().nullish(), email: z.string().nullish(),
+      address_line1: z.string().nullish(), address_line2: z.string().nullish(), city: z.string().nullish(), pincode: z.string().nullish(),
+    }),
+    invoice_number: z.string(),
+    invoice_date: z.string().describe('YYYY-MM-DD, as printed.'),
+    buyer: z.enum(PURCHASE_BUYERS).describe('Who the bill is made out to ("Billed to").'),
+    lines: z.array(z.object({
+      sku_id: z.string().nullish().describe('From find_products, when the item is in the catalogue.'),
+      new_item: z.object({
+        brand: z.string().nullish(), item_name: z.string().describe('Short name, e.g. "UPS 3KVA Online".'),
+        description: z.string().describe('Full name, e.g. "Microtek 3 KVA (IB) Online Max+ UPS".'), hsn_code: z.string().nullish(),
+      }).nullish().describe('Only for an accessory/quantity item NOT in the catalogue. Never for a laptop/desktop.'),
+      serial_numbers: z.array(z.string()).nullish().describe('Laptops/desktops: one per unit (must already be in stock). Others: optional, noted.'),
+      quantity: z.number(),
+      unit_price: z.number().describe('Per unit, BEFORE GST, as on the bill.'),
+      gst_rate: z.number().describe('Total GST % (CGST+SGST or IGST), e.g. 18.'),
+    })),
+    bill_totals: z.object({ taxable: z.number().nullish(), gst: z.number().nullish(), grand: z.number().nullish() }).nullish().describe('As printed, to cross-check.'),
+    payment_status: z.enum(['pending', 'paid']).nullish().describe('Default pending, unless he says it is paid.'),
+  }),
   remember_word: z.object({
     word: z.string().describe('The name exactly as he says/spells it, e.g. "Eatfit".'),
     heard_as: z.array(z.string()).describe('What the recogniser wrote instead, e.g. ["8 feet", "eat fit"].'),
@@ -418,6 +445,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   propose_sale: 'Prepare a sale (moves stock when confirmed). Returns warnings you must raise. Nothing is saved yet. For an upgrade where the customer gives an old laptop towards this one, add trade_in (one card saves both).',
   propose_trade_in: 'Trade-in against a sale ALREADY saved: the customer\'s old laptop taken back as part-payment (upgrade). For a new sale use propose_sale with trade_in instead. The old laptop\'s own sale stays; it goes back into stock with the trade-in value as its cost.',
   propose_customer_return: 'A customer gives back a laptop/desktop we sold and does not take another unit: it comes back to QC pending (stock +1), the sale is cancelled, and a refund or credit note is recorded if money was paid. Not for a warranty swap (replacement job) or an upgrade (trade-in). Nothing is saved yet.',
+  propose_purchase_bill: 'Book a vendor\'s purchase bill (PDF or photo he sent) in one go: registers the vendor if new, creates SKUs for accessories not in the catalogue, stocks in the quantity items, makes the PO and records the Purchase Invoice with the bill attached. Laptops/desktops on it must already be in stock by serial. Shows a card that only his tap on Confirm saves.',
   remember_word: 'Call it every time he corrects a name you misheard or got wrong (a shop, app, brand, person). Saves it with what the recogniser wrote instead, so you read it right from now on. Saves at once (it only affects how you hear him); he can remove it in Settings.',
   enable_skill: 'One of your abilities is switched off and Shishir just asked for something that needs it: ask him to allow it. Shows an Allow card; only his tap on it switches the skill on (a spoken yes is not enough). Then carry on with what he asked.',
   propose_repair_job: 'Prepare a repair job. Nothing is saved yet.',
@@ -454,6 +482,7 @@ const TOOL_SKILL: Partial<Record<ToolName, WriteSkill>> = {
   propose_stock_in: 'stock_in', propose_accessory_in: 'stock_in',
   propose_trade_in: 'trade_in',
   propose_customer_return: 'return',
+  propose_purchase_bill: 'purchase',
 }
 
 const toolDef = (name: ToolName): Anthropic.Beta.BetaTool => ({
@@ -536,6 +565,11 @@ export async function runTool(name: string, rawInput: unknown, ctx: ToolContext)
       case 'propose_trade_in': return proposeTradeIn(input, ctx)
       case 'propose_customer_return': return proposeCustomerReturn(input, ctx)
       case 'enable_skill': return proposeEnableSkill(input, ctx)
+      case 'propose_purchase_bill': {
+        const prep = await preparePurchaseBill(input as PurchaseBillInput)
+        if ('error' in prep) return { result: prep.error, isError: true }
+        return park('purchase_bill', prep.body, `Purchase bill ${prep.body.invoice_number}`, prep.summary, prep.warnings, ctx)
+      }
       case 'remember_word': {
         const s = await getAssistantSettings()
         const vocabulary = cleanVocabulary([...s.vocabulary, { word: input.word, heard_as: input.heard_as }])
@@ -1061,6 +1095,20 @@ async function confirmPending(actionId: string, ctx: ToolContext): Promise<ToolO
   }
   if (p.prepare?.reactivate_type_id) await supabaseAdmin.from('custom_options').update({ is_active: true }).eq('id', p.prepare.reactivate_type_id)
 
+  if (p.kind === 'purchase_bill') {
+    if (!ctx.ownerAuth?.token) return { result: 'This needs his own login: ask him to tap Confirm on the card in the ERP.', isError: true }
+    const out = await executePurchaseBill(p.body, ctx.ownerAuth)
+    await logAuditEvent({
+      actor: { id: ctx.ownerId, email: ctx.ownerEmail || 'owner', role: 'owner' },
+      actionType: 'create', module: 'purchase_orders', tableName: 'purchase_orders', recordLabel: `${p.body.vendor.name} bill ${p.body.invoice_number}${out.po_number ? ` (${out.po_number})` : ''}`,
+      metadata: { via: 'assistant', booked_by: DB_DISPLAY_NAME, done: out.done, error: out.error || null },
+    })
+    if (!out.ok) {
+      return { result: `Stopped: ${out.error}. Already done: ${out.done.length ? out.done.join('; ') : 'nothing'}. Tell him plainly what was done and what wasn't; the rest can be finished on the Purchase Orders page.`, isError: true, pending: null }
+    }
+    return { result: { saved: true, po_number: out.po_number, done: out.done }, pending: null, card: { type: 'done', title: `${out.po_number}: bill ${p.body.invoice_number} booked`, detail: out.done.join(' · '), link: '/dashboard/purchase-orders' } }
+  }
+
   if (p.kind === 'customer_address') {
     const { customer_id, customer_name, changes, before } = p.body
     const { error } = await supabaseAdmin.from('customers').update(changes).eq('id', customer_id)
@@ -1135,7 +1183,7 @@ async function confirmPending(actionId: string, ctx: ToolContext): Promise<ToolO
     return { result: `The ERP refused it (${res.status}): ${res.data?.error || 'unknown error'}. Nothing was saved. Tell the owner plainly and ask how to fix it.`, isError: true }
   }
   const d = res.data || {}
-  const titles: Record<RouteKey, string> = {
+  const titles: Partial<Record<RouteKey, string>> = {
     sales_document: `${d.doc_type === 'quotation' ? 'Quotation' : 'PI'} ${d.document_number || ''} created`,
     expense: 'Expense recorded',
     sale: 'Sale recorded',
@@ -1154,7 +1202,7 @@ async function confirmPending(actionId: string, ctx: ToolContext): Promise<ToolO
         : p.kind === 'customer_return' ? 'Tell him it is done: unit back in QC pending, sale cancelled, refund or credit recorded. If you warned about an invoice, remind him once.' : undefined,
     },
     pending: null,
-    card: { type: 'done', title: titles[p.kind as RouteKey], detail: p.summary, ...(p.kind === 'trade_in' && d.id ? { link: `/dashboard/trade-ins/${d.id}/slip` } : {}) },
+    card: { type: 'done', title: titles[p.kind as RouteKey] || 'Saved', detail: p.summary, ...(p.kind === 'trade_in' && d.id ? { link: `/dashboard/trade-ins/${d.id}/slip` } : {}) },
   }
 }
 

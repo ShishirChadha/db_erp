@@ -89,7 +89,8 @@ export async function POST(req: NextRequest) {
   } = body
 
   // Basic validation
-  if (!po_id || !invoice_number || !invoice_date || !total_amount || !gst_total || !grand_total) {
+  // gst_total may be 0 (a non-GST bill); only a missing value is an error.
+  if (!po_id || !invoice_number || !invoice_date || total_amount == null || gst_total == null || !grand_total) {
     return NextResponse.json(
       { error: 'Missing required fields: po_id, invoice_number, invoice_date, total_amount, gst_total, grand_total' },
       { status: 400 }

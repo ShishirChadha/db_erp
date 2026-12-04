@@ -11,7 +11,7 @@ sources:
   - apps/erp/app/dashboard/purchase-invoices/[id]/page.tsx
   - apps/erp/app/api/purchase-invoices/route.ts
   - apps/erp/app/api/purchase-invoices/[id]/route.ts
-updated: 2026-09-16
+updated: 2026-12-04
 ---
 
 ## What this is
@@ -69,6 +69,18 @@ Vendor payments are **not** recorded per-invoice — they're recorded once
 against the PO itself (`AddVendorPaymentDialog`, same component the PO detail
 page uses) and the invoice detail page just displays that same PO-level
 ledger filtered to its `po_id`.
+
+## Zero-GST bills, and DB booking a bill (2026-12-04)
+
+A non-GST bill has a GST total of 0. The route now accepts that (only a
+*missing* figure is an error). Before this, a ₹0 GST total was refused as
+"missing".
+
+The owner can also send DB the vendor's bill (PDF or photo). With the
+*Purchase bills* skill on, she reads it and shows one card. On his tap she
+registers the vendor if new, stocks in the items, creates the PO, and records
+this Purchase Invoice through this same route, with the bill attached under
+`purchase-invoices/<PO>/`. See **assistant** → *Purchase bills*.
 
 ## Common mix-ups
 

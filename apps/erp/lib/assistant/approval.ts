@@ -31,4 +31,4 @@ export function isPlainYes(text: string, callMe = ''): boolean {
 export const TAP_ONLY_KINDS = new Set(['sale', 'expense', 'trade_in', 'customer_return'])
 // Kinds that always need the Confirm tap, whatever that setting says: giving DB
 // a new power is never done on a spoken (possibly misheard) yes.
-export const ALWAYS_TAP_KINDS = new Set(['enable_skill'])
+export const ALWAYS_TAP_KINDS = new Set(['enable_skill', 'purchase_bill'])

@@ -53,7 +53,14 @@ export async function runAssistantTurn(params: {
   // A photo he attached (label, screenshot, invoice), already resized by the
   // panel. Sent to the model this turn only; the saved conversation keeps just
   // "[photo]" so it is never stored and later turns don't pay for it again.
-  image?: { data: string; media_type: 'image/jpeg' | 'image/png' | 'image/webp' } | null
+  // A PDF (a vendor's bill) arrives the same way, as a document block.
+  image?: { data: string; media_type: 'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf' } | null
+  // Where the turn route stored that file (private bucket), so a purchase
+  // bill can be attached to its Purchase Invoice in a later step.
+  attachmentRef?: string | null
+  // The owner's own session from this request: owner-only steps (a purchase
+  // bill's vendor/PO/invoice) run with it on his Confirm tap, never with DB's.
+  ownerAuth?: { token: string; sessionId: string } | null
   emit: (e: TurnEvent) => void
 }) {
   const { owner, db, emit } = params
@@ -83,12 +90,15 @@ export async function runAssistantTurn(params: {
       : params.voiceIssue === 'failed'
         ? ' | your last reply was silent on his device: it could not play the sound'
         : ''
-  const userText = `[${weekday}, ${today} | ${how}${params.interrupted ? ' | he stopped your last reply midway; he did not hear all of it' : ''}${voiceNote}${params.image ? ' | he attached a photo' : ''}${pending ? ` | pending action ${pending.id}: ${pending.summary.replace(/\n/g, '; ')}` : ''}]\n${params.image ? '[photo] ' : ''}${params.text}`
+  const userText = `[${weekday}, ${today} | ${how}${params.interrupted ? ' | he stopped your last reply midway; he did not hear all of it' : ''}${voiceNote}${params.image ? ` | he attached a ${params.image.media_type === 'application/pdf' ? 'PDF' : 'photo'}${params.attachmentRef ? ` (file ref: ${params.attachmentRef})` : ''}` : ''}${pending ? ` | pending action ${pending.id}: ${pending.summary.replace(/\n/g, '; ')}` : ''}]\n${params.image ? '[photo] ' : ''}${params.text}`
   const userIndex = messages.length
   messages.push({
     role: 'user',
     content: params.image
-      ? [{ type: 'image', source: { type: 'base64', media_type: params.image.media_type, data: params.image.data } }, { type: 'text', text: userText }]
+      ? [params.image.media_type === 'application/pdf'
+          ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: params.image.data } }
+          : { type: 'image', source: { type: 'base64', media_type: params.image.media_type, data: params.image.data } },
+        { type: 'text', text: userText }]
       : userText,
   })
 
@@ -168,7 +178,7 @@ export async function runAssistantTurn(params: {
       const results: Anthropic.Beta.BetaToolResultBlockParam[] = []
       for (const use of toolUses) {
         emit({ type: 'status', tool: use.name })
-        const outcome = await runTool(use.name, use.input, { ownerId: owner.id, ownerEmail: owner.email, turn, pending, db, modules: settings.read_modules, skills: settings.write_skills, approval })
+        const outcome = await runTool(use.name, use.input, { ownerId: owner.id, ownerEmail: owner.email, ownerAuth: params.ownerAuth ?? null, turn, pending, db, modules: settings.read_modules, skills: settings.write_skills, approval })
         if (outcome.pending !== undefined) pending = outcome.pending
         if (outcome.card) emit({ type: 'card', card: outcome.card })
         // He just allowed a skill: give her its tools and the updated
@@ -205,7 +215,7 @@ export async function runAssistantTurn(params: {
     // The note tells her later turns that she did see it: without it she
     // doubted a serial she had read correctly (test, 2026-11-24).
     if (params.image && messages[userIndex]?.role === 'user') {
-      messages[userIndex] = { role: 'user', content: userText.replace('[photo] ', '[photo: he attached a photo here; you saw it in this turn and it is not kept. What you read from it in your reply below is correct -- use it, never ask him to repeat it.] ') }
+      messages[userIndex] = { role: 'user', content: userText.replace('[photo] ', `[${params.image.media_type === 'application/pdf' ? 'PDF' : 'photo'}: he attached it here; you saw it in this turn and it is not kept${params.attachmentRef ? ` (the file itself is saved: ref ${params.attachmentRef}, use it as attachment_ref)` : ''}. What you read from it in your reply below is correct -- use it, never ask him to repeat it.] `) }
     }
     await supabaseAdmin.from('assistant_threads')
       .update({ messages, pending_action: pending, updated_at: new Date().toISOString() })

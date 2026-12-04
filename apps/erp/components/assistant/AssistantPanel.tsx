@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Mic, Square, Send, Volume2, VolumeX, Plus, X, ExternalLink, MessageCircle, Minus, Keyboard, Captions, CaptionsOff, Copy, Check, RotateCcw, ChevronDown, Moon, Power, Camera } from 'lucide-react'
+import { Mic, Square, Send, Volume2, VolumeX, Plus, X, ExternalLink, MessageCircle, Minus, Keyboard, Captions, CaptionsOff, Copy, Check, RotateCcw, ChevronDown, Moon, Power, Camera, FileText } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { apiFetch } from '@/lib/api-client'
 import { cn } from '@/lib/utils'
@@ -39,8 +39,21 @@ type Card =
   | { type: 'open'; href: string; label: string } // an ERP page she opened for him
 
 // instant: a fixed reply answered in the browser, no AI call (instant-replies.ts).
-type Entry = { role: 'owner' | 'db'; text: string; cards?: Card[]; at?: number; instant?: boolean; photo?: string }
-type Photo = { data: string; media_type: 'image/jpeg'; preview: string }
+type Entry = { role: 'owner' | 'db'; text: string; cards?: Card[]; at?: number; instant?: boolean; photo?: string; file?: string }
+// A photo (preview = the shrunk image) or a PDF bill (preview '', name shown).
+type Photo = { data: string; media_type: 'image/jpeg' | 'application/pdf'; preview: string; name?: string }
+
+// A vendor's bill as a PDF (2026-12-04): sent as it is, up to 2 MB.
+async function readPdf(file: File): Promise<Photo> {
+  if (file.size > 2_000_000) throw new Error('That PDF is over 2 MB. Send a photo of the bill instead.')
+  const data = await new Promise<string>((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result).split(',')[1] || '')
+    r.onerror = () => reject(new Error('Could not read that PDF.'))
+    r.readAsDataURL(file)
+  })
+  return { data, media_type: 'application/pdf', preview: '', name: file.name }
+}
 
 // A photo for DB (serial label, screenshot, invoice): shrunk in the browser to
 // at most 1600 px as JPEG -- sharp enough to read a serial, ~200-400 KB, so it
@@ -71,6 +84,7 @@ const STATUS_WORDS: Record<string, string> = {
   propose_accessory_in: 'Accessories entry bana rahi hoon…',
   propose_trade_in: 'Trade-in bana rahi hoon…',
   propose_customer_return: 'Return check kar rahi hoon…',
+  propose_purchase_bill: 'Bill check kar rahi hoon…',
   enable_skill: 'Permission maang rahi hoon…',
   find_products: 'Stock check kar rahi hoon…',
   find_sellable_units: 'Units dekh rahi hoon…',
@@ -510,7 +524,7 @@ function AssistantConversation({ config, wakeKey, quietWake, wakeActive, wakeNot
     setDraft('')
     const now = Date.now()
     setPhoto(null)
-    setEntries((prev) => [...prev, { role: 'owner', text, at: now, ...(attached ? { photo: attached.preview } : {}) }, { role: 'db', text: '', cards: [], at: now }])
+    setEntries((prev) => [...prev, { role: 'owner', text, at: now, ...(attached ? (attached.media_type === 'application/pdf' ? { file: attached.name || 'Bill.pdf' } : { photo: attached.preview }) : {}) }, { role: 'db', text: '', cards: [], at: now }])
     let reply = ''
     const wasInterrupted = interrupted.current
     interrupted.current = false
@@ -909,23 +923,25 @@ function AssistantConversation({ config, wakeKey, quietWake, wakeActive, wakeNot
             {rested && !convo && <p className="mb-2 text-center text-xs text-muted-foreground">Paused. Tap the mic or say “Hey DB” when you need me.</p>}
             {photo && (
               <div className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={photo.preview} alt="Photo for DB" className="h-12 w-12 rounded-md border object-cover" />
+                {photo.media_type === 'application/pdf'
+                  ? <span className="flex h-12 max-w-[45%] items-center gap-1 truncate rounded-md border px-2"><FileText className="h-4 w-4 shrink-0" />{photo.name}</span>
+                  // eslint-disable-next-line @next/next/no-img-element
+                  : <img src={photo.preview} alt="Photo for DB" className="h-12 w-12 rounded-md border object-cover" />}
                 <span className="flex-1">Goes with your next message (or just press send).</span>
                 <button type="button" onClick={() => setPhoto(null)} className="rounded p-1 hover:bg-muted" aria-label="Remove photo"><X className="h-4 w-4" /></button>
               </div>
             )}
             <div className="flex items-center gap-2">
-              <input ref={photoInput} type="file" accept="image/*" className="hidden"
+              <input ref={photoInput} type="file" accept="image/*,application/pdf" className="hidden"
                 onChange={async (e) => {
                   const f = e.target.files?.[0]
                   e.target.value = ''
                   if (!f) return
-                  try { setPhoto(await shrinkPhoto(f)); setError(null) } catch (err) { setError((err as Error).message) }
+                  try { setPhoto(f.type === 'application/pdf' || /\.pdf$/i.test(f.name) ? await readPdf(f) : await shrinkPhoto(f)); setError(null) } catch (err) { setError((err as Error).message) }
                 }} />
               <button type="button" onClick={() => photoInput.current?.click()} disabled={busy || !ready}
                 className="flex h-12 w-10 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted disabled:opacity-50 sm:h-11"
-                aria-label="Send DB a photo (serial label, screenshot, invoice)" title="Photo: serial label, screenshot, invoice">
+                aria-label="Send DB a photo or PDF (serial label, screenshot, bill)" title="Photo or PDF: serial label, screenshot, purchase bill">
                 <Camera className="h-5 w-5" />
               </button>
               <input
@@ -1052,6 +1068,7 @@ export function MessageRow({ entry: e, look, last, busy, status, onAnswer, onRep
       <div className="flex flex-col items-end gap-0.5">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {e.photo && <img src={e.photo} alt="Photo sent to DB" className="max-h-40 max-w-[60%] rounded-xl border object-contain" />}
+        {e.file && <span className="flex max-w-[60%] items-center gap-1.5 truncate rounded-xl border px-3 py-2 text-xs text-muted-foreground"><FileText className="h-4 w-4 shrink-0" />{e.file}</span>}
         {e.text && <div className={cn('max-w-[85%] whitespace-pre-wrap', minimal ? 'text-right text-muted-foreground' : 'rounded-2xl rounded-tr-sm px-3 py-2 text-white shadow-sm')}
           style={minimal ? undefined : { background: `linear-gradient(135deg, ${theme.from}, ${theme.to})` }}>{e.text}</div>}
         {look.timestamps && e.at && <span className="text-[10px] text-muted-foreground">{timeOf(e.at)}</span>}

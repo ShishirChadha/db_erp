@@ -46,6 +46,7 @@ export const SKILL_PAGES: Record<WriteSkill, { view: string[]; edit: string[] }>
   return: { view: ['rma'], edit: ['rma'] },                     // POST /api/rma (from_customer)
   customer: { view: [], edit: [] },                             // saved by the assistant itself
   learn: { view: [], edit: [] },
+  purchase: { view: [], edit: [] },                             // runs with the owner's own session on his tap
 }
 const PAGE_NAMES: Record<string, string> = { quotations: 'PIs & Quotations', expenses: 'Expenses', new_entry: 'New Entry', rma: 'RMA' }
 

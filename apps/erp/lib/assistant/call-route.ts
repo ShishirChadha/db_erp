@@ -9,6 +9,12 @@ import { POST as createStockIntake } from '@/app/api/stock-intake/route'
 import { POST as createSkuStockMovement } from '@/app/api/sku-master/[id]/stock-movement/route'
 import { POST as createTradeIn } from '@/app/api/trade-ins/route'
 import { POST as createRma } from '@/app/api/rma/route'
+import { POST as createVendor } from '@/app/api/vendors/route'
+import { POST as createSku } from '@/app/api/sku-master/route'
+import { POST as createPoFromIntake } from '@/app/api/purchase-orders/from-intake/route'
+import { POST as createPoFromAccessory } from '@/app/api/purchase-orders/from-accessory-stock/route'
+import { POST as attachAccessoryToPo } from '@/app/api/purchase-orders/[id]/attach-accessory-stock/route'
+import { POST as createPurchaseInvoice } from '@/app/api/purchase-invoices/route'
 
 // DB's writes go through the exact route handlers the staff screens use, called
 // in-process with DB's own token and device-session cookie. Validation,
@@ -33,6 +39,14 @@ const ROUTES = {
   trade_in: { path: '/api/trade-ins', handler: h(createTradeIn) },
   // A unit we sold coming back from the customer (RMA page, "From Customer").
   customer_return: { path: '/api/rma', handler: h(createRma) },
+  // A vendor's purchase bill (lib/assistant/purchase-bill.ts). Owner-only routes:
+  // called with the OWNER's session from the request he confirmed in, never DB's.
+  vendor_create: { path: '/api/vendors', handler: h(createVendor) },
+  sku_create: { path: '/api/sku-master', handler: h(createSku) },
+  po_from_intake: { path: '/api/purchase-orders/from-intake', handler: h(createPoFromIntake) },
+  po_from_accessory: { path: '/api/purchase-orders/from-accessory-stock', handler: h(createPoFromAccessory) },
+  po_attach_accessory: { path: '/api/purchase-orders/[id]/attach-accessory-stock', handler: h(attachAccessoryToPo) },
+  purchase_invoice: { path: '/api/purchase-invoices', handler: h(createPurchaseInvoice) },
 } as const
 
 export type RouteKey = keyof typeof ROUTES

@@ -4,7 +4,7 @@ title: DB — the voice assistant
 kind: module
 audience: [owner]
 routes: [/dashboard/assistant]
-keywords: [db, assistant, eatfit, blinkit, misheard, mishearing, names db should know, vocabulary, remember word, wake log, laptop not waking, fast, slow, short link, whatsapp link, photo, camera, label, screenshot, invoice photo, theek hai, option space, shortcut, what db heard, customer return, return, refund, credit note, wapas, allow, permission, page access, trade-in, upgrade, exchange, buyback, stock in, stock entry, serial number, accessories receive, maal aaya, photo, picture, realistic, avatar photo, open page, kholo, dikhao, open tab, cost, saving money, instant reply, free reply, fresh conversation, look and feel, theme, orb, voice stage, captions, fold, galaxy, minimise, edge glow, vibrate, stop, interrupt, learnings, skills, haiku, sonnet, opus, model, cheaper, conversation mode, continuous, read modules, live stock, sold stock, reports, profit, payments due, avatar, tone, casual, teach name, hey db, db suno, wake word, sarvam, credit, balance, usage, voice, secretary, talk, mic, ai, pi by voice, bol ke, hinglish, remember, notes, whatsapp share, proforma by voice]
+keywords: [db, assistant, purchase bill, vendor bill, pdf, register vendor, purchase invoice by voice, po from bill, eatfit, blinkit, misheard, mishearing, names db should know, vocabulary, remember word, wake log, laptop not waking, fast, slow, short link, whatsapp link, photo, camera, label, screenshot, invoice photo, theek hai, option space, shortcut, what db heard, customer return, return, refund, credit note, wapas, allow, permission, page access, trade-in, upgrade, exchange, buyback, stock in, stock entry, serial number, accessories receive, maal aaya, photo, picture, realistic, avatar photo, open page, kholo, dikhao, open tab, cost, saving money, instant reply, free reply, fresh conversation, look and feel, theme, orb, voice stage, captions, fold, galaxy, minimise, edge glow, vibrate, stop, interrupt, learnings, skills, haiku, sonnet, opus, model, cheaper, conversation mode, continuous, read modules, live stock, sold stock, reports, profit, payments due, avatar, tone, casual, teach name, hey db, db suno, wake word, sarvam, credit, balance, usage, voice, secretary, talk, mic, ai, pi by voice, bol ke, hinglish, remember, notes, whatsapp share, proforma by voice]
 sources:
   - apps/erp/lib/assistant/identity.ts
   - apps/erp/lib/assistant/call-route.ts
@@ -49,7 +49,7 @@ sources:
   - apps/erp/lib/assistant/permissions.ts
   - apps/erp/app/api/assistant/avatar/route.ts
   - apps/erp/lib/assistant/stock-in.ts
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 ## What it is
@@ -263,6 +263,46 @@ panel then offers **Wake DB up** (not for a deactivated DB — undo that in User
 
 Owner-only expense types (Salaries etc.) she records only with *Full expense access*
 on (see Expenses: full access above).
+
+## Purchase bills (2026-12-04)
+
+Skill *Purchase bills*. The attach button in her panel takes a **PDF** as well
+as a photo, up to 2 MB. A PDF goes to the model as a document block. The turn
+route keeps the file in the private `purchase-files` bucket under
+`assistant-attachments/<yyyy-mm>/`, and her message carries its *file ref*. The
+saved conversation keeps only that ref, never the file.
+
+From a vendor's bill, `propose_purchase_bill` (`lib/assistant/purchase-bill.ts`)
+prepares one card: vendor, bill number and date, buyer (the "Billed to" entity),
+each line, the total, and the steps it will take.
+
+- **Vendor:** matched by GSTIN, then by name. If there's no match it is
+  **registered** from the bill (name, GSTIN, phone, email, address), tagged as an
+  accessory supplier.
+- **Lines:** a catalogue item uses its `sku_id` (from `find_products`). An
+  accessory or other quantity item not in the catalogue becomes a new `ACC` SKU.
+  Laptops/desktops must already be in Live Stock by serial (staff stock them in;
+  the bill is the owner's paperwork). If one isn't, she stocks it in first.
+- **Guards:** the same bill number twice is refused (it names the existing PO). A
+  printed total that differs from the lines by more than ₹1 is a warning on the
+  card. One price per SKU per bill.
+
+The card **always needs a tap** on Confirm (`ALWAYS_TAP_KINDS`); a spoken yes is
+not enough. The confirm runs the owner-only routes **with the owner's own
+session** from the request he tapped in, never DB's. The routes, in order:
+
+1. `POST /api/vendors`, if the vendor is new
+2. `POST /api/sku-master`, for each new item
+3. `POST /api/sku-master/[id]/stock-movement`, the receipt for each quantity item
+4. The PO: `/api/purchase-orders/from-intake` (serial units) plus
+   `[id]/attach-accessory-stock`, or `from-accessory-stock` when the bill has
+   only quantity items. The PO gets the vendor's bill number and date.
+5. `POST /api/purchase-invoices`, with the bill copied to `purchase-invoices/<PO>/`
+
+It stops at the first failure and says exactly what was already done. Payment
+stays *pending* unless he says it's paid; vendor payments are recorded on the PO
+as usual. Reading a bill costs about ₹0.10–0.50 (a PDF page is billed as text
+plus an image).
 
 ## Stock in
 

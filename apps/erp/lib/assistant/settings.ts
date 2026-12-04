@@ -40,6 +40,7 @@ export const WRITE_SKILLS = [
   { key: 'learn', label: 'Learn by herself', hint: 'Offer to remember your preferences from conversations (always asks first).' },
   { key: 'stock_in', label: 'Stock in', hint: 'Enter laptops/desktops you received (by serial number, read back to you) and accessories received (by quantity, with vendor and price).' },
   { key: 'trade_in', label: 'Trade-ins (upgrades)', hint: 'When a customer gives an old laptop towards a new one: buy it back at your price and record it on the sale.' },
+  { key: 'purchase', label: 'Purchase bills', hint: 'Send her a vendor’s bill (PDF or photo): she registers the vendor if new, stocks in the items, makes the PO and the Purchase Invoice with the bill attached. Saves only on your tap on Confirm.' },
   { key: 'return', label: 'Customer returns', hint: 'A customer gives back a laptop/desktop we sold: it goes to QC pending, the sale is cancelled, and the refund or credit note is recorded.' },
 ] as const
 // The skills that existed before "new skills start on" (2026-11-23). A skill
