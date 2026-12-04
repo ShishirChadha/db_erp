@@ -364,6 +364,8 @@ With a shop pen drive plugged in, the `/q/go` line skips the code. It offers QC
 for stock entry, **check only** (no entry, nothing installed) or troubleshoot.
 Check-only runs show **Close check (no entry)** and **Switch to stock entry** on
 the review screen. See **pen-drive**.
+With an install pen drive, option **4** restarts the laptop from the pen drive
+once, without the BIOS, to install Windows fresh.
 Making a pen drive takes the Windows files from the fastest source first (the computer's copy, another DB pen drive, local ISOs, then the server), and **Update a pen drive** refreshes one in seconds. See **pen-drive**.
 
 ## Drivers for the main features, and the driver library (2026-12-04)
