@@ -15,7 +15,7 @@ sources:
   - apps/erp/app/api/qc-agent/**
   - apps/erp/lib/qc-agent/**
   - apps/erp/components/qc-agent/**
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 ## What this is
@@ -364,4 +364,4 @@ With a shop pen drive plugged in, the `/q/go` line skips the code. It offers QC
 for stock entry, **check only** (no entry, nothing installed) or troubleshoot.
 Check-only runs show **Close check (no entry)** and **Switch to stock entry** on
 the review screen. See **pen-drive**.
-
+Making a pen drive takes the Windows files from the fastest source first (the computer's copy, another DB pen drive, local ISOs, then the server), and **Update a pen drive** refreshes one in seconds. See **pen-drive**.
