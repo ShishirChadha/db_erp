@@ -425,4 +425,5 @@ BIOS key once online.
 (home or business). Mark it **N/A** when a laptop is sold without Microsoft 365.
 On Save, the cleanup also removes Windows' saved setup answers and automatic
 sign-in. No script, key or command of ours stays on the laptop.
+Microsoft 365 installs **in the background** after Check again; the laptop keeps reporting, and the row updates when the install ends. If any requested step fails, the laptop reports why and carries on. Auto Check never stops because of it.
 

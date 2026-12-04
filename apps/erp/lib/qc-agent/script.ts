@@ -1389,6 +1389,7 @@ foreach ($u in (UsbNow)) { $baseline[$u.DeviceID] = $true }
 $paths = @{}
 $lastCommand = ''
 $lenJob = $null
+$offJob = $null
 $fixJob = $null
 $discharge = $null
 $backup = $null
@@ -1451,6 +1452,9 @@ try {
     }
     if ($resp -and $resp.command -and "$($resp.command.at)" -ne $lastCommand) {
       $lastCommand = "$($resp.command.at)"
+      # A step that fails must not stop Auto Check: say why, re-read, report back
+      # (which also marks the request done, so a reconnect doesn't repeat it).
+      try {
       if ($resp.command.name -eq 'brightness_sweep') { Say '  Changing brightness...'; Sweep }
       if ($resp.command.name -eq 'lenovo_install' -and -not $lenJob) {
         Say '  Installing the Lenovo updates chosen in the ERP (keep the charger in)...'
@@ -1471,22 +1475,31 @@ try {
         # The maker's own drivers too (Lenovo / HP / Dell catalog; never BIOS/firmware).
         $mk = $null
         if ($resp.command.maker -and $isAdmin) {
-          Say '  Checking the maker' + "'" + 's own drivers and installing missing ones (can take 5-15 minutes)...'
+          Say ('  Checking the maker' + "'" + 's own drivers and installing missing ones (can take 5-15 minutes)...')
           $mk = & $lenScan 'drivers' $null $Base $Code
         }
-        # Microsoft 365, when this check asked for it (Office Deployment Tool from
-        # Microsoft + our settings; the folder is removed afterwards).
-        if ($resp.command.install_office -and $isAdmin) {
-          Say '  Installing Microsoft 365 from Microsoft (10-20 minutes)...'
-          $od = 'C:\ProgramData\DBOfficeSetup'
-          New-Item -ItemType Directory -Force -Path $od | Out-Null
-          try {
-            Invoke-WebRequest -Uri 'https://officecdn.microsoft.com/pr/wsus/setup.exe' -OutFile (Join-Path $od 'setup.exe') -UseBasicParsing
-            Invoke-WebRequest -Uri ($Base + '/q/usb-files/office.xml?kind=' + $resp.command.install_office) -OutFile (Join-Path $od 'office.xml') -UseBasicParsing
-            Start-Process (Join-Path $od 'setup.exe') -ArgumentList @('/configure', 'office.xml') -WorkingDirectory $od -Wait -WindowStyle Hidden
-          } catch { Say ('  Could not install Microsoft 365: ' + $_.Exception.Message) Yellow }
-          Set-Location ($env:SystemDrive + '\')
-          Remove-Item $od -Recurse -Force -ErrorAction SilentlyContinue
+        # Microsoft 365, when this check asked for it: a BACKGROUND job (10-20
+        # minutes), so the laptop keeps reporting meanwhile; re-checked when done.
+        # Office Deployment Tool from Microsoft + our settings; folder removed after.
+        if ($resp.command.install_office -and $isAdmin -and -not $offJob) {
+          Say '  Installing Microsoft 365 in the background (10-20 minutes, downloads from Microsoft). Keep this window open.'
+          $offJob = Start-Job -ScriptBlock {
+            param($b, $kind)
+            $ProgressPreference = 'SilentlyContinue'
+            try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
+            $od = 'C:\ProgramData\DBOfficeSetup'
+            $msg = 'done'
+            try {
+              New-Item -ItemType Directory -Force -Path $od | Out-Null
+              Invoke-WebRequest -Uri 'https://officecdn.microsoft.com/pr/wsus/setup.exe' -OutFile (Join-Path $od 'setup.exe') -UseBasicParsing
+              Invoke-WebRequest -Uri ($b + '/q/usb-files/office.xml?kind=' + $kind) -OutFile (Join-Path $od 'office.xml') -UseBasicParsing
+              $p = Start-Process (Join-Path $od 'setup.exe') -ArgumentList @('/configure', 'office.xml') -WorkingDirectory $od -Wait -PassThru -WindowStyle Hidden
+              $msg = 'installer exit code ' + $p.ExitCode
+            } catch { $msg = 'failed: ' + $_.Exception.Message }
+            Set-Location ($env:SystemDrive + '\')
+            Remove-Item $od -Recurse -Force -ErrorAction SilentlyContinue
+            $msg
+          } -ArgumentList $Base, ([string]$resp.command.install_office)
         }
         # Activation with the key built into the BIOS.
         if ($resp.command.activate -and $isAdmin) {
@@ -1499,8 +1512,21 @@ try {
         $rc = Post ('/api/qc-agent/' + $Code + '/recheck') $holder.r
         if ($rc -and $rc.ok) { Say '  Re-checked. The ERP screen updates in a moment.' Green; if ($holder.r.battery) { $r = $holder.r } }
       }
+      } catch {
+        Say ('  That step failed: ' + $_.Exception.Message + ' - Auto Check carries on.') Yellow
+        try { Collect | Out-Null; [void](Post ('/api/qc-agent/' + $Code + '/recheck') $holder.r) } catch {}
+      }
     }
     if ($resp -and $resp.stop) { break }
+    # The Microsoft 365 install finished: re-read (the ERP row turns green or shows why not).
+    if ($offJob -and $offJob.State -ne 'Running') {
+      $om = @(Receive-Job $offJob) | Select-Object -Last 1
+      Remove-Job $offJob -Force
+      $offJob = $null
+      Say ('  Microsoft 365 install finished (' + $om + '). The ERP screen updates in a moment.') Green
+      Collect | Out-Null
+      [void](Post ('/api/qc-agent/' + $Code + '/recheck') $holder.r)
+    }
     # Fixes finished: report them, then re-read the facts they changed.
     if ($fixJob -and $fixJob.State -ne 'Running') {
       $fr = @(Receive-Job $fixJob) | Select-Object -Last 1
@@ -1529,6 +1555,7 @@ try {
   }
 } finally {
   Q { Stop-Job $job; Remove-Job $job -Force }
+  Q { if ($offJob) { Remove-Job $offJob -Force } }
   Q { Remove-Item $bgFile -Force }
   Q { Remove-Item ($bgFile + '.tmp') -Force }
   Q { Remove-Item $diskPath -Force }
