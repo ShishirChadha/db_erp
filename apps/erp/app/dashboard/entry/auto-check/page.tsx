@@ -31,6 +31,7 @@ import { ReceivedDateField, PurchasedByField, ConditionNotesField, UnitExtrasFie
 import { CopyLine, LenovoPanel, WindowsUpdatePanel, type LenovoBox, type WindowsUpdateBox } from '@/components/qc-agent/UpdatePanels'
 import { VerdictList, effectiveDecision, overrideMissingReason, savedNote, type Decision } from '@/components/qc-agent/VerdictList'
 import { ReviewFixPanel, type FixRunBox } from '@/components/qc-agent/QcFixPanel'
+import { UsefulCommands } from '@/components/qc-agent/UsefulCommands'
 import type { Card } from '@/lib/qc-agent/troubleshoot'
 import type { Evaluation } from '@/lib/qc-agent/evaluate'
 import type { Verdict } from '@/lib/qc-agent/rules'
@@ -174,6 +175,7 @@ function AutoCheckPage() {
             </ul>
           </div>
         )}
+        <div className="mt-4"><UsefulCommands /></div>
       </Shell>
     )
   }
@@ -277,6 +279,7 @@ function WaitingForLaptop({ view }: { view: SessionView }) {
         </div>
       </details>
       <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" /> Waiting for the laptop…</div>
+      <UsefulCommands />
     </div>
   )
 }

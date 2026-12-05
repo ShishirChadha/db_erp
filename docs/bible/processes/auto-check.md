@@ -468,4 +468,5 @@ trackpad and brightness steps.
 | **Tower / mini PC** | No screen, keyboard, trackpad, speaker, mic, hinge or battery steps. Camera is N/A by itself when none is found. Fan and PSU, USB, display output, audio jack and LAN stay. Its monitor is never treated as a built-in screen (so no screen size in the specs). |
 | **Sold with a monitor** | The test page asks once, *"Is a monitor sold with this desktop?"*. Yes adds the monitor's screen tests (dead dots, light bleed), but no brightness keys. |
 | **All-in-one** (chassis type 13, or an iMac) | Tested like a laptop's screen and audio: screen tests, brightness, speakers, microphone, camera, plus touch if it has a touch screen. No keyboard, trackpad or hinges. |
+**Useful commands** (Auto Check start and waiting screens, Make Pen Drive page): copy-ready serial number, model, activation, BitLocker, restart-into-BIOS and Mac commands. They're the same list as on the pen drive.
 

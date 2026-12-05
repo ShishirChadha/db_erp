@@ -1,4 +1,5 @@
 import { FEATURES } from './troubleshoot-features'
+import { usefulCommandsText } from './commands'
 
 // The fixed Windows line, the same for every laptop:
 //   irm https://erp.digitalbluez.com/q/go | iex     (in an Admin PowerShell)
@@ -215,7 +216,7 @@ export function buildLineTxt(base: string): string {
     '  5  Install Microsoft 365 (not activated)',
     '  0  Type a 6-letter code from the ERP instead',
     '',
-  ].join('\r\n')
+  ].join('\r\n') + usefulCommandsText()
 }
 
 export const START_CMD = [

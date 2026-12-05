@@ -284,3 +284,5 @@ Next to it, **DB Auto Check – copy this line.txt** has the same steps and the 
 
 **Testing pen drives from the dev server:** a Mac line made on `localhost` fetches the pen-drive files from that dev server, so unpushed changes can be tried on a pen drive. The files themselves still point laptops at the live ERP, because laptops can't reach a dev machine. Laptop-side changes only work once pushed.
 
+The Notepad file also lists **useful commands** to copy, or send a customer: serial number, model, CPU, RAM, disks, activation, BitLocker status and turn-off, devices with problems, restart into the BIOS or the "Use a device" menu, and Mac serial/model/battery. They're read-only unless marked. The same list is under **Useful commands** on the Auto Check and Make Pen Drive pages (`lib/qc-agent/commands.ts`).
+

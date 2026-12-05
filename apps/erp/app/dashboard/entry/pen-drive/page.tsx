@@ -14,6 +14,7 @@ import RequirePageAccess from '@/components/RequirePageAccess'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { CopyLine } from '@/components/qc-agent/UpdatePanels'
+import { UsefulCommands } from '@/components/qc-agent/UsefulCommands'
 
 interface Status {
   bundle: { reachable: boolean; built_at: string | null; windows: string[]; total_gb: number | null; error?: string }
@@ -170,6 +171,7 @@ function PenDrivePage() {
         <p><b>Laptop already has Windows:</b> plug it in, open Terminal (Admin), type the usual Auto Check line and choose 1, 2 or 3.</p>
         <p className="text-xs">Laptops must start in UEFI mode (the normal setting). No disk found on a newer Intel laptop? In the BIOS set storage to AHCI.</p>
       </div>
+      <UsefulCommands />
     </div>
   )
 }
