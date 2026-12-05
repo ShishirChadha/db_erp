@@ -60,6 +60,29 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ cod
   const cmdDone = !!cmd && (row.hardware_report as any)?.recheck_for === cmd.at
   let command: unknown = cmdDone ? null : cmd ?? null
 
+  // An install / fix is handed to ONE script session. The laptop restarting in
+  // the middle (a BIOS update restarts it by itself) starts a new session, which
+  // must not run it again -- a second BIOS flash and restart. That install is
+  // closed as interrupted instead; Check again shows what is installed now.
+  const runId = typeof parsed.body.run === 'string' ? parsed.body.run.slice(0, 40) : null
+  if (cmd && !cmdDone && runId && (cmd.name === 'lenovo_install' || cmd.name === 'fix')) {
+    if (!cmd.taken_by) {
+      update.interactive_results = { ...(row.interactive_results || {}), command: { ...cmd, taken_by: runId } }
+    } else if (cmd.taken_by !== runId) {
+      command = null
+      const key = cmd.name === 'fix' ? 'fix_run' : 'lenovo_install'
+      const bgNow = (update.background_results ?? row.background_results ?? {}) as Record<string, any>
+      const cur = bgNow[key]
+      if (cur && cur.at === cmd.at && cur.state === 'running') {
+        update.background_results = {
+          ...bgNow,
+          [key]: { ...cur, state: 'done', interrupted: true, progress: null, finished_at: new Date().toISOString(),
+            error: 'The computer restarted before this reported back (a BIOS update restarts it by itself). Press Check again to see what is installed now.' },
+        }
+      }
+    }
+  }
+
   // Pen-drive Troubleshoot: once the scans on the laptop are done, apply the
   // safe fixes the server's own diagnosis proposes, by itself -- the person at
   // the laptop chose the problem. One round per run of the line.

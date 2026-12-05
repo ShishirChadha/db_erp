@@ -470,6 +470,8 @@ again and passes.
 
 **Dropped connection** (2026-12-05): uploads are retried for about 2.5 minutes. Whenever an upload fails, a QC run checks the Wi-Fi network it started on and reconnects to it, switching the adapter back on or re-adding the network if a new Wi-Fi driver lost it. The Wi-Fi settings are held in memory only. Troubleshoot runs don't do this, because they change nothing on a customer's computer until Fix. Desktops are best on a LAN cable.
 
+**A restart in the middle of an install is never repeated** (2026-12-05). A chosen maker/BIOS install or fix is handed to one script session only. If the computer restarts before it reports back (a BIOS update restarts it by itself), the rejoined script doesn't get it again, so the BIOS is never flashed twice. The install shows as interrupted; press **Check again** to see what is installed now. Before such an install, the script also creates the rejoin-after-restart task if the laptop has none. Sign in as DB after the restart, and Auto Check comes back 30 seconds later.
+
 **Rejoin after restart follows the current run** (2026-12-05). The pen drive's rejoin task and **DB Auto Check** desktop shortcut are made for the first run. When the laptop moves to a new run (the old one discarded), the script repoints both at the new code, so a BIOS-update restart doesn't land on a dead code. They're only updated when they already exist, and Save still removes them.
 
 **Your answers on the review screen are saved as you go** (2026-12-04): every Pass / Fail / N/A / Skip click, note and the typed sticker serial are kept on the run, so a reload, another device or the laptop reconnecting never loses them. QC is still recorded only when you press Save.

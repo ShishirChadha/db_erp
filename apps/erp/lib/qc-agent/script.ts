@@ -35,6 +35,9 @@ $Decrypt = __DECRYPT__
 # 'qc' (our own stock) or 'troubleshoot' (a customer's computer: diagnose first,
 # change nothing until the technician presses Fix; no stress tests by default).
 $Mode = '__MODE__'
+# This script session: an install the ERP handed to an earlier session (one a
+# restart cut off) is never handed out again -- no second BIOS flash.
+$RunId = [guid]::NewGuid().ToString('N')
 $Stress = __STRESS__
 
 function Say($text, $color) { if ($color) { Write-Host $text -ForegroundColor $color } else { Write-Host $text } }
@@ -136,6 +139,20 @@ Say '==============================================' Cyan
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 # Not on a customer's computer (Troubleshoot changes nothing until Fix).
 if ($Mode -ne 'troubleshoot') { Save-Wifi }
+# Before an install that may restart the computer by itself (a BIOS update
+# does), make sure Windows rejoins this run after the restart. Save removes the
+# task, and an expired / closed run's task removes itself on its next start.
+function Ensure-Rejoin {
+  if ($Mode -eq 'troubleshoot' -or -not $isAdmin) { return }
+  try {
+    if (Get-ScheduledTask -TaskName 'DB Auto Check' -ErrorAction SilentlyContinue) { return }
+    $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -ExecutionPolicy Bypass -NoExit -Command "irm ' + $Base + '/q/' + $Code + ' | iex"')
+    $trg = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+    $trg.Delay = 'PT30S'
+    $prn = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest
+    Register-ScheduledTask -TaskName 'DB Auto Check' -Action $act -Trigger $trg -Principal $prn -Force | Out-Null
+  } catch {}
+}
 # The pen drive's "rejoin after restart" task and desktop shortcut carry the
 # code of the run they were made for. When this laptop is now on another run
 # (the old one discarded, a new one started), point them at this one -- so a
@@ -1583,7 +1600,7 @@ try {
     if ($bgObj -and $backup) { $bgObj | Add-Member -NotePropertyName backup -NotePropertyValue $backup -Force }
 
     $live = [ordered]@{ usb = $usb; monitors_active = $mons; ethernet_up = $lan; on_ac = $onAc; battery_percent = $pct }
-    $resp = Post ('/api/qc-agent/' + $Code + '/live') ([ordered]@{ live = $live; background = $bgObj }) 1
+    $resp = Post ('/api/qc-agent/' + $Code + '/live') ([ordered]@{ live = $live; background = $bgObj; run = $RunId }) 1
 
     if ($stage -ne $lastStage) {
       if ($stage -eq 'heat') { Say '  RAM test done. Heat test running...' }
@@ -1600,10 +1617,13 @@ try {
       if ($resp.command.name -eq 'brightness_sweep') { Say '  Changing brightness...'; Sweep }
       if ($resp.command.name -eq 'lenovo_install' -and -not $lenJob) {
         Say '  Installing the Lenovo updates chosen in the ERP (keep the charger in)...'
+        Ensure-Rejoin
+        Say '  If it restarts by itself (BIOS update), sign in as DB: Auto Check comes back after 30 seconds.' Yellow
         $lenJob = Start-Job -ScriptBlock { param($t, $ids, $b, $c) & ([scriptblock]::Create($t)) 'selected' $ids $b $c } -ArgumentList $lenScanText, @($resp.command.ids), $Base, $Code
       }
       if ($resp.command.name -eq 'fix' -and -not $fixJob) {
         Say '  Running the fixes chosen in the ERP...'
+        Ensure-Rejoin
         $fixJob = Start-Job -ScriptBlock { param($t, $ids, $b, $c, $w, $l) & ([scriptblock]::Create($t)) $ids $b $c $w $l } -ArgumentList $fixScanText, @($resp.command.ids), $Base, $Code, $wuScanText, $lenScanText
       }
       if ($resp.command.name -eq 'recheck') {
