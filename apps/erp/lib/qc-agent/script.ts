@@ -136,6 +136,25 @@ Say '==============================================' Cyan
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 # Not on a customer's computer (Troubleshoot changes nothing until Fix).
 if ($Mode -ne 'troubleshoot') { Save-Wifi }
+# The pen drive's "rejoin after restart" task and desktop shortcut carry the
+# code of the run they were made for. When this laptop is now on another run
+# (the old one discarded, a new one started), point them at this one -- so a
+# BIOS-update restart comes back here, not to a dead code. Only updated when
+# they already exist (nothing new is left on the laptop); Save removes both.
+if ($Mode -ne 'troubleshoot') {
+  try {
+    $rj = '-NoProfile -ExecutionPolicy Bypass -NoExit -Command "irm ' + $Base + '/q/' + $Code + ' | iex"'
+    $task = Get-ScheduledTask -TaskName 'DB Auto Check' -ErrorAction SilentlyContinue
+    if ($task -and ("$($task.Actions[0].Arguments)" -ne $rj)) {
+      Set-ScheduledTask -TaskName 'DB Auto Check' -Action (New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $rj) -ErrorAction SilentlyContinue | Out-Null
+    }
+    $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'DB Auto Check.lnk'
+    if (Test-Path $lnk) {
+      $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+      if ("$($sc.Arguments)" -ne $rj) { $sc.Arguments = $rj; $sc.Save() }
+    }
+  } catch {}
+}
 if ($Mode -eq 'troubleshoot') {
   Say '  Diagnostics only. Nothing on this computer is changed until the technician presses Fix in the ERP.' Green
 }

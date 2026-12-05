@@ -26,7 +26,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ code
   if ('error' in found) {
     const status = found.error.status
     const msg = status === 410
-      ? 'This Auto Check code has expired or was already used. Start a new one in the ERP.'
+      ? 'This Auto Check code has expired or was already used. Run the copy-this-line command again (or the pen drive) to rejoin or start a new check.'
       : 'Unknown Auto Check code. Check the 6 letters on your ERP screen and try again.'
     if (check) return psText(msg)
     // 200 so irm hands the text to iex instead of throwing.
