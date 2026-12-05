@@ -453,3 +453,5 @@ again and passes.
 **Your answers on the review screen are saved as you go** (2026-12-04): every Pass / Fail / N/A / Skip click, note and the typed sticker serial are kept on the run, so a reload, another device or the laptop reconnecting never loses them. QC is still recorded only when you press Save.
 
 On a shop pen drive, **DB Auto Check.cmd** (right-click → Run as administrator) opens the same menu as the typed line. Pen-drive runs stay open for 3 days. See **pen-drive**.
+The pen drive also carries **DB Auto Check – copy this line.txt** with the line to paste.
+
