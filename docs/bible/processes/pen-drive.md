@@ -83,8 +83,8 @@ started.
 - At most 40 checks per pen drive per hour.
 - The same laptop (same serial) and the same option get the same open run back,
   so re-running after a restart doesn't make duplicates.
-- Pen-drive runs stay open for 12 hours instead of 2, so the review can happen
-  later that day.
+- Pen-drive runs stay open for **3 days** instead of 2 hours, so a laptop installed
+  in the evening can be finished the next day. Saving ends the run at once.
 - Anyone with New Entry access sees pen-drive QC runs in Auto Check. Anyone with
   Repair Jobs or New Entry access sees pen-drive troubleshoot runs. Nobody
   logged in started these runs, so they don't belong to one person.
@@ -265,4 +265,18 @@ the Chrome-default setting, which removes itself after the next sign-in.
 **Option 5, "Install Microsoft 365"**, on the usual line's pen-drive menu
 installs Office on any laptop with Windows. It uses the pen drive's own Office
 settings and leaves no files behind.
+
+## Starting from the pen drive without typing (2026-12-05)
+
+Windows ignores autorun on USB drives (it stopped USB viruses), so nothing can
+start by itself. Instead, the pen drive carries **DB Auto Check.cmd** at its top
+level: **right-click it → Run as administrator**, and the usual menu opens (1 QC
+entry, 2 check only, 3 troubleshoot, 4 restart from the pen drive, 5 Microsoft
+365).
+
+It doesn't elevate itself and doesn't run downloaded code itself. It only starts
+`db\go.ps1`, the same script as the typed line. That's unlike the launcher
+Defender blocked in November. If Defender still objects, the typed line
+(`irm https://erp.digitalbluez.com/q/go | iex` in Terminal (Admin)) works the
+same. **Update a pen drive** adds it to existing drives.
 

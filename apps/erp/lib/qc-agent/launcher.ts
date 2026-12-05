@@ -181,3 +181,29 @@ const featureList = () => FEATURES.map((f) => `'${f.key}|${f.label.replace(/[^\x
 export function buildGoScript(base: string): string {
   return crlf(GO_SCRIPT.replace('__BASE__', safe(base)).replace('__FEATURES__', featureList()))
 }
+
+/**
+ * "DB Auto Check.cmd" at the root of a shop pen drive: right-click > Run as
+ * administrator, and the usual menu opens -- nothing to type. Windows ignores
+ * autorun on USB drives, so this is the closest to autostart. Unlike the
+ * launcher removed on 2026-11-30 (Defender blocked it) it does NOT elevate
+ * itself and does NOT run downloaded code itself: it only starts db\go.ps1 from
+ * the pen drive (the same script as the typed /q/go line).
+ */
+export const START_CMD = [
+  '@echo off',
+  'title DB Auto Check',
+  'net session >nul 2>&1',
+  'if errorlevel 1 (',
+  '  echo.',
+  '  echo   Right-click "DB Auto Check" and choose "Run as administrator".',
+  '  echo.',
+  '  pause',
+  '  exit /b',
+  ')',
+  'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0db\\go.ps1"',
+  'echo.',
+  'pause',
+  '',
+].join('\r\n')
+

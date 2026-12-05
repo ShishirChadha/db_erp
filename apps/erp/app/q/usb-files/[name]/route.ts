@@ -3,6 +3,7 @@ import { buildDeployCmd, buildDbstartCmd, WINPESHL_INI } from '@/lib/qc-agent/us
 import { buildFirstLogonScript } from '@/lib/qc-agent/usb/firstlogon'
 import { UNATTEND_XML, CHROME_ASSOC_XML, officeXml, type OfficeKind } from '@/lib/qc-agent/usb/config-files'
 import { publicOrigin } from '@/lib/qc-agent/origin'
+import { buildGoScript, START_CMD } from '@/lib/qc-agent/launcher'
 
 // GET /q/usb-files/<name> -- the small files the pen-drive writer
 // (/q/pendrive/<ticket>/<os>) copies onto each pen drive. Public and fixed:
@@ -19,6 +20,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ name
     // Baked into boot.wim by the office server's bundle build (scripts/pendrive/build-bundle.sh).
     case 'dbstart.cmd': return text(buildDbstartCmd())
     case 'winpeshl.ini': return text(WINPESHL_INI)
+    // The pen drive's "DB Auto Check.cmd" (right-click > Run as administrator)
+    // and the menu script it starts -- the same as the typed /q/go line.
+    case 'go.ps1': return text(buildGoScript(base))
+    case 'start.cmd': return text(START_CMD)
     case 'firstlogon.ps1': return text(buildFirstLogonScript(base))
     case 'unattend.xml': return text(UNATTEND_XML)
     case 'chrome-assoc.xml': return text(CHROME_ASSOC_XML)

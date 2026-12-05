@@ -1497,3 +1497,8 @@ Windows Update had nothing more for the T450s, but Fn+brightness needs Lenovo's 
   - `Disable-BitLocker` left the HP's drive FullyEncrypted, with the error hidden. The script now checks the result, falls back to `manage-bde -off`, and reports the real error on the row (`bitlocker.off_error`).
 - **Same day, review answers saved as you go.** The owner lost Pass/Fail clicks made on the ERP review screen: they lived only in React state until Save, so a reload or the laptop reconnecting wiped them. They're now saved to `options.review` (`sessions/[id]/review`, debounced, never shown to the laptop page) and restored when the screen opens. The unit's QC is still written only by the final Save.
 
+## 2026-12-05 — Pen-drive runs last 3 days; a starter file on the pen drive
+
+- **3 days instead of 12 hours** (`USB_CODE_TTL_MS`): a laptop installed in the evening expired overnight, and the owner had to start over. Saving still ends the run immediately.
+- **No real autostart is possible**: Windows ignores autorun on removable drives. "DB Auto Check.cmd" at the stick root only checks it's running as admin (right-click → Run as administrator) and starts `db\go.ps1` from the stick (= the `/q/go` script). The November launcher was blocked by Defender because it self-elevated and ran a download cradle inline; this one does neither. Not yet proven against Defender on a real laptop, so the typed line stays the documented fallback.
+

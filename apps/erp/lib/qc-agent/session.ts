@@ -75,8 +75,8 @@ export async function readJsonLimited(req: NextRequest): Promise<{ body: any } |
   }
 }
 
-/** Pen-drive runs stay open longer: the review often happens later that day. */
-export const USB_CODE_TTL_MS = 12 * 60 * 60 * 1000
+/** Pen-drive runs stay open 3 days: a laptop installed in the evening can be finished the next day. Saving still ends the run at once. */
+export const USB_CODE_TTL_MS = 3 * 24 * 60 * 60 * 1000 // 3 days (owner, 2026-12-05): finish tomorrow without starting over
 
 /**
  * Insert a new run with a fresh code (retrying on the rare code collision).
