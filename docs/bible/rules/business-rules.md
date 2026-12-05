@@ -7,7 +7,7 @@ routes: []
 keywords: [rules, policy, invariant, must not, redaction, cost price, vendor, margin, approval, employee entry, immediately real, numbering, appointment number generation]
 sources:
   - CLAUDE.md
-updated: 2026-12-04
+updated: 2026-12-05
 ---
 
 ## Entries are immediately real — there is no owner-approval gate
@@ -130,7 +130,10 @@ stays QC pending (not sellable) until its QC is finished. The one exception: ski
 price-relevant fields, never on every detected spec (exact matching would mint
 duplicates). A serial already in our stock is never stocked in again: the run
 only replaces that unit's QC report (re-QC is allowed for any unit physically
-with us; a pass keeps it on sale, a fail makes it faulty). See **auto-check**.
+with us; a pass keeps it on sale, a fail makes it faulty). When several
+machines carry the same BIOS serial, the network cards' MACs tell them apart. A
+different machine is saved under its own serial (BIOS serial + "-" + the end of
+a MAC, or its sticker serial), never as a repeat of the BIOS serial. See **auto-check**.
 
 **Macs (2026-11-25)** follow the same rules with their own script
 (`curl -L …/mac | bash`), which uses built-in macOS tools only — nothing is

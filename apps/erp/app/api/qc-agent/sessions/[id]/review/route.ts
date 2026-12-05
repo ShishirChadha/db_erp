@@ -3,7 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase/service'
 import { getSessionUser, hasPageAccess } from '@/lib/auth/session'
 import { AUTO_CHECK_PAGES, canSeeRun } from '@/lib/qc-agent/session'
 
-// POST { decisions, sticker_serial } -- the engineer's Pass / Fail / N/A / Skip
+// POST { decisions, sticker_serial, different_unit? } -- the engineer's Pass / Fail / N/A / Skip
 // clicks and notes on the Auto Check review screen, saved as they go (into
 // options.review), so a page reload or a laptop reconnect never loses them.
 // Nothing here is QC yet: the unit's QC is still written only by the final Save.
@@ -25,7 +25,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (typeof k !== 'string' || k.length > 160 || !d || !RESULTS.has(d.result)) continue
     decisions[k] = { result: d.result, ...(str(d.note, 300) ? { note: str(d.note, 300) } : {}), ...(str(d.reason, 300) ? { reason: str(d.reason, 300) } : {}) }
   }
-  const review = { decisions, sticker_serial: str(body?.sticker_serial, 40) ?? '', saved_at: new Date().toISOString() }
+  // different_unit: "a different machine with the same BIOS serial" (Evaluation.shared_serial).
+  const review = { decisions, sticker_serial: str(body?.sticker_serial, 40) ?? '', different_unit: body?.different_unit === true, saved_at: new Date().toISOString() }
   const { error } = await supabaseAdmin.from('qc_agent_sessions').update({ options: { ...(row.options as object), review } }).eq('id', id)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   return NextResponse.json({ ok: true, saved_at: review.saved_at })

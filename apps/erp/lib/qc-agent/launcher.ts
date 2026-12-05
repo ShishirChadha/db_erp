@@ -135,10 +135,11 @@ if ($usbKey) {
         if ($complaints.Count -eq 0) { Write-Host '  Type at least one number from the list.' -ForegroundColor Yellow }
       }
     }
-    $sn = ''; $mf = ''; $md = ''
+    $sn = ''; $mf = ''; $md = ''; $macs = ''
+    try { $macs = (@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object { "$($_.InterfaceDescription)" -notmatch 'USB|Bluetooth|Virtual' } | ForEach-Object { $m = "$($_.PermanentAddress)"; if (-not $m) { $m = "$($_.MacAddress)" }; $m }) -join ',') } catch {}
     try { $sn = '' + (Get-CimInstance Win32_BIOS -ErrorAction Stop).SerialNumber } catch { try { $sn = '' + (Get-WmiObject Win32_BIOS).SerialNumber } catch {} }
     try { $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop; $mf = '' + $cs.Manufacturer; $md = '' + $cs.Model } catch { try { $cs = Get-WmiObject Win32_ComputerSystem; $mf = '' + $cs.Manufacturer; $md = '' + $cs.Model } catch {} }
-    $body = @{ key = $usbKey; purpose = $purpose; serial = $sn.Trim(); manufacturer = $mf.Trim(); model = $md.Trim(); complaints = ($complaints -join ',') } | ConvertTo-Json -Compress
+    $body = @{ key = $usbKey; purpose = $purpose; serial = $sn.Trim(); manufacturer = $mf.Trim(); model = $md.Trim(); complaints = ($complaints -join ','); macs = $macs } | ConvertTo-Json -Compress
     while (-not $c) {
       try {
         $r = Invoke-RestMethod -Method Post -Uri ($Base + '/q/usb/start') -ContentType 'application/json' -Body $body -UseBasicParsing -TimeoutSec 30

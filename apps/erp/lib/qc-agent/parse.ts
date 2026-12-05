@@ -27,6 +27,39 @@ export function cleanSerial(serial: string | undefined | null): string {
   return (serial || '').trim().toUpperCase().replace(/\s+/g, '')
 }
 
+// ---- Machine identity when BIOS serials repeat ----
+// Some batches come with the same serial flashed into every BIOS (owner,
+// 2026-12-05: ThinkCentre M910q desktops all reading PC0NCL63). The network
+// cards' burned-in addresses (MACs) still differ per machine, so they tell the
+// units apart -- for the pen drive's "same laptop again?" lookup and for the
+// serial a duplicate gets saved under (BIOS serial + "-" + last 6 of a MAC).
+
+/** One MAC as 12 upper-case hex characters, or '' when unusable. */
+export function normalizeMac(raw: unknown): string {
+  const m = String(raw ?? '').toUpperCase().replace(/[^0-9A-F]/g, '')
+  return m.length === 12 && !/^(0{12}|F{12})$/.test(m) ? m : ''
+}
+
+/** A comma list of MACs (as the pen-drive scripts send it), cleaned, de-duplicated and sorted. */
+export function normalizeMacList(raw: unknown): string {
+  return [...new Set(String(raw ?? '').split(/[,;\s]+/).map(normalizeMac).filter(Boolean))].sort().join(',')
+}
+
+/** The machine's own network cards' MACs: Ethernet first, then Wi-Fi (no USB / Bluetooth / virtual adapters). */
+export function hardwareMacs(r: HardwareReport): string[] {
+  const own = (r.net || []).filter((n) => (n.media === 'ethernet' || n.media === 'wifi') && !/usb|bluetooth|virtual/i.test(n.description || ''))
+  own.sort((a, b) => (a.media === 'ethernet' ? 0 : 1) - (b.media === 'ethernet' ? 0 : 1))
+  return [...new Set(own.map((n) => normalizeMac(n.mac)).filter(Boolean))]
+}
+
+/** "PC0NCL63-A1B2C3" -> true when the part after the BIOS serial is the tail of one of these MACs. */
+export function isMacSuffixedSerial(saved: string | null | undefined, bios: string, macs: string[]): boolean {
+  const s = cleanSerial(saved)
+  if (!bios || !s.startsWith(bios + '-')) return false
+  const tail = s.slice(bios.length + 1)
+  return tail.length >= 4 && macs.some((m) => m.endsWith(tail))
+}
+
 // ---- Brand ----
 
 const BRAND_RULES: [RegExp, string][] = [

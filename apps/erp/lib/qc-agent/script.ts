@@ -177,7 +177,7 @@ $r = [ordered]@{ v = 1; is_admin = $isAdmin }
 $r.system = [ordered]@{
   manufacturer = "$($cs.Manufacturer)".Trim(); model = "$($cs.Model)".Trim(); version = "$($csp.Version)".Trim()
   family = "$($cs.SystemFamily)".Trim(); pc_system_type = [int]$cs.PCSystemType
-  chassis_types = @($encl.ChassisTypes | ForEach-Object { [int]$_ })
+  chassis_types = @($encl.ChassisTypes | ForEach-Object { [int]$_ }); uuid = "$($csp.UUID)".Trim()
 }
 $biosDate = $null
 if ($bios.ReleaseDate) { $biosDate = ([datetime]$bios.ReleaseDate).ToString('yyyy-MM-dd') }
@@ -205,6 +205,7 @@ $r.disks = @(Q { Get-PhysicalDisk } | ForEach-Object {
     wear = (N $rc.Wear); temperature = (N $rc.Temperature); temperature_max = (N $rc.TemperatureMax)
     read_errors_uncorrected = (N $rc.ReadErrorsUncorrected); write_errors_uncorrected = (N $rc.WriteErrorsUncorrected)
     read_errors_total = (N $rc.ReadErrorsTotal); power_on_hours = (N $rc.PowerOnHours)
+    serial = "$($d.SerialNumber)".Trim()
   }
 })
 
@@ -258,7 +259,10 @@ $r.bluetooth = @($pnp | Where-Object { $_.Class -eq 'Bluetooth' -and ($_.Instanc
 $r.net = @(Q { Get-NetAdapter -Physical } | ForEach-Object {
   $media = 'other'
   if ("$($_.PhysicalMediaType)" -match '802\.11|Wireless') { $media = 'wifi' } elseif ("$($_.PhysicalMediaType)" -match '802\.3') { $media = 'ethernet' }
-  [ordered]@{ name = "$($_.Name)"; description = "$($_.InterfaceDescription)"; status = "$($_.Status)"; media = $media }
+  # The burned-in address (Wi-Fi may show a random one in MacAddress).
+  $mac = "$($_.PermanentAddress)".Trim()
+  if (-not $mac) { $mac = "$($_.MacAddress)".Trim() }
+  [ordered]@{ name = "$($_.Name)"; description = "$($_.InterfaceDescription)"; status = "$($_.Status)"; media = $media; mac = $mac }
 })
 $wl = Q { (netsh wlan show networks mode=bssid) -join [Environment]::NewLine }
 if ($wl -and $wl -match 'SSID') {

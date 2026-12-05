@@ -81,8 +81,10 @@ started.
 - Only a fingerprint of the key (sha256) is stored, in `qc_usb_keys`, which
   only the server can read.
 - At most 40 checks per pen drive per hour.
-- The same laptop (same serial) and the same option get the same open run back,
-  so re-running after a restart doesn't make duplicates.
+- The same laptop (same serial **and the same network cards**) and the same
+  option get the same open run back, so re-running after a restart doesn't make
+  duplicates. Machines whose BIOS all carry one serial never share a run. Update
+  older pen drives, since their first sign-in doesn't send the network IDs yet.
 - Pen-drive runs stay open for **3 days** instead of 2 hours, so a laptop installed
   in the evening can be finished the next day. Saving ends the run at once.
 - Anyone with New Entry access sees pen-drive QC runs in Auto Check. Anyone with

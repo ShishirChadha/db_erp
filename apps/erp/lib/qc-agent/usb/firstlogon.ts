@@ -157,10 +157,11 @@ if (($wantDrivers -or $wantAC) -and (Test-Path (Join-Path $S 'driverlib'))) {
 # ---------------- Auto Check ----------------
 $code = ''
 if ($wantAC -and $key) {
-  $sn = ''; $mf = ''; $md = ''
+  $sn = ''; $mf = ''; $md = ''; $macs = ''
+  try { $macs = (@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object { "$($_.InterfaceDescription)" -notmatch 'USB|Bluetooth|Virtual' } | ForEach-Object { $m = "$($_.PermanentAddress)"; if (-not $m) { $m = "$($_.MacAddress)" }; $m }) -join ',') } catch {}
   try { $sn = '' + (Get-CimInstance Win32_BIOS).SerialNumber } catch {}
   try { $cs = Get-CimInstance Win32_ComputerSystem; $mf = '' + $cs.Manufacturer; $md = '' + $cs.Model } catch {}
-  $body = @{ key = $key; purpose = 'entry'; serial = $sn.Trim(); manufacturer = $mf.Trim(); model = $md.Trim(); complaints = '' } | ConvertTo-Json -Compress
+  $body = @{ key = $key; purpose = 'entry'; serial = $sn.Trim(); manufacturer = $mf.Trim(); model = $md.Trim(); complaints = ''; macs = $macs } | ConvertTo-Json -Compress
   for ($try = 0; $try -lt 20 -and -not $code; $try++) {
     try {
       $r = Invoke-RestMethod -Method Post -Uri ($Base + '/q/usb/start') -ContentType 'application/json' -Body $body -UseBasicParsing -TimeoutSec 30

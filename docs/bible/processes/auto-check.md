@@ -124,6 +124,17 @@ with us (received, in stock, QC pending/passed, ready for sale, faulty, back
 from RMA). Sold, on rent, reserved for a web order or scrapped is refused. A
 ready-for-sale unit that passes stays on sale; a failed check makes it faulty.
 
+**Same BIOS serial on several machines** (2026-12-05: a batch of ThinkCentre
+M910q desktops all reading PC0NCL63). The script also reads each network
+card's burned-in address (MAC), the BIOS UUID and the disk serials. When a
+serial is already on another unit, the review screen shows **It's a different
+machine with the same serial**. If the network cards differ from that unit's
+last Auto Check, it switches to this mode by itself. The unit is then stocked in
+under its own serial: **BIOS serial + "-" + the last 6 characters of a MAC**
+(e.g. PC0NCL63-AABBCC), or the full serial from its sticker if typed instead.
+The BIOS serial and MACs go in the condition notes. A later Auto Check on that
+machine finds it again by BIOS serial + MAC, so re-QC still works.
+
 ## Auto Test from a unit's page
 
 **QC & Spec → Auto Test** on a laptop/desktop's detail page starts a run bound

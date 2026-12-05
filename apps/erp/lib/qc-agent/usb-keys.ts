@@ -51,8 +51,8 @@ export function usableSerial(raw: unknown): string | null {
 }
 
 /** The options a pen-drive run is created with, per purpose. */
-export function usbRunOptions(purpose: UsbPurpose, keyId: string, serial: string | null, complaints: string[], officeKind?: string | null): Record<string, unknown> {
-  const base = { source: 'usb', usb_key_id: keyId, usb_purpose: purpose, ...(serial ? { usb_serial: serial } : {}), ...(officeKind === 'business' || officeKind === 'home' ? { office_kind: officeKind } : {}) }
+export function usbRunOptions(purpose: UsbPurpose, keyId: string, serial: string | null, complaints: string[], officeKind?: string | null, macs?: string): Record<string, unknown> {
+  const base = { source: 'usb', usb_key_id: keyId, usb_purpose: purpose, ...(serial ? { usb_serial: serial } : {}), ...(macs ? { usb_mac: macs } : {}), ...(officeKind === 'business' || officeKind === 'home' ? { office_kind: officeKind } : {}) }
   if (purpose === 'troubleshoot') {
     // The person at the laptop chose the problems: that is the consent for the
     // safe fixes to run by themselves (see /api/qc-agent/[code]/live).

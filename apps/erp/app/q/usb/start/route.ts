@@ -3,13 +3,16 @@ import { supabaseAdmin } from '@/lib/supabase/service'
 import { createRun, readJsonLimited, USB_CODE_TTL_MS } from '@/lib/qc-agent/session'
 import { findUsbKey, usableSerial, usbRunOptions, USB_PURPOSES, USB_RUNS_PER_HOUR, type UsbPurpose } from '@/lib/qc-agent/usb-keys'
 import { FEATURE_BY_KEY } from '@/lib/qc-agent/troubleshoot-features'
+import { normalizeMacList } from '@/lib/qc-agent/parse'
 
 // POST /q/usb/start -- a shop pen drive starting an Auto Check run by itself.
 //
 // No login: the pen drive's key (\db\key.txt) is the credential, and all it can
 // do is START a run -- QC for a stock entry, a check with no entry, or a
 // troubleshoot run. Saving stock or QC still needs the engineer's own login.
-// Body: { key, purpose, serial, manufacturer, model, complaints? }
+// Body: { key, purpose, serial, manufacturer, model, complaints?, macs? }
+// macs = the network cards' burned-in addresses, so machines whose BIOS all
+// carry the same serial (it happens in some batches) never share a run.
 // Answers { code } (or { error }) for the laptop's script.
 export async function POST(req: NextRequest) {
   const parsed = await readJsonLimited(req)
@@ -27,15 +30,19 @@ export async function POST(req: NextRequest) {
     : []
   if (purpose === 'troubleshoot' && !complaints.length) return NextResponse.json({ error: 'Pick at least one problem.' }, { status: 400 })
   const serial = usableSerial(body.serial)
+  const macs = normalizeMacList(body.macs).slice(0, 200)
   const now = Date.now()
 
   // Re-run on the same laptop (reboot, window closed): hand back its open run.
-  if (serial) {
-    const { data: open } = await supabaseAdmin
+  // Same serial AND same network cards when the script sent them.
+  if (serial || macs) {
+    let q = supabaseAdmin
       .from('qc_agent_sessions').select('code, options')
-      .eq('options->>source', 'usb').eq('options->>usb_serial', serial).eq('options->>usb_purpose', purpose)
+      .eq('options->>source', 'usb').eq('options->>usb_purpose', purpose)
       .neq('status', 'completed').gt('expires_at', new Date(now).toISOString())
-      .order('created_at', { ascending: false }).limit(1).maybeSingle()
+    q = serial ? q.eq('options->>usb_serial', serial) : q.is('options->>usb_serial', null)
+    if (macs) q = q.eq('options->>usb_mac', macs)
+    const { data: open } = await q.order('created_at', { ascending: false }).limit(1).maybeSingle()
     if (open) {
       if (purpose !== 'troubleshoot') return NextResponse.json({ code: open.code, reused: true })
       // Troubleshoot: same problems -> same run; different problems -> a new run.
@@ -50,7 +57,7 @@ export async function POST(req: NextRequest) {
     .eq('options->>usb_key_id', key.id).gt('created_at', new Date(now - 3600_000).toISOString())
   if ((count || 0) >= USB_RUNS_PER_HOUR) return NextResponse.json({ error: 'Too many checks started from this pen drive in the last hour. Try again later.' }, { status: 429 })
 
-  const made = await createRun(key.created_by, usbRunOptions(purpose, key.id, serial, complaints, key.office_kind), USB_CODE_TTL_MS)
+  const made = await createRun(key.created_by, usbRunOptions(purpose, key.id, serial, complaints, key.office_kind, macs), USB_CODE_TTL_MS)
   if ('error' in made) return NextResponse.json({ error: made.error }, { status: 500 })
   await supabaseAdmin.from('qc_usb_keys')
     .update({ last_used_at: new Date().toISOString(), runs_started: key.runs_started + 1 })

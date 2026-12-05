@@ -18,6 +18,7 @@ export interface HwDisk {
   write_errors_uncorrected?: number | null
   read_errors_total?: number | null
   power_on_hours?: number | null
+  serial?: string
 }
 
 export interface HwMonitor {
@@ -77,6 +78,8 @@ export interface HardwareReport {
     family?: string
     pc_system_type?: number   // 2 = mobile
     chassis_types?: number[]
+    /** SMBIOS UUID (Win32_ComputerSystemProduct.UUID). */
+    uuid?: string
   }
   bios?: { serial?: string; version?: string; release_date?: string; vendor?: string }
   board?: { manufacturer?: string; product?: string; serial?: string }
@@ -91,7 +94,8 @@ export interface HardwareReport {
   cameras?: string[]
   biometric?: string[]
   bluetooth?: { name?: string; status?: string }[]
-  net?: { name?: string; description?: string; status?: string; media?: 'wifi' | 'ethernet' | 'other' }[]
+  /** mac = the card's burned-in (permanent) address -- tells apart machines whose BIOS serials are the same. */
+  net?: { name?: string; description?: string; status?: string; media?: 'wifi' | 'ethernet' | 'other'; mac?: string }[]
   wifi_networks?: number | null
   wifi_connected?: boolean
   wifi_ssid?: string
@@ -259,6 +263,8 @@ export interface SessionOptions {
   source?: 'usb'
   usb_key_id?: string
   usb_serial?: string
+  /** The machine's network-card addresses (sorted, comma-joined): with usb_serial, which machine a pen-drive run belongs to. */
+  usb_mac?: string
   usb_purpose?: 'entry' | 'check' | 'troubleshoot'
   /** Microsoft 365 edition for Check again on "Microsoft 365 installed" (from the pen drive). */
   office_kind?: 'home' | 'business' | null
