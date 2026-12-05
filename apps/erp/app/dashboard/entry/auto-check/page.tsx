@@ -43,7 +43,7 @@ interface SessionView {
   status: 'waiting' | 'running' | 'completed'
   expired: boolean
   expires_at: string
-  options: { heat_test?: boolean; install_drivers?: boolean; asset_id?: string; check_only?: boolean; source?: string; review?: { decisions?: Record<string, Decision>; sticker_serial?: string; different_unit?: boolean; saved_at?: string } }
+  options: { heat_test?: boolean; install_drivers?: boolean; asset_id?: string; check_only?: boolean; source?: string; review?: { decisions?: Record<string, Decision>; sticker_serial?: string; different_unit?: boolean | null; saved_at?: string } }
   qc_fix?: { cards: Card[]; fix_run: FixRunBox | null } | null
   reported_at: string | null
   windows_update?: WindowsUpdateBox | null
@@ -349,7 +349,15 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
   // Same BIOS serial as a unit already in the ERP, but another machine (a batch
   // with one serial flashed into every BIOS): stock it in under its own serial.
   const shared = ev.shared_serial
-  const [differentUnit, setDifferentUnit] = useState(() => !!shared && (view.options.review?.different_unit ?? ev.existing_unit?.same_machine === false))
+  // true = different machine, false = the same unit (re-QC), null = not decided yet.
+  // Undecided blocks the save when the network cards can't tell (see findThisUnit).
+  const [differentUnit, setDifferentUnit] = useState<boolean | null>(() => {
+    if (!shared) return false
+    const saved = view.options.review?.different_unit
+    if (typeof saved === 'boolean') return saved
+    const same = ev.existing_unit?.same_machine
+    return same === false ? true : same === true ? false : null
+  })
   const [serial, setSerial] = useState(() => (differentUnit && shared ? shared.suggested || '' : ev.serial))
   const [stickerSerial, setStickerSerial] = useState(() => view.options.review?.sticker_serial || '')
   const chooseDifferent = (yes: boolean) => {
@@ -376,7 +384,7 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
   const canUpgrade = !!match && (match.naming === 'resembling' || match.missing_detail.length > 0)
   const choice = !match ? 'new' : skuChoice === 'upgrade' && !canUpgrade ? 'match' : skuChoice
   const usingMatch = choice !== 'new'
-  const existing = differentUnit && shared ? null : ev.existing_unit
+  const existing = differentUnit === true && shared ? null : ev.existing_unit
 
   // ----- per-unit intake fields -----
   const [receivedDate, setReceivedDate] = useState(todayIso())
@@ -454,6 +462,7 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
 
   const blockers: string[] = []
   if (!existing && !serial.trim()) blockers.push('Serial number is empty')
+  if (shared && differentUnit === null) blockers.push(`Same BIOS serial as ${ev.existing_unit?.serial_number || shared.bios} — choose whether this is the same machine or a different one`)
   if (differentUnit && shared && serial.trim().toUpperCase() === shared.bios) blockers.push(`Serial ${shared.bios} is already used by another unit — save this one under its own serial (the suggested one, or the full serial from its sticker)`)
   if (existing && !existing.qcable) blockers.push(`This unit is "${existing.status.replace(/_/g, ' ')}" in the ERP — it isn't with us, so it can't be QC'd or stocked in again`)
   if (existing?.serial_mismatch) blockers.push(`Wrong laptop: ${existing.serial_mismatch}`)
@@ -643,7 +652,7 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
         {shared && differentUnit && (
           <div className="rounded border border-warning bg-warning/10 p-3 text-sm space-y-2">
             <div>
-              <b>Different machine, same BIOS serial.</b> {shared.bios} is already on {ev.existing_unit?.asset_number || 'another unit'}
+              <b>Different machine, same BIOS serial.</b> {shared.bios} is already on {ev.existing_unit?.asset_number || ev.existing_unit?.serial_number || 'another unit'}
               {ev.existing_unit ? <> (status {ev.existing_unit.status.replace(/_/g, ' ')})</> : null}.
               {ev.existing_unit?.same_machine === false && ' Its network cards are different, so this is another machine.'}
             </div>
@@ -661,7 +670,7 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
               ? <>{existing.serial_mismatch} Run the line on the right laptop, or start a new check for this one.</>
               : existing.qcable
                 ? <>
-                    {existing.target ? 'Re-testing' : 'This serial is already in stock:'} {existing.asset_number || 'no asset number yet'}, status <b>{existing.status.replace(/_/g, ' ')}</b>.
+                    {existing.target ? 'Re-testing' : 'This serial is already in stock:'} {existing.asset_number || 'no asset number yet'}{existing.serial_number && existing.serial_number !== ev.serial ? <> (saved as <span className="font-mono">{existing.serial_number}</span>)</> : null}, status <b>{existing.status.replace(/_/g, ' ')}</b>.
                     {' '}Saving <b>replaces its previous QC report</b> with this one — it won&apos;t be stocked in again.
                     {existing.status === 'ready_for_sale' && ' If every check passes it stays on sale; if any check fails it comes off sale as faulty.'}
                   </>
@@ -670,7 +679,21 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
               <div className="mt-2">
                 {existing.same_machine === true
                   ? <span className="text-xs text-muted-foreground">Same network cards as that unit — it is the same machine.</span>
-                  : <button type="button" onClick={() => chooseDifferent(true)} className="rounded border bg-card px-3 py-1 text-xs font-medium hover:bg-muted">It&apos;s a different machine with the same serial</button>}
+                  : differentUnit === null
+                    ? (
+                      <div className="rounded border border-warning bg-warning/10 p-2 space-y-2">
+                        <div>
+                          <b>Is this the same machine?</b> The BIOS serial is the same, but{' '}
+                          {existing.same_machine === false ? 'its network cards are different.' : 'its network cards only partly match (or that unit has none on record) — machines flashed from one BIOS image can share the Ethernet ID.'}
+                          {' '}Compare the sticker or the unit itself.
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <button type="button" onClick={() => chooseDifferent(true)} className="rounded bg-primary text-primary-foreground px-3 py-1 text-xs font-medium">Different machine — stock it in under its own serial</button>
+                          <button type="button" onClick={() => chooseDifferent(false)} className="rounded border bg-card px-3 py-1 text-xs font-medium hover:bg-muted">Same machine — replace its QC report</button>
+                        </div>
+                      </div>
+                    )
+                    : <button type="button" onClick={() => chooseDifferent(true)} className="rounded border bg-card px-3 py-1 text-xs font-medium hover:bg-muted">It&apos;s a different machine with the same serial</button>}
               </div>
             )}
           </div>

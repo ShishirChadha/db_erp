@@ -129,7 +129,12 @@ M910q desktops all reading PC0NCL63). The script also reads each network
 card's burned-in address (MAC), the BIOS UUID and the disk serials. When a
 serial is already on another unit, the review screen shows **It's a different
 machine with the same serial**. If the network cards differ from that unit's
-last Auto Check, it switches to this mode by itself. The unit is then stocked in
+last Auto Check, it switches to this mode by itself. If they only partly match, it
+asks **Is this the same machine?** and the save waits for an answer. A batch
+flashed from one BIOS image also shares the onboard Ethernet ID: this batch's
+desktops all have Ethernet MAC 6C4B901A9F88. So one matching ID is never proof;
+only the same set of cards is. The Wi-Fi card's ID is preferred for the
+suggested serial. The unit is then stocked in
 under its own serial: **BIOS serial + "-" + the last 6 characters of a MAC**
 (e.g. PC0NCL63-AABBCC), or the full serial from its sticker if typed instead.
 The BIOS serial and MACs go in the condition notes. A later Auto Check on that

@@ -26,7 +26,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     decisions[k] = { result: d.result, ...(str(d.note, 300) ? { note: str(d.note, 300) } : {}), ...(str(d.reason, 300) ? { reason: str(d.reason, 300) } : {}) }
   }
   // different_unit: "a different machine with the same BIOS serial" (Evaluation.shared_serial).
-  const review = { decisions, sticker_serial: str(body?.sticker_serial, 40) ?? '', different_unit: body?.different_unit === true, saved_at: new Date().toISOString() }
+  const review = { decisions, sticker_serial: str(body?.sticker_serial, 40) ?? '', different_unit: typeof body?.different_unit === 'boolean' ? body.different_unit : null, saved_at: new Date().toISOString() }
   const { error } = await supabaseAdmin.from('qc_agent_sessions').update({ options: { ...(row.options as object), review } }).eq('id', id)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   return NextResponse.json({ ok: true, saved_at: review.saved_at })

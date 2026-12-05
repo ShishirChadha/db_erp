@@ -68,6 +68,8 @@ export interface Evaluation {
   sku_match: SkuMatch | null
   existing_unit: {
     id: string; status: string; asset_number: string | null; qcable: boolean
+    /** The unit's serial as saved (e.g. PC0NCL63-AABBCC for a repeated BIOS serial). */
+    serial_number: string | null
     /** The run was started from this unit's QC tab. */
     target: boolean
     /** Target unit's recorded serial, when it differs from the machine's -- wrong laptop. */
@@ -327,39 +329,54 @@ function sameSerial(a: string, b: string): boolean {
   return n(a) === n(b)
 }
 
-type FoundUnit = { id: string; status: string; asset_number: string | null; same_machine: boolean | null }
+type FoundUnit = { id: string; status: string; asset_number: string | null; serial_number: string | null; same_machine: boolean | null }
 
 // Which ERP unit this machine is, by serial. When the BIOS serial repeats across
 // machines, the network cards' MACs decide (see hardwareMacs in parse.ts).
+// One shared MAC is not proof: a batch cloned from one BIOS image also shares
+// the onboard Ethernet's MAC (it lives in the BIOS chip), so only the same SET
+// of cards as that unit's last Auto Check counts as the same machine.
+async function lastRunMacs(assetId: string, rowId: string): Promise<string[]> {
+  const { data: prev } = await supabaseAdmin.from('qc_agent_sessions').select('hardware_report')
+    .eq('asset_id', assetId).neq('id', rowId).not('hardware_report', 'is', null)
+    .order('created_at', { ascending: false }).limit(1).maybeSingle()
+  return prev?.hardware_report ? hardwareMacs(prev.hardware_report as HardwareReport) : []
+}
+/** All the same cards: true. None in common: false. Some, or nothing on record: null (ask). */
+function sameCards(theirs: string[], ours: string[]): boolean | null {
+  if (!theirs.length || !ours.length) return null
+  const common = theirs.filter((m) => ours.includes(m)).length
+  return common === 0 ? false : common === theirs.length && common === ours.length ? true : null
+}
+
 async function findThisUnit(r: HardwareReport, rowId: string): Promise<{ existing: FoundUnit | null; shared: Evaluation['shared_serial'] }> {
   const bios = cleanSerial(r.bios?.serial)
   if (!bios || isPlaceholderSerial(bios)) return { existing: null, shared: null }
   const macs = hardwareMacs(r)
-  // Saved earlier as "<BIOS serial>-<MAC tail>": that is this very machine.
+  // Saved earlier as "<BIOS serial>-<MAC tail>": this machine only if its cards match.
+  let suffixed: FoundUnit[] = []
   if (macs.length && /^[A-Z0-9-]+$/.test(bios)) {
     const { data } = await supabaseAdmin.from('asset_ledger').select('id, asset_number, status, serial_number, is_deleted').ilike('serial_number', `${bios}-%`)
-    const mine = (data || []).find((u) => !u.is_deleted && isMacSuffixedSerial(u.serial_number, bios, macs))
-    if (mine) return { existing: { id: mine.id, status: mine.status, asset_number: mine.asset_number, same_machine: true }, shared: null }
+    const hits = (data || []).filter((u) => !u.is_deleted && isMacSuffixedSerial(u.serial_number, bios, macs))
+    suffixed = await Promise.all(hits.map(async (u) => ({
+      id: u.id, status: u.status, asset_number: u.asset_number, serial_number: u.serial_number, same_machine: sameCards(await lastRunMacs(u.id, rowId), macs),
+    })))
+    const sure = suffixed.filter((u) => u.same_machine === true)
+    if (sure.length === 1) return { existing: sure[0], shared: null }
   }
   const exact = await findDuplicateSerial(bios)
-  if (!exact) return { existing: null, shared: null }
-  let same: boolean | null = null
-  if (macs.length) {
-    const { data: prev } = await supabaseAdmin.from('qc_agent_sessions').select('hardware_report')
-      .eq('asset_id', exact.id).neq('id', rowId).not('hardware_report', 'is', null)
-      .order('created_at', { ascending: false }).limit(1).maybeSingle()
-    const theirs = prev?.hardware_report ? hardwareMacs(prev.hardware_report as HardwareReport) : []
-    // All the same cards: same machine. None in common: another machine. Some
-    // (a swapped Wi-Fi card, or a batch with cloned Ethernet IDs): can't tell.
-    const common = theirs.filter((m) => macs.includes(m)).length
-    if (theirs.length) same = common === 0 ? false : common === theirs.length && common === macs.length ? true : null
-  }
+  // Closest unit to show: a "maybe" suffixed one, else the plain BIOS-serial one.
+  let existing: FoundUnit | null = suffixed.find((u) => u.same_machine === null) || null
+  if (!existing && exact) existing = { id: exact.id, status: exact.status, asset_number: exact.asset_number, serial_number: exact.serial_number, same_machine: sameCards(await lastRunMacs(exact.id, rowId), macs) }
+  if (!existing && suffixed.length) existing = suffixed[0]
+  if (!existing) return { existing: null, shared: null }
+  // Serial for a different machine: BIOS serial + last 6 of a MAC not taken yet.
   let suggested: string | null = null
   for (const m of macs) {
     const candidate = `${bios}-${m.slice(-6)}`
     if (!(await findDuplicateSerial(candidate))) { suggested = candidate; break }
   }
-  return { existing: { id: exact.id, status: exact.status, asset_number: exact.asset_number, same_machine: same }, shared: { bios, suggested, macs } }
+  return { existing, shared: { bios, suggested, macs } }
 }
 
 // "Auto Test" from a unit's page must be run on THAT unit. Returns a reason when
@@ -446,13 +463,13 @@ export async function evaluateSession(row: SessionRow): Promise<Evaluation | nul
     sku_match: skuMatch,
     existing_unit: target
       ? {
-          id: target.id, status: target.status, asset_number: target.asset_number,
+          id: target.id, status: target.status, asset_number: target.asset_number, serial_number: target.serial_number,
           qcable: RE_QC_STATUSES.includes(target.status), target: true,
           serial_mismatch: targetMismatch(target, existing, serial, hardwareMacs(r)),
           same_machine: true,
         }
       : existing
-        ? { id: existing.id, status: existing.status, asset_number: existing.asset_number, qcable: RE_QC_STATUSES.includes(existing.status), target: false, serial_mismatch: null, same_machine: existing.same_machine }
+        ? { id: existing.id, status: existing.status, asset_number: existing.asset_number, serial_number: existing.serial_number, qcable: RE_QC_STATUSES.includes(existing.status), target: false, serial_mismatch: null, same_machine: existing.same_machine }
         : null,
     shared_serial: target ? null : found.shared,
     verdicts,

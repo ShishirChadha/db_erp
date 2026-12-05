@@ -45,10 +45,12 @@ export function normalizeMacList(raw: unknown): string {
   return [...new Set(String(raw ?? '').split(/[,;\s]+/).map(normalizeMac).filter(Boolean))].sort().join(',')
 }
 
-/** The machine's own network cards' MACs: Ethernet first, then Wi-Fi (no USB / Bluetooth / virtual adapters). */
+/** The machine's own network cards' MACs: Wi-Fi card first (its MAC is on the card
+ *  itself; an onboard Ethernet MAC sits in the BIOS chip and is copied along when a
+ *  batch is flashed from one image), then Ethernet. No USB / Bluetooth / virtual. */
 export function hardwareMacs(r: HardwareReport): string[] {
   const own = (r.net || []).filter((n) => (n.media === 'ethernet' || n.media === 'wifi') && !/usb|bluetooth|virtual/i.test(n.description || ''))
-  own.sort((a, b) => (a.media === 'ethernet' ? 0 : 1) - (b.media === 'ethernet' ? 0 : 1))
+  own.sort((a, b) => (a.media === 'wifi' ? 0 : 1) - (b.media === 'wifi' ? 0 : 1))
   return [...new Set(own.map((n) => normalizeMac(n.mac)).filter(Boolean))]
 }
 
