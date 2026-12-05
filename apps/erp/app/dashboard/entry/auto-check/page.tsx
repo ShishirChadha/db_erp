@@ -79,6 +79,15 @@ function AutoCheckPage() {
   const [installDrivers, setInstallDrivers] = useState(true)
   const [starting, setStarting] = useState(false)
   const [openSessions, setOpenSessions] = useState<OpenSession[]>([])
+  // Discard an unfinished check to start that laptop fresh (nothing is saved until Save).
+  const discardRun = async (s: OpenSession) => {
+    if (!confirm(`Discard check ${s.code}? Its test results are thrown away and the laptop's Auto Check stops. Nothing in stock changes. Run the line (or the pen drive) again to start fresh.`)) return
+    const res = await apiFetch(`/api/qc-agent/sessions/${s.id}`, { method: 'DELETE' })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) { toast.error(json.error || 'Could not discard'); return }
+    setOpenSessions((list) => list.filter((x) => x.id !== s.id))
+    toast.success(`Check ${s.code} discarded.`)
+  }
   const [view, setView] = useState<SessionView | null>(null)
   const [loadErr, setLoadErr] = useState('')
 
@@ -169,7 +178,10 @@ function AutoCheckPage() {
                     {s.asset_id && <span className="ml-1 text-xs text-info">(re-test of a stocked unit)</span>}
                     {s.source === 'usb' && <span className="ml-1 text-xs text-info">(from pen drive{s.check_only === 'true' ? ', check only' : ''})</span>}
                   </span>
-                  <Link href={`/dashboard/entry/auto-check?s=${s.id}`} className="underline shrink-0">Open</Link>
+                  <span className="flex items-center gap-3 shrink-0">
+                    <Link href={`/dashboard/entry/auto-check?s=${s.id}`} className="underline">Open</Link>
+                    <button type="button" onClick={() => discardRun(s)} className="text-xs text-destructive hover:underline">Discard</button>
+                  </span>
                 </li>
               ))}
             </ul>

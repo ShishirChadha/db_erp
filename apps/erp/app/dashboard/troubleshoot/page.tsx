@@ -60,6 +60,14 @@ function TroubleshootPage() {
   const [stress, setStress] = useState(false)
   const [starting, setStarting] = useState(false)
   const [open, setOpen] = useState<OpenRun[]>([])
+  const discardRun = async (o: OpenRun) => {
+    if (!confirm(`Discard ${o.code}? The computer's troubleshoot run stops. Nothing already fixed is undone.`)) return
+    const res = await apiFetch(`/api/qc-agent/sessions/${o.id}`, { method: 'DELETE' })
+    const json = await res.json().catch(() => ({}))
+    if (!res.ok) { toast.error(json.error || 'Could not discard'); return }
+    setOpen((list) => list.filter((x) => x.id !== o.id))
+    toast.success(`${o.code} discarded.`)
+  }
   const [view, setView] = useState<TView | null>(null)
   const [loadErr, setLoadErr] = useState('')
 
@@ -144,10 +152,13 @@ function TroubleshootPage() {
           <div className="rounded-md border bg-card p-4 text-sm space-y-2">
             <div className="font-medium">Open troubleshoot runs</div>
             {open.map((o) => (
-              <Link key={o.id} href={`/dashboard/troubleshoot?s=${o.id}`} className="flex justify-between rounded border px-3 py-2 hover:bg-muted">
-                <span><span className="font-mono font-bold mr-2">{o.code}</span>{[o.manufacturer, o.model].filter(Boolean).join(' ') || 'Waiting for the computer'}{o.serial ? ` · ${o.serial}` : ''}{o.source === 'usb' && <span className="ml-1 text-xs text-info">(from pen drive — fixes by itself)</span>}</span>
-                <span className="text-muted-foreground">{new Date(o.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-              </Link>
+              <div key={o.id} className="flex items-center gap-2">
+                <Link href={`/dashboard/troubleshoot?s=${o.id}`} className="flex-1 flex justify-between rounded border px-3 py-2 hover:bg-muted">
+                  <span><span className="font-mono font-bold mr-2">{o.code}</span>{[o.manufacturer, o.model].filter(Boolean).join(' ') || 'Waiting for the computer'}{o.serial ? ` · ${o.serial}` : ''}{o.source === 'usb' && <span className="ml-1 text-xs text-info">(from pen drive — fixes by itself)</span>}</span>
+                  <span className="text-muted-foreground">{new Date(o.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                </Link>
+                <button type="button" onClick={() => discardRun(o)} className="text-xs text-destructive hover:underline shrink-0">Discard</button>
+              </div>
             ))}
           </div>
         )}

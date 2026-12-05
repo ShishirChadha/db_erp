@@ -110,3 +110,24 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       : {}),
   })
 }
+
+// ---------- DELETE: discard an unfinished check ("start fresh") ----------
+// Nothing in a run is stock or QC until Save, so discarding just ends it: the
+// code stops working (the laptop's script stops), it leaves "Unfinished
+// checks", and the pen drive starts a new run next time. The row is kept
+// (expired, marked discarded) rather than deleted.
+export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params
+  const user = await getSessionUser(req)
+  if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!hasPageAccess(user, AUTO_CHECK_PAGES)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+  const { data: row } = await supabaseAdmin.from('qc_agent_sessions').select('id, created_by, status, options').eq('id', id).maybeSingle()
+  if (!row || !canSeeRun(user, row as any)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  if (row.status === 'completed') return NextResponse.json({ error: 'This check is already saved — it can’t be discarded.' }, { status: 409 })
+  const now = new Date().toISOString()
+  const { error } = await supabaseAdmin.from('qc_agent_sessions')
+    .update({ expires_at: now, options: { ...(row.options as object), discarded_at: now, discarded_by: user.id } })
+    .eq('id', id).neq('status', 'completed')
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  return NextResponse.json({ ok: true })
+}

@@ -15,7 +15,7 @@ sources:
   - apps/erp/app/api/qc-agent/sessions/[id]/save-to-job/route.ts
   - apps/erp/app/api/qc-agent/[code]/fix/route.ts
   - apps/erp/components/qc-agent/UpdatePanels.tsx
-updated: 2026-12-04
+updated: 2026-12-05
 ---
 
 ## What this is
@@ -100,3 +100,5 @@ Network reset and Windows updates still need the Fix button here. See
 
 The same diagnosis and fixes are also available **inside Auto Check** (Try to fix on the laptop's test page and on the review screen). See **auto-check**.
 
+
+**Discard** (2026-12-05): each run in the unfinished list has a Discard button. It stops that run at once so the computer can start fresh. Fixes already applied are not undone.

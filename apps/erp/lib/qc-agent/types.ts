@@ -275,6 +275,9 @@ export interface SessionOptions {
   auto_fix_at?: string
   auto_fix_ids?: string[]
   auto_fix_rounds?: number
+  /** Discarded from "Unfinished checks" (DELETE sessions/[id]): expired at once. */
+  discarded_at?: string
+  discarded_by?: string
   /** Earlier rounds' fix results, kept when the line is run again. */
   fix_history?: { at: string; results: { id: string; result: string }[] }[]
   /** Set when the run was started from a unit's own QC tab ("Auto Test"):
