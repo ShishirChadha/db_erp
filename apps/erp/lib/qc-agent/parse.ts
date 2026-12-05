@@ -237,6 +237,8 @@ export function discreteGpu(report: HardwareReport): string {
 const COMMON_SIZES = [10.1, 11.6, 12.0, 12.5, 13.0, 13.3, 13.5, 14.0, 15.0, 15.6, 16.0, 17.3]
 
 export function internalMonitor(report: HardwareReport) {
+  // A desktop's monitor is never its "built-in screen" (except an all-in-one).
+  if (deviceKind(report) === 'desktop' && !isAllInOne(report)) return undefined
   const mons = report.monitors || []
   return mons.find((m) => m.internal) || (mons.length === 1 ? mons[0] : undefined)
 }
@@ -259,11 +261,31 @@ export function resolution(report: HardwareReport): string {
 
 const LAPTOP_CHASSIS = new Set([8, 9, 10, 11, 12, 14, 18, 21, 30, 31, 32])
 
+// Desktop / tower / mini PC / all-in-one / stick PC (SMBIOS chassis types).
+const DESKTOP_CHASSIS = new Set([3, 4, 5, 6, 7, 13, 15, 16, 23, 24, 34, 35, 36])
+const ALL_IN_ONE_CHASSIS = 13
+
+/**
+ * Laptop or desktop. What the BIOS says about the machine decides (system type,
+ * chassis type); a "battery" only counts when nothing else says, and only a real
+ * one with capacity -- desktops report a UPS or a wireless keyboard/mouse
+ * battery too (a ThinkCentre M720q was taken for a laptop, 2026-12-05).
+ */
 export function deviceKind(report: HardwareReport): DeviceKind {
-  if (report.battery?.present) return 'laptop'
-  if (report.system?.pc_system_type === 2) return 'laptop'
-  if ((report.system?.chassis_types || []).some((t) => LAPTOP_CHASSIS.has(t))) return 'laptop'
-  return 'desktop'
+  const sys = report.system?.pc_system_type
+  const chassis = report.system?.chassis_types || []
+  if (sys === 2 || sys === 8) return 'laptop'
+  if (chassis.some((t) => LAPTOP_CHASSIS.has(t))) return 'laptop'
+  if (chassis.some((t) => DESKTOP_CHASSIS.has(t)) || (sys != null && [1, 3, 4, 5, 6, 7].includes(sys))) return 'desktop'
+  const realBattery = (report.battery?.units || []).some((u) => (u.design_mwh || 0) > 0) || (report.battery?.design_mwh || 0) > 0
+  return realBattery ? 'laptop' : 'desktop'
+}
+
+/** An all-in-one desktop: built-in screen (and usually speakers, mic, camera). */
+export function isAllInOne(report: HardwareReport): boolean {
+  // Macs report no chassis type: an iMac is the all-in-one.
+  if (/^iMac/i.test(report.mac?.model_identifier || '')) return true
+  return (report.system?.chassis_types || []).includes(ALL_IN_ONE_CHASSIS)
 }
 
 // ---- OS ----

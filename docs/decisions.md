@@ -1502,4 +1502,9 @@ Windows Update had nothing more for the T450s, but Fn+brightness needs Lenovo's 
 - **3 days instead of 12 hours** (`USB_CODE_TTL_MS`): a laptop installed in the evening expired overnight, and the owner had to start over. Saving still ends the run immediately.
 - **No real autostart is possible**: Windows ignores autorun on removable drives. "DB Auto Check.cmd" at the stick root only checks it's running as admin (right-click → Run as administrator) and starts `db\go.ps1` from the stick (= the `/q/go` script). The November launcher was blocked by Defender because it self-elevated and ran a download cradle inline; this one does neither. Not yet proven against Defender on a real laptop, so the typed line stays the documented fallback.
 - **Same day:** the stick also gets "DB Auto Check - copy this line.txt" (steps + the typed line). A Mac line made on the dev server (`isLocalhostOrigin`) now fetches the writer and files from the dev server (`writerFilesOrigin`), so the owner can test unpushed pen-drive files. Baked-in addresses stay public.
+- **Same day, desktop QC.** `deviceKind` trusted any battery first, so a ThinkCentre M720q (chassis 35, system type 1, "battery" with no capacity) became a laptop. Now the BIOS system/chassis type decides, and a battery only counts when it has capacity and nothing else says.
+  - `isAllInOne` (chassis 13, or an iMac): checks with `alsoFor: ['aio']` (screen, brightness, touch, speakers, mic) apply.
+  - Desktops answer `desktop_monitor` on the test page; yes adds the `alsoFor: ['monitor']` screen tests.
+  - `internalMonitor` ignores a non-all-in-one desktop's monitor.
+  - Camera on a desktop with none found is N/A automatically.
 

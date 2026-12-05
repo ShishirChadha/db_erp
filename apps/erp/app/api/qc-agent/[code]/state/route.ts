@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { liveSessionByCode } from '@/lib/qc-agent/session'
-import { deviceKind, parseBrand, parseModel, platformOf } from '@/lib/qc-agent/parse'
+import { deviceKind, isAllInOne, parseBrand, parseModel, platformOf } from '@/lib/qc-agent/parse'
 import { macModel } from '@/lib/qc-agent/mac-models'
 import { diagnose, qcFixCards } from '@/lib/qc-agent/troubleshoot'
 import { isAutoSafeFix, FEATURE_BY_KEY } from '@/lib/qc-agent/troubleshoot-features'
@@ -55,6 +55,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ cod
     machine: r
       ? {
           device: deviceKind(r),
+          // All-in-one: screen, speakers, mic tests like a laptop (no keyboard / trackpad / hinges).
+          aio: isAllInOne(r),
           platform,
           // null = model not in the table: ask, don't assume.
           has_touch_bar: platform === 'mac' ? (known ? !!known.touchBar : null) : false,

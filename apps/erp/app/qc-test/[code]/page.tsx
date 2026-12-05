@@ -28,7 +28,7 @@ interface TestState {
   troubleshoot?: TroubleshootBox | null
   qc_fix?: { cards: LaptopFixCard[]; fix_run: FixRunBox | null } | null
   machine: null | {
-    device: DeviceKind; name: string; serial: string; touch: boolean
+    device: DeviceKind; aio?: boolean; name: string; serial: string; touch: boolean
     has_camera: boolean; has_battery: boolean; has_lan: boolean; bios_password_known: boolean
     platform?: 'windows' | 'mac'; has_touch_bar?: boolean | null; has_touch_id?: boolean | null
   }
@@ -179,9 +179,28 @@ export default function QcTestPage() {
         </div>
       ),
     })
-    if (device === 'laptop') {
+    // Desktops: an all-in-one is tested like a laptop's screen/audio; a tower or
+    // mini PC gets the screen tests only for a monitor sold with it.
+    const aio = device === 'desktop' && !!m.aio
+    if (device === 'desktop' && !aio) {
       list.push({
-        id: 'screen', title: 'Screen', keys: ['screen_dots', 'screen_bleed', 'brightness', ...(isMac ? ['screen_coating'] : [])],
+        id: 'monitor', title: 'Monitor', keys: ['desktop_monitor'],
+        body: (
+          <AnswerButtons
+            label="Is a monitor sold with this desktop?"
+            hint="Yes: the next step tests that monitor's screen (dead dots, light bleed). No: screen tests are skipped."
+            value={answers.desktop_monitor}
+            onAnswer={answer('desktop_monitor')}
+            passLabel="Yes, sold with a monitor" failLabel="No, CPU only"
+          />
+        ),
+      })
+    }
+    const screenHere = device === 'laptop' || aio || answers.desktop_monitor?.result === 'pass'
+    const brightHere = device === 'laptop' || aio
+    if (screenHere) {
+      list.push({
+        id: 'screen', title: device === 'desktop' && !aio ? 'Monitor screen' : 'Screen', keys: ['screen_dots', 'screen_bleed', ...(brightHere ? ['brightness'] : []), ...(isMac ? ['screen_coating'] : [])],
         body: (
           <>
             <div className="rounded-xl border bg-card p-4 space-y-3">
@@ -201,6 +220,7 @@ export default function QcTestPage() {
               <BleedTest onDone={() => {}} />
             </div>
             {ask('screen_bleed')}
+            {brightHere && (<>
             <div className="rounded-xl border bg-card p-4 space-y-3">
               <div className="font-medium">3. Brightness</div>
               {isMac ? (
@@ -220,11 +240,12 @@ export default function QcTestPage() {
               )}
             </div>
             {ask('brightness', 'Smooth change, no flicker, and bright enough at 100%.')}
+            </>)}
             {isMac && ask('screen_coating', 'Look at the screen at an angle, on the black test and switched off: patchy, cloudy or peeling areas in the coating (common on 2015–2017 Retina MacBooks).')}
           </>
         ),
       })
-      if (m.touch) {
+      if (m.touch && (device === 'laptop' || aio)) {
         list.push({
           id: 'touch', title: 'Touch screen', keys: ['touch'],
           body: (
@@ -235,6 +256,8 @@ export default function QcTestPage() {
           ),
         })
       }
+    }
+    if (device === 'laptop') {
       list.push({
         id: 'keyboard', title: 'Keyboard', keys: ['keyboard', 'stuck_keys', 'fn_keys', 'kb_backlight'],
         body: (
@@ -279,6 +302,8 @@ export default function QcTestPage() {
           </>
         ),
       })
+    }
+    if (device === 'laptop' || aio) {
       list.push({
         id: 'audio', title: 'Speakers & microphone', keys: ['speakers', 'microphone'],
         body: (<><SpeakerTest />{ask('speakers')}<MicTest />{ask('microphone')}</>),

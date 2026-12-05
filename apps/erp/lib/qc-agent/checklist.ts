@@ -26,7 +26,13 @@ export interface CheckDef {
   naLabel?: string
   /** Which operating system the check exists on (default: both). */
   platform?: Platform
+  /** A laptop-only check that a desktop also gets when it is an all-in-one
+   *  ('aio') or is sold with a monitor ('monitor'). */
+  alsoFor?: ('aio' | 'monitor')[]
 }
+
+/** Which kind of desktop this is, for the checks above. */
+export interface DesktopCtx { aio?: boolean; monitor?: boolean }
 
 export const AREAS = [
   'Locks & security',
@@ -72,11 +78,11 @@ export const CHECKS: CheckDef[] = [
   { key: 'battery_health', label: 'Battery health', area: 'Battery', kind: 'auto', only: 'laptop' },
   { key: 'charging', label: 'Charger & charging port', area: 'Battery', kind: 'guided', only: 'laptop' },
 
-  { key: 'screen_dots', label: 'Screen: no dead or bright dots, no lines', area: 'Display', kind: 'guided', only: 'laptop' },
-  { key: 'screen_bleed', label: 'Screen: no light bleed or pressure marks', area: 'Display', kind: 'guided', only: 'laptop' },
-  { key: 'brightness', label: 'Brightness control, no flicker', area: 'Display', kind: 'guided', only: 'laptop' },
+  { key: 'screen_dots', label: 'Screen: no dead or bright dots, no lines', area: 'Display', kind: 'guided', only: 'laptop', alsoFor: ['aio', 'monitor'] },
+  { key: 'screen_bleed', label: 'Screen: no light bleed or pressure marks', area: 'Display', kind: 'guided', only: 'laptop', alsoFor: ['aio', 'monitor'] },
+  { key: 'brightness', label: 'Brightness control, no flicker', area: 'Display', kind: 'guided', only: 'laptop', alsoFor: ['aio'] },
   { key: 'screen_coating', label: 'Screen coating not peeling', area: 'Display', kind: 'guided', only: 'laptop', platform: 'mac' },
-  { key: 'touch', label: 'Touch screen', area: 'Display', kind: 'guided', only: 'laptop' },
+  { key: 'touch', label: 'Touch screen', area: 'Display', kind: 'guided', only: 'laptop', alsoFor: ['aio'] },
 
   { key: 'keyboard', label: 'Keyboard: every key works', area: 'Keyboard & trackpad', kind: 'guided', only: 'laptop' },
   { key: 'stuck_keys', label: 'Keyboard: no stuck keys', area: 'Keyboard & trackpad', kind: 'guided', only: 'laptop' },
@@ -86,8 +92,8 @@ export const CHECKS: CheckDef[] = [
   { key: 'touch_id', label: 'Touch ID fingerprint sensor', area: 'Keyboard & trackpad', kind: 'guided', only: 'laptop', platform: 'mac', naLabel: 'No Touch ID on this model' },
   { key: 'trackpad', label: 'Trackpad & clicks', area: 'Keyboard & trackpad', kind: 'guided', only: 'laptop' },
 
-  { key: 'speakers', label: 'Speakers (left & right, no rattle)', area: 'Audio & camera', kind: 'guided', only: 'laptop' },
-  { key: 'microphone', label: 'Microphone', area: 'Audio & camera', kind: 'guided', only: 'laptop' },
+  { key: 'speakers', label: 'Speakers (left & right, no rattle)', area: 'Audio & camera', kind: 'guided', only: 'laptop', alsoFor: ['aio'] },
+  { key: 'microphone', label: 'Microphone', area: 'Audio & camera', kind: 'guided', only: 'laptop', alsoFor: ['aio'] },
   { key: 'camera', label: 'Camera', area: 'Audio & camera', kind: 'guided', naLabel: 'No camera on this model' },
   { key: 'audio_jack', label: 'Headphone / audio jack', area: 'Audio & camera', kind: 'guided', naLabel: 'No audio jack' },
 
@@ -111,8 +117,9 @@ export const RE_QC_STATUSES = ['received', 'in_stock', 'qc_pending', 'qc_passed'
 
 export const CHECK_BY_KEY: Record<string, CheckDef> = Object.fromEntries(CHECKS.map((c) => [c.key, c]))
 
-export function checksFor(device: DeviceKind, platform: Platform = 'windows'): CheckDef[] {
-  return CHECKS.filter((c) => (!c.only || c.only === device) && (!c.platform || c.platform === platform))
+export function checksFor(device: DeviceKind, platform: Platform = 'windows', desk: DesktopCtx = {}): CheckDef[] {
+  const extra = (c: CheckDef) => device === 'desktop' && !!c.alsoFor && ((!!desk.aio && c.alsoFor.includes('aio')) || (!!desk.monitor && c.alsoFor.includes('monitor')))
+  return CHECKS.filter((c) => (!c.only || c.only === device || extra(c)) && (!c.platform || c.platform === platform))
 }
 
 /** QC-template labels that belong to the other platform (hidden on the manual QC form). */

@@ -14,7 +14,7 @@ import type { BackgroundResults, HardwareReport, InteractiveResults, LiveSnapsho
 import { CHECKS, checksFor, type CheckDef, type DeviceKind, type Platform } from './checklist'
 import { macModel } from './mac-models'
 import { VENDOR_LABEL } from './vendors'
-import { batteryHealth, batteryUnits, internalDisks, internalMonitor, isPlaceholderSerial, parseCpu } from './parse'
+import { batteryHealth, batteryUnits, internalDisks, internalMonitor, isAllInOne, isPlaceholderSerial, parseCpu } from './parse'
 import { diagnose } from './troubleshoot'
 import type { FeatureKey } from './troubleshoot-features'
 
@@ -529,6 +529,8 @@ function guided(def: CheckDef, input: RuleInput): Verdict {
 
   // Facts that make a guided check not apply, or decide it automatically.
   if (def.key === 'touch' && !r?.touch) return v(def, 'na', 'No touch screen on this unit.')
+  // A desktop (not all-in-one) with no camera found: it simply has none.
+  if (def.key === 'camera' && !a && input.device === 'desktop' && r && !isAllInOne(r) && !(r.cameras || []).length) return v(def, 'na', 'No camera on this desktop.')
   if ((def.key === 'touch_bar' || def.key === 'touch_id') && !a) {
     const known = macModel(r?.mac?.model_identifier)
     if (known && def.key === 'touch_bar' && !known.touchBar) return v(def, 'na', 'This model has no Touch Bar.')
@@ -563,7 +565,10 @@ function guided(def: CheckDef, input: RuleInput): Verdict {
 export function evaluateChecks(input: RuleInput): Verdict[] {
   const r = input.report
   const mac = input.platform === 'mac'
-  return checksFor(input.device, input.platform || 'windows').map((def): Verdict => {
+  // A desktop gets screen / speaker / mic checks only as an all-in-one, and the
+  // monitor screen tests only when the test page said a monitor is sold with it.
+  const desk = { aio: !!r && isAllInOne(r), monitor: (input.interactive?.answers as any)?.desktop_monitor?.result === 'pass' }
+  return checksFor(input.device, input.platform || 'windows', desk).map((def): Verdict => {
     if (def.kind === 'guided') return guided(def, input)
     if (!r) return v(def, 'pending', 'Waiting for the script.')
     const answers = input.interactive?.answers

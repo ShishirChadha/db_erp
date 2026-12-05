@@ -9,7 +9,7 @@ import type { GuidedAnswer, InteractiveResults, CosmeticLevel } from '@/lib/qc-a
 // Keys are whitelisted: guided check keys, plus the two lock questions the
 // page asks (bios_prompt, oobe_company).
 
-const EXTRA_ANSWER_KEYS = new Set(['bios_prompt', 'oobe_company'])
+const EXTRA_ANSWER_KEYS = new Set(['bios_prompt', 'oobe_company', 'desktop_monitor'])
 const COSMETIC_KEYS = new Set(COSMETIC_AREAS.map((a) => a.key))
 const LEVEL_KEYS = new Set<string>(COSMETIC_LEVELS.map((l) => l.key))
 
