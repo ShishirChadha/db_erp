@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase/service'
 import { getSessionUser, isOwner } from '@/lib/auth/session'
 import { logFieldCorrections } from '@/lib/field-corrections'
 import { logAuditEvent } from '@/lib/audit-log'
+import { takeDeletedUnitOffCount } from '@/lib/stock-intake'
 
 // ---------- POST: owner permanently deletes an asset_ledger row, including a sold one ----------
 // Unlike DELETE /api/asset-ledger/[id] (which unconditionally refuses anything 'sold'),
@@ -67,6 +68,9 @@ export async function POST(
   const { error } = await supabaseAdmin.from('asset_ledger').delete().eq('id', id)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
+  // The row is gone, so take it off the SKU's stock count too (if it was still with us).
+  const stockReversal = await takeDeletedUnitOffCount(asset, sessionUser.id).catch(() => null)
+
   await logAuditEvent({
     actor: { id: sessionUser.id, email: sessionUser.email, role: sessionUser.role },
     actionType: 'hard_delete',
@@ -74,7 +78,7 @@ export async function POST(
     tableName: 'asset_ledger',
     recordId: id,
     recordLabel: asset.asset_number || asset.serial_number || id,
-    snapshot: { kind: 'row', table: 'asset_ledger', row: asset },
+    snapshot: { kind: 'row', table: 'asset_ledger', row: asset, stock_reversal: stockReversal },
     restoreStatus: 'restorable',
     reason,
   })

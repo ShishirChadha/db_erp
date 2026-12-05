@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase/service'
 import { getSessionUser, isOwner } from '@/lib/auth/session'
 import { logAuditEvent } from '@/lib/audit-log'
+import { takeDeletedUnitOffCount } from '@/lib/stock-intake'
 
 // ---------- DELETE: remove an orphan (no-PO) asset ----------
 // Only safe for units that were never attached to a real Purchase Order and
@@ -34,6 +35,9 @@ export async function DELETE(
   const { error } = await supabaseAdmin.from('asset_ledger').delete().eq('id', id)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
+  // The row is gone, so take it off the SKU's stock count too (if it was still with us).
+  const stockReversal = await takeDeletedUnitOffCount(asset, sessionUser.id).catch(() => null)
+
   await logAuditEvent({
     actor: { id: sessionUser.id, email: sessionUser.email, role: sessionUser.role },
     actionType: 'hard_delete',
@@ -41,7 +45,7 @@ export async function DELETE(
     tableName: 'asset_ledger',
     recordId: id,
     recordLabel: asset.asset_number || asset.serial_number || id,
-    snapshot: { kind: 'row', table: 'asset_ledger', row: asset },
+    snapshot: { kind: 'row', table: 'asset_ledger', row: asset, stock_reversal: stockReversal },
     restoreStatus: 'restorable',
   })
 

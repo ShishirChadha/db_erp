@@ -9,7 +9,7 @@ sources:
   - apps/erp/app/api/asset-ledger/**
   - apps/erp/app/dashboard/live-stock/page.tsx
   - apps/erp/app/dashboard/stock/[id]/page.tsx
-updated: 2026-12-03
+updated: 2026-12-05
 ---
 
 ## What this covers
@@ -68,6 +68,17 @@ sold twice, it can have two live sales; every "this unit's sale" lookup (unit
 page, force-delete, SKU reassignment, the Stock Sold tab) takes the newest.
 Force-delete still refuses a unit with a live sale, and a trade-in's record
 keeps a traded-in unit from being hard-deleted. See **take-a-trade-in**.
+
+## Deleting a unit takes it off the count (2026-12-05)
+
+Deleting a unit row (Delete or force-delete) also writes an `adjustment −1`
+on its SKU when the unit was still with us: an `employee_intake` unit not
+`sold` or `on_rent` (those already left through their own −1). Legacy
+purchases never wrote a receipt, and PO units are deleted through the PO.
+Before this, a deleted unit stayed in `quantity_in_stock`. A desktop's
+**bundled monitor** is its own unit with no serial; its note says which desktop
+it came with. When the desktop is sold with it, sell the monitor too rather than
+deleting it.
 
 ## Auto Check (2026-11-23)
 

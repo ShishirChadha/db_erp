@@ -59,3 +59,28 @@ export function buildIntakeLedgerRow(input: StockIntakeInput, opts: {
 
 export { getAssetPrefix }
 export { supabaseAdmin }
+
+// Deleting a unit row must also take it off sku_master.quantity_in_stock, or the
+// SKU keeps counting a unit that no longer exists (2026-12-05: a deleted bundled
+// monitor left the Dell 19.5" SKU at 3 with only 2 monitors). Only units whose
+// arrival wrote a +1 and that are still with us count: employee intakes (and
+// trade-ins, which use the same source) not sold or out on rent -- those already
+// left through their own -1. Legacy purchases never wrote a receipt; PO units are
+// deleted through the PO. Returns the movement written, so a restore can undo it.
+const LEFT_US = ['sold', 'on_rent']
+export async function takeDeletedUnitOffCount(
+  asset: { id: string; sku_id: string; current_sku_id?: string | null; source: string; status: string; serial_number?: string | null; asset_number?: string | null },
+  userId: string
+): Promise<{ sku_id: string; quantity_change: number } | null> {
+  if (asset.source !== 'employee_intake' || LEFT_US.includes(asset.status)) return null
+  const skuId = asset.current_sku_id || asset.sku_id
+  const { error } = await supabaseAdmin.from('stock_movements').insert({
+    sku_id: skuId,
+    movement_type: 'adjustment',
+    quantity_change: -1,
+    notes: `Unit deleted -- ${asset.asset_number || asset.serial_number || asset.id}`,
+    created_by: userId,
+  })
+  if (error) throw new Error(error.message)
+  return { sku_id: skuId, quantity_change: -1 }
+}

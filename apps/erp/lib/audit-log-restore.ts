@@ -73,6 +73,18 @@ export async function restoreAssetLedgerHardDelete(snapshot: any): Promise<HardD
   }
   const { error } = await supabaseAdmin.from('asset_ledger').insert(snapshot.row)
   if (error) return { success: false, failedStep: 'insert asset_ledger', error: error.message }
+  // The delete took the unit off its SKU's stock count (takeDeletedUnitOffCount);
+  // put it back. Older snapshots have no stock_reversal -- their delete never did.
+  const rev = snapshot.stock_reversal
+  if (rev?.sku_id && rev.quantity_change) {
+    const { error: mvErr } = await supabaseAdmin.from('stock_movements').insert({
+      sku_id: rev.sku_id,
+      movement_type: 'adjustment',
+      quantity_change: -rev.quantity_change,
+      notes: `Unit restored -- ${snapshot.row.asset_number || snapshot.row.serial_number || snapshot.row.id}`,
+    })
+    if (mvErr) return { success: false, failedStep: 'insert stock_movements reversal', error: mvErr.message }
+  }
   return { success: true }
 }
 

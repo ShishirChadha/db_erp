@@ -14,7 +14,7 @@ sources:
   - apps/erp/app/api/audit-log/[id]/restore-hard-delete/route.ts
   - apps/erp/app/api/audit-log/field-corrections/[correctionId]/revert/route.ts
   - apps/erp/lib/audit-log-restore.ts
-updated: 2026-12-03
+updated: 2026-12-05
 ---
 
 ## What this is
@@ -94,7 +94,9 @@ was actually removed from the database, but a snapshot of it was captured
 at delete time. This UI deliberately labels the action **"Attempt
 Restore"**, not "Restore" — it is best-effort and can fail cleanly (e.g. a
 serial/asset number was since reused, or a related row it depends on has
-since changed). Today this only has real handlers for `asset_ledger`,
+since changed). Today this only has real handlers for `asset_ledger` (since 2026-12-05 a
+unit delete also takes the unit off its SKU's stock count, and its restore
+puts it back; older delete entries carry no count change),
 `purchase_orders` (re-inserting the PO, its items, any associated
 `asset_ledger` rows, and a compensating `stock_movements` reversal row),
 `sale_payments`, and `vendor_payments` — every one re-inserts rows with
