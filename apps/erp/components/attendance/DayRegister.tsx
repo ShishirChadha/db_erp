@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Pencil } from 'lucide-react'
 
 export interface RegisterRow {
-  staff: { id: string; full_name: string; employee_code: string | null }
+  staff: { id: string; full_name: string; employee_code: string | null; is_former?: boolean }
   shift: { id: string; name: string; start_time: string; end_time: string } | null
   weekly_off_days: number[]
   day: {

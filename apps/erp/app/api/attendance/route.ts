@@ -112,12 +112,16 @@ export async function GET(req: NextRequest) {
   // Left-joins the roster rather than listing attendance_days, so a staff
   // member with no row yet shows as "Not marked" instead of vanishing.
   if (date) {
-    const { data: roster } = await withRetry(() => applyScope(
-      supabaseAdmin.from('staff')
-        .select('id, full_name, employee_code, default_shift_id, weekly_off_days, staff_shifts ( id, name, start_time, end_time, weekly_off_days )')
-        .eq('is_active', true).eq('is_deleted', false)
+    // ?include_former=true lists deactivated/removed staff too -- used only by
+    // the Calendar's staff picker so a leaver's past months stay reachable. The
+    // Today/Register views never pass it: they are about the current team.
+    const includeFormer = searchParams.get('include_former') === 'true'
+    const { data: roster } = await withRetry(() => applyScope((() => {
+      const q = supabaseAdmin.from('staff')
+        .select('id, full_name, employee_code, is_active, is_deleted, default_shift_id, weekly_off_days, staff_shifts ( id, name, start_time, end_time, weekly_off_days )')
         .order('full_name', { ascending: true })
-    ))
+      return includeFormer ? q : q.eq('is_active', true).eq('is_deleted', false)
+    })()))
 
     const { data: days } = await withRetry(() => applyScope(
       supabaseAdmin.from('attendance_days').select(SELECT).eq('work_date', date)
@@ -125,7 +129,7 @@ export async function GET(req: NextRequest) {
 
     const byStaff = new Map((days || []).map((d: any) => [d.staff_id, d]))
     const rows = (roster || []).map((s: any) => ({
-      staff: { id: s.id, full_name: s.full_name, employee_code: s.employee_code },
+      staff: { id: s.id, full_name: s.full_name, employee_code: s.employee_code, is_former: !s.is_active || s.is_deleted },
       shift: s.staff_shifts ?? null,
       weekly_off_days: s.weekly_off_days ?? s.staff_shifts?.weekly_off_days ?? [7],
       day: byStaff.get(s.id) ?? null,

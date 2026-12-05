@@ -46,6 +46,9 @@ export async function GET(req: NextRequest) {
     p_from: from,
     p_to: to,
     p_staff_id: staffIds === 'all' ? null : staffIds[0],
+    // Removed staff are listed (only if they have attendance in the range) so
+    // their record stays readable for full-and-final.
+    p_include_former: searchParams.get('include_former') === 'true',
   })
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 

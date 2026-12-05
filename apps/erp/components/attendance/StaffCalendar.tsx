@@ -8,6 +8,7 @@ import { StatusBadge } from '@/components/StatusBadge'
 import { formatMinutes, istToday } from '@/lib/attendance'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { ErrorBanner } from '@/components/ErrorBanner'
 import { useAsyncAction } from '@/lib/useAsyncAction'
 import { Loader2, CheckSquare, Square, X } from 'lucide-react'
@@ -18,6 +19,7 @@ interface StaffOption {
   id: string
   full_name: string
   employee_code: string | null
+  is_former?: boolean
 }
 
 interface CalendarDay {
@@ -64,6 +66,7 @@ export function StaffCalendar({
   const [staff, setStaff] = useState<StaffOption[]>([])
   const [staffMeta, setStaffMeta] = useState<Record<string, { shift: RegisterRow['shift']; weekly_off_days: number[] }>>({})
   const [selectedId, setSelectedId] = useState('')
+  const [includeFormer, setIncludeFormer] = useState(false)
   const [month, setMonth] = useState(currentMonth())
   const [days, setDays] = useState<Record<string, any>>({})
   const [loading, setLoading] = useState(false)
@@ -79,18 +82,18 @@ export function StaffCalendar({
 
   // Load the roster once to get staff list + shift/weekly_off_days metadata.
   useEffect(() => {
-    apiFetch(`/api/attendance?date=${today}`).then(async r => {
+    apiFetch(`/api/attendance?date=${today}${includeFormer ? '&include_former=true' : ''}`).then(async r => {
       if (!r.ok) return
       const json = await r.json()
       const rows: RegisterRow[] = json.rows || []
-      const opts: StaffOption[] = rows.map(r => ({ id: r.staff.id, full_name: r.staff.full_name, employee_code: r.staff.employee_code }))
+      const opts: StaffOption[] = rows.map(r => ({ id: r.staff.id, full_name: r.staff.full_name, employee_code: r.staff.employee_code, is_former: r.staff.is_former }))
       setStaff(opts)
       const meta: Record<string, { shift: RegisterRow['shift']; weekly_off_days: number[] }> = {}
       rows.forEach(r => { meta[r.staff.id] = { shift: r.shift, weekly_off_days: r.weekly_off_days } })
       setStaffMeta(meta)
       if (opts.length > 0 && !selectedId) setSelectedId(opts[0].id)
     })
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [includeFormer]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadMonth = useCallback(async () => {
     if (!selectedId) return
@@ -224,7 +227,7 @@ export function StaffCalendar({
           >
             {staff.map(s => (
               <option key={s.id} value={s.id}>
-                {s.full_name}{s.employee_code ? ` (${s.employee_code})` : ''}
+                {s.full_name}{s.employee_code ? ` (${s.employee_code})` : ''}{s.is_former ? ' — former' : ''}
               </option>
             ))}
           </select>
@@ -239,6 +242,14 @@ export function StaffCalendar({
             onChange={e => { setMonth(e.target.value); exitSelectMode() }}
           />
         </div>
+        <label className="flex items-center gap-2 text-sm h-8">
+          <Checkbox checked={includeFormer} onCheckedChange={c => {
+            setIncludeFormer(!!c)
+            // Back to a current staff member if the one being viewed is about to vanish.
+            if (!c && staff.find(s => s.id === selectedId)?.is_former) setSelectedId('')
+          }} />
+          Include former staff
+        </label>
         {canEdit && (
           <Button
             variant={selectMode ? 'default' : 'outline'}

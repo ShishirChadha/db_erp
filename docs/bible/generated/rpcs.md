@@ -7,7 +7,7 @@
 |---|---|---|---|
 | `apply_backup_restore` | p_payload jsonb, p_selected jsonb, p_created_by uuid | jsonb |  |
 | `attendance_ip_allowed` | p_ip text | boolean |  |
-| `attendance_month_summary` | p_from date, p_to date, p_staff_id uuid DEFAULT NULL::uuid | TABLE(staff_id uuid, full_name text, employee_code text, present_days numeric, half_days integer, absent_days integer, leave_days integer, holiday_days integer, week_off_days integer, on_duty_days integer, late_days integer, worked_minutes bigint, overtime_minutes bigint) |  |
+| `attendance_month_summary` | p_from date, p_to date, p_staff_id uuid DEFAULT NULL::uuid, p_include_former boolean DEFAULT false | TABLE(staff_id uuid, full_name text, employee_code text, present_days numeric, half_days integer, absent_days integer, leave_days integer, holiday_days integer, week_off_days integer, on_duty_days integer, late_days integer, worked_minutes bigint, overtime_minutes bigint, is_former boolean) |  |
 | `check_health_report_missing` | — | integer |  |
 | `compute_warranty_expiry` | — | trigger |  |
 | `decide_leave_request` | p_leave_id uuid, p_decision text, p_actor uuid, p_note text DEFAULT NULL::text | jsonb |  |
@@ -57,10 +57,10 @@
 | `report_breakdown` | p_from date, p_to date, p_dimension text, p_include_financials boolean DEFAULT false, p_limit integer DEFAULT 20 | jsonb |  |
 | `report_category_entity_matrix` | p_from date, p_to date, p_source text, p_include_financials boolean DEFAULT false | jsonb |  |
 | `report_data_health` | — | jsonb |  |
-| `report_expense_timeseries` | p_from date, p_to date, p_grain text DEFAULT 'day'::text, p_include_financials boolean DEFAULT false | jsonb |  |
 | `report_expense_timeseries` | p_from date, p_to date, p_grain text DEFAULT 'day'::text | jsonb |  |
-| `report_expenses` | p_from date, p_to date | jsonb |  |
+| `report_expense_timeseries` | p_from date, p_to date, p_grain text DEFAULT 'day'::text, p_include_financials boolean DEFAULT false | jsonb |  |
 | `report_expenses` | p_from date, p_to date, p_include_financials boolean DEFAULT false | jsonb |  |
+| `report_expenses` | p_from date, p_to date | jsonb |  |
 | `report_fy` | d date | text |  |
 | `report_gst_summary` | p_from date, p_to date | jsonb |  |
 | `report_inventory` | p_include_financials boolean DEFAULT false | jsonb |  |

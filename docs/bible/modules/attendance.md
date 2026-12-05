@@ -24,7 +24,7 @@ sources:
   - apps/erp/lib/attendance-server.ts
   - apps/erp/lib/attendance-network.ts
   - apps/erp/lib/useMyAttendance.ts
-updated: 2026-10-03
+updated: 2026-12-05
 ---
 
 ## What this covers
@@ -186,6 +186,13 @@ new staff member could log in and have Punch In silently 403 until someone ticke
 box. The authorization is structural instead: `getMyStaffRow()` resolves at most one
 roster row, your own. Seeing the register, anyone else's data or the monthly summary
 does need the key.
+
+**Former staff.** Today and Register list the current team only. A person who leaves is
+either *deactivated* or *removed* (deleted); either way their recorded days stay in the
+database. The Monthly and Calendar tabs have an **Include former staff** option
+(managers and owners) that lists them, marked "former" — removed staff only appear for
+a month in which they have attendance. This is how you read a leaver's record for full
+and final settlement.
 
 RLS on these tables is defense-in-depth only: every app read goes through
 `supabaseAdmin`, which bypasses it. **The API layer is the real own-only boundary**,

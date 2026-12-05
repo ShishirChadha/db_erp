@@ -10,6 +10,7 @@ import { StatCardsRow } from '@/components/StatCardsRow'
 import { Pagination } from '@/components/Pagination'
 import { useListPageSize } from '@/lib/useListPageSize'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { PunchWidget } from '@/components/PunchWidget'
 import { DayRegister, type RegisterRow } from '@/components/attendance/DayRegister'
@@ -70,6 +71,7 @@ function AttendancePage() {
   // ---- monthly ----
   const [month, setMonth] = useState(currentMonth())
   const [summary, setSummary] = useState<SummaryRow[]>([])
+  const [includeFormer, setIncludeFormer] = useState(false)
 
   // ---- leave ----
   const [leaveRows, setLeaveRows] = useState<LeaveRow[]>([])
@@ -116,7 +118,7 @@ function AttendancePage() {
   const loadSummary = useCallback(async () => {
     setLoading(true)
     setError('')
-    const res = await apiFetch(`/api/attendance/summary?month=${month}`)
+    const res = await apiFetch(`/api/attendance/summary?month=${month}${includeFormer ? '&include_former=true' : ''}`)
     if (!res.ok) {
       setError('Could not load the monthly summary.')
       setSummary([])
@@ -125,7 +127,7 @@ function AttendancePage() {
       setSummary(json.rows || [])
     }
     setLoading(false)
-  }, [month])
+  }, [month, includeFormer])
 
   const loadLeave = useCallback(async () => {
     setLoading(true)
@@ -248,10 +250,18 @@ function AttendancePage() {
 
       {tab === 'monthly' && (
         <div className="space-y-3">
-          <div>
-            <label className="text-xs text-muted-foreground block mb-1">Month</label>
-            <Input type="month" value={month} max={currentMonth()} className="h-8 w-auto"
-              onChange={e => setMonth(e.target.value)} />
+          <div className="flex items-end gap-4 flex-wrap">
+            <div>
+              <label className="text-xs text-muted-foreground block mb-1">Month</label>
+              <Input type="month" value={month} max={currentMonth()} className="h-8 w-auto"
+                onChange={e => setMonth(e.target.value)} />
+            </div>
+            {isManagerOrAbove && (
+              <label className="flex items-center gap-2 text-sm h-8">
+                <Checkbox checked={includeFormer} onCheckedChange={c => setIncludeFormer(!!c)} />
+                Include former staff
+              </label>
+            )}
           </div>
           {loading && summary.length === 0 ? (
             <div className="flex justify-center py-10">

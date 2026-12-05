@@ -17,6 +17,7 @@ export interface SummaryRow {
   late_days: number
   worked_minutes: number
   overtime_minutes: number
+  is_former?: boolean
 }
 
 // Per-staff totals for a month. "Payable-equivalent days" counts a half day as
@@ -48,7 +49,10 @@ export function MonthSummaryTable({ rows, loading }: { rows: SummaryRow[]; loadi
           {rows.map(r => (
             <tr key={r.staff_id} className="border-t border-border">
               <td className="p-2">
-                <div className="font-medium">{r.full_name}</div>
+                <div className="font-medium">
+                  {r.full_name}
+                  {r.is_former && <span className="ml-1.5 text-xs font-normal text-muted-foreground">(former)</span>}
+                </div>
                 {r.employee_code && <div className="text-xs text-muted-foreground">{r.employee_code}</div>}
               </td>
               <td className="p-2 text-right tabular-nums font-medium">{Number(r.present_days)}</td>
