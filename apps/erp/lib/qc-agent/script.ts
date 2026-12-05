@@ -40,26 +40,46 @@ $Stress = __STRESS__
 function Say($text, $color) { if ($color) { Write-Host $text -ForegroundColor $color } else { Write-Host $text } }
 function Q([scriptblock]$b) { try { & $b } catch { $null } }
 function N($x) { if ($null -eq $x -or "$x" -eq '') { $null } else { [double]$x } }
-function Post($path, $obj) {
+# Uploads to the ERP. A dropped connection (Wi-Fi reconnecting while Windows
+# Update installs a network driver, a router blip) or a server hiccup is
+# retried with growing waits (about 2.5 minutes over 8 tries), so a one-off
+# upload -- the report, a Check again, a fix result -- is not lost. The live
+# loop passes 1 try: it sends again a few seconds later anyway.
+function Post($path, $obj, $tries) {
+  if (-not $tries) { $tries = 8 }
   $json = ConvertTo-Json -InputObject $obj -Depth 8 -Compress
   $bytes = [Text.Encoding]::UTF8.GetBytes($json)
-  try {
-    Invoke-RestMethod -Uri ($Base + $path) -Method Post -Body $bytes -ContentType 'application/json; charset=utf-8' -TimeoutSec 30 -UseBasicParsing
-  } catch {
-    # 410: the engineer already saved this check (or the code expired) -- stop.
-    $status = 0
-    try { $status = [int]$_.Exception.Response.StatusCode } catch {}
-    if ($status -eq 410) {
-      # Saved in the ERP (not just expired): clean up for the customer at the end.
-      $saved = $false
-      try { $saved = ((New-Object IO.StreamReader($_.Exception.Response.GetResponseStream())).ReadToEnd() -match 'completed') } catch {}
-      return [pscustomobject]@{ stop = $true; gone = $true; saved = $saved }
+  for ($t = 1; $t -le $tries; $t++) {
+    try {
+      return (Invoke-RestMethod -Uri ($Base + $path) -Method Post -Body $bytes -ContentType 'application/json; charset=utf-8' -TimeoutSec 30 -UseBasicParsing)
+    } catch {
+      # 410: the engineer already saved this check (or the code expired) -- stop.
+      $status = 0
+      try { $status = [int]$_.Exception.Response.StatusCode } catch {}
+      if ($status -eq 410) {
+        # Saved in the ERP (not just expired): clean up for the customer at the end.
+        $saved = $false
+        try { $saved = ((New-Object IO.StreamReader($_.Exception.Response.GetResponseStream())).ReadToEnd() -match 'completed') } catch {}
+        return [pscustomobject]@{ stop = $true; gone = $true; saved = $saved }
+      }
+      $msg = $_.Exception.Message
+      try { $body = (New-Object IO.StreamReader($_.Exception.Response.GetResponseStream())).ReadToEnd(); if ($body) { $msg = $body } } catch {}
+      $network = ($status -eq 0)
+      $retry = ($network -or $status -ge 500 -or $status -eq 429) -and $t -lt $tries
+      if ($retry) {
+        $wait = [Math]::Min(5 * $t, 30)
+        if ($network) { Say ('  No connection to the ERP (Wi-Fi reconnecting?) - trying again in ' + $wait + ' s...') Yellow }
+        else { Say ('  The ERP did not answer (' + $status + ') - trying again in ' + $wait + ' s...') Yellow }
+        Start-Sleep -Seconds $wait
+        continue
+      }
+      if ($network -and $tries -eq 1) { Say '  No connection to the ERP right now (Wi-Fi reconnecting?). It keeps trying by itself.' Yellow }
+      elseif ($network) { Say ('  Upload problem: no connection to the ERP (' + $msg + '). Check the Wi-Fi; this step will be sent again when you rejoin.') Yellow }
+      else { Say ('  Upload problem: ' + $msg) Yellow }
+      return $null
     }
-    $msg = $_.Exception.Message
-    try { $msg = (New-Object IO.StreamReader($_.Exception.Response.GetResponseStream())).ReadToEnd() } catch {}
-    Say ('  Upload problem: ' + $msg) Yellow
-    $null
   }
+  $null
 }
 
 Clear-Host
@@ -1495,7 +1515,7 @@ try {
     if ($bgObj -and $backup) { $bgObj | Add-Member -NotePropertyName backup -NotePropertyValue $backup -Force }
 
     $live = [ordered]@{ usb = $usb; monitors_active = $mons; ethernet_up = $lan; on_ac = $onAc; battery_percent = $pct }
-    $resp = Post ('/api/qc-agent/' + $Code + '/live') ([ordered]@{ live = $live; background = $bgObj })
+    $resp = Post ('/api/qc-agent/' + $Code + '/live') ([ordered]@{ live = $live; background = $bgObj }) 1
 
     if ($stage -ne $lastStage) {
       if ($stage -eq 'heat') { Say '  RAM test done. Heat test running...' }
