@@ -40,6 +40,52 @@ $Stress = __STRESS__
 function Say($text, $color) { if ($color) { Write-Host $text -ForegroundColor $color } else { Write-Host $text } }
 function Q([scriptblock]$b) { try { & $b } catch { $null } }
 function N($x) { if ($null -eq $x -or "$x" -eq '') { $null } else { [double]$x } }
+# Wi-Fi keeper. Windows Update installing a new Wi-Fi driver can drop the
+# connection, and a new driver may come up without the saved network (profiles
+# belong to the adapter). The network in use at the start is remembered -- its
+# profile held in memory only; the temp file is deleted at once -- and put back
+# and reconnected whenever an upload finds no connection.
+$script:wifiName = ''
+$script:wifiXml = ''
+$script:wifiFixAt = [datetime]::MinValue
+function Save-Wifi {
+  try {
+    $wi = (netsh wlan show interfaces) -join [Environment]::NewLine
+    $m = [regex]::Match($wi, '(?m)^\s*Profile\s*:\s*(.+?)\s*$')
+    if (-not $m.Success) { return }
+    $n = $m.Groups[1].Value
+    $script:wifiName = $n
+    [void](cmd /c ('netsh wlan set profileparameter name="' + $n + '" connectionmode=auto'))
+    $dir = Join-Path $env:TEMP ('dbw' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    [void](cmd /c ('netsh wlan export profile name="' + $n + '" key=clear folder="' + $dir + '"'))
+    $f = Get-ChildItem $dir -Filter *.xml -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($f) { $script:wifiXml = [IO.File]::ReadAllText($f.FullName) }
+    Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+  } catch {}
+}
+function Fix-Wifi {
+  $n = $script:wifiName
+  if (-not $n) { return }
+  if (((Get-Date) - $script:wifiFixAt).TotalSeconds -lt 20) { return }
+  $script:wifiFixAt = Get-Date
+  try {
+    $wi = (netsh wlan show interfaces) -join [Environment]::NewLine
+    if ($wi -match '(?m)^\s*State\s*:\s*connected') { return }
+    Say ('  Wi-Fi dropped - reconnecting to ' + $n + '...') Yellow
+    Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { "$($_.PhysicalMediaType)" -match '802\.11' -and "$($_.Status)" -eq 'Disabled' } | Enable-NetAdapter -Confirm:$false -ErrorAction SilentlyContinue
+    $known = (netsh wlan show profiles) -join [Environment]::NewLine
+    if ($script:wifiXml -and $known -notmatch [regex]::Escape($n)) {
+      $f = Join-Path $env:TEMP ('dbw' + [guid]::NewGuid().ToString('N') + '.xml')
+      [IO.File]::WriteAllText($f, $script:wifiXml)
+      [void](cmd /c ('netsh wlan add profile filename="' + $f + '" user=all'))
+      Remove-Item $f -Force -ErrorAction SilentlyContinue
+    }
+    [void](cmd /c ('netsh wlan connect name="' + $n + '"'))
+    Start-Sleep -Seconds 6
+  } catch {}
+}
+
 # Uploads to the ERP. A dropped connection (Wi-Fi reconnecting while Windows
 # Update installs a network driver, a router blip) or a server hiccup is
 # retried with growing waits (about 2.5 minutes over 8 tries), so a one-off
@@ -65,6 +111,7 @@ function Post($path, $obj, $tries) {
       $msg = $_.Exception.Message
       try { $body = (New-Object IO.StreamReader($_.Exception.Response.GetResponseStream())).ReadToEnd(); if ($body) { $msg = $body } } catch {}
       $network = ($status -eq 0)
+      if ($network) { Fix-Wifi }
       $retry = ($network -or $status -ge 500 -or $status -eq 429) -and $t -lt $tries
       if ($retry) {
         $wait = [Math]::Min(5 * $t, 30)
@@ -87,6 +134,8 @@ Say '==============================================' Cyan
 if ($Mode -eq 'troubleshoot') { Say ('  Digitalbluez - Troubleshoot   code ' + $Code) Cyan } else { Say ('  Digitalbluez ERP - Auto Check   code ' + $Code) Cyan }
 Say '==============================================' Cyan
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+# Not on a customer's computer (Troubleshoot changes nothing until Fix).
+if ($Mode -ne 'troubleshoot') { Save-Wifi }
 if ($Mode -eq 'troubleshoot') {
   Say '  Diagnostics only. Nothing on this computer is changed until the technician presses Fix in the ERP.' Green
 }

@@ -463,6 +463,8 @@ again and passes.
 
 **Discard** (2026-12-05) next to each run in *Unfinished checks* (Auto Check and Troubleshoot) throws that run away so a laptop can start fresh. Nothing is stock or QC until Save, so nothing in stock changes. The code stops working at once, the laptop's script stops, and the pen drive starts a new run next time. A saved check can't be discarded.
 
+**Dropped connection** (2026-12-05): uploads are retried for about 2.5 minutes. Whenever an upload fails, a QC run checks the Wi-Fi network it started on and reconnects to it, switching the adapter back on or re-adding the network if a new Wi-Fi driver lost it. The Wi-Fi settings are held in memory only. Troubleshoot runs don't do this, because they change nothing on a customer's computer until Fix. Desktops are best on a LAN cable.
+
 **Your answers on the review screen are saved as you go** (2026-12-04): every Pass / Fail / N/A / Skip click, note and the typed sticker serial are kept on the run, so a reload, another device or the laptop reconnecting never loses them. QC is still recorded only when you press Save.
 
 On a shop pen drive, **DB Auto Check.cmd** (right-click → Run as administrator) opens the same menu as the typed line. Pen-drive runs stay open for 3 days. See **pen-drive**.
