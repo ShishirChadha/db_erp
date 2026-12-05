@@ -190,6 +190,34 @@ export function buildGoScript(base: string): string {
  * itself and does NOT run downloaded code itself: it only starts db\go.ps1 from
  * the pen drive (the same script as the typed /q/go line).
  */
+/** "DB Auto Check - copy this line.txt" next to the starter: steps + the line to paste. */
+export function buildLineTxt(base: string): string {
+  return [
+    'DB Auto Check - how to start it on a laptop that has Windows',
+    '============================================================',
+    '',
+    'EASIEST: right-click "DB Auto Check.cmd" (next to this file) and choose',
+    '"Run as administrator".',
+    '',
+    'OR COPY AND PASTE THIS LINE:',
+    '1. Press Win + X and choose "Terminal (Admin)" or "Windows PowerShell (Admin)".',
+    '   Click Yes.',
+    '2. Select the line below, press Ctrl + C, click in the blue window, press',
+    '   Ctrl + V (or right-click), then press Enter:',
+    '',
+    'irm ' + safe(base) + '/q/go | iex',
+    '',
+    'A menu opens:',
+    '  1  QC for stock entry',
+    '  2  Just check this laptop (no stock entry, nothing installed)',
+    '  3  Troubleshoot a problem (fixes what it safely can by itself)',
+    '  4  Restart from this pen drive (install Windows fresh - erases the laptop)',
+    '  5  Install Microsoft 365 (not activated)',
+    '  0  Type a 6-letter code from the ERP instead',
+    '',
+  ].join('\r\n')
+}
+
 export const START_CMD = [
   '@echo off',
   'title DB Auto Check',

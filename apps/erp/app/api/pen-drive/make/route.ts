@@ -4,7 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase/service'
 import { getSessionUser, hasPageAccess } from '@/lib/auth/session'
 import { logAuditEvent } from '@/lib/audit-log'
 import { CODE_ALPHABET } from '@/lib/qc-agent/session'
-import { publicOrigin } from '@/lib/qc-agent/origin'
+import { publicOrigin, writerFilesOrigin } from '@/lib/qc-agent/origin'
 import { signUpdateToken } from '@/lib/qc-agent/usb/bundle'
 
 // POST { office: 'home' | 'business' } -- "New Entry -> Make Pen Drive".
@@ -19,6 +19,9 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}))
   const office = body?.office === 'business' ? 'business' : 'home'
   const erp = publicOrigin(req.nextUrl.origin)
+  // A Mac line made on the dev server runs on that same Mac: point it at the dev
+  // server so the pen drive gets the unpushed files. Windows lines stay public.
+  const macBase = writerFilesOrigin(req.nextUrl.origin)
 
   // "Update a pen drive": no new key, just a signed 2-hour line.
   if (body?.mode === 'update') {
@@ -26,7 +29,7 @@ export async function POST(req: NextRequest) {
     if (!tok) return NextResponse.json({ error: 'The office server is not set up for pen drives yet.' }, { status: 503 })
     return NextResponse.json({
       mode: 'update', expires_in_minutes: 120,
-      mac: `curl -fsSL ${erp}/q/pendrive-update/${tok}/mac | bash`,
+      mac: `curl -fsSL ${macBase}/q/pendrive-update/${tok}/mac | bash`,
       windows: `irm ${erp}/q/pendrive-update/${tok}/win | iex`,
     })
   }
@@ -58,7 +61,7 @@ export async function POST(req: NextRequest) {
     mode: 'make',
     label: data.label,
     expires_in_minutes: 120,
-    mac: `curl -fsSL ${erp}/q/pendrive/${ticket}/mac | bash`,
+    mac: `curl -fsSL ${macBase}/q/pendrive/${ticket}/mac | bash`,
     windows: `irm ${erp}/q/pendrive/${ticket}/win | iex`,
   }, { status: 201 })
 }

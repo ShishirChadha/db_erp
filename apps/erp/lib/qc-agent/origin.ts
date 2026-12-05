@@ -4,6 +4,21 @@
 // database either way.
 export const PUBLIC_ERP_ORIGIN = 'https://erp.digitalbluez.com'
 
+/** The ERP opened on this computer itself (the dev server) -- only this computer can reach it. */
+export function isLocalhostOrigin(origin: string | undefined | null): boolean {
+  try { const h = new URL(String(origin)).hostname; return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]' } catch { return false }
+}
+
+/**
+ * Where the pen-drive WRITER (run on the computer making the pen drive) fetches
+ * its files: the dev server itself when the line was made there (to test
+ * unpushed changes on a pen drive), else the public ERP. The files' own baked-in
+ * address is always the public ERP -- laptops can't reach a dev machine.
+ */
+export function writerFilesOrigin(origin: string | undefined | null): string {
+  return isLocalhostOrigin(origin) ? String(origin).replace(/\/$/, '') : publicOrigin(origin)
+}
+
 export function publicOrigin(origin: string | undefined | null): string {
   try {
     const h = new URL(String(origin)).hostname

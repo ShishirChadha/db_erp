@@ -280,3 +280,7 @@ Defender blocked in November. If Defender still objects, the typed line
 (`irm https://erp.digitalbluez.com/q/go | iex` in Terminal (Admin)) works the
 same. **Update a pen drive** adds it to existing drives.
 
+Next to it, **DB Auto Check – copy this line.txt** has the same steps and the line to copy and paste into Terminal (Admin), in case the starter is blocked.
+
+**Testing pen drives from the dev server:** a Mac line made on `localhost` fetches the pen-drive files from that dev server, so unpushed changes can be tried on a pen drive. The files themselves still point laptops at the live ERP, because laptops can't reach a dev machine. Laptop-side changes only work once pushed.
+

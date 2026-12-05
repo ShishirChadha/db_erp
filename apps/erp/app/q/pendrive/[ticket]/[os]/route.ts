@@ -4,7 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase/service'
 import { hashUsbKey, newUsbKey } from '@/lib/qc-agent/usb-keys'
 import { signedBundleBases, getShopWifi, wlanProfileXml } from '@/lib/qc-agent/usb/bundle'
 import { buildMacWriter, buildWinWriter, writerError } from '@/lib/qc-agent/usb/writer'
-import { publicOrigin } from '@/lib/qc-agent/origin'
+import { writerFilesOrigin } from '@/lib/qc-agent/origin'
 
 // GET /q/pendrive/<ticket>/<mac|win> -- the pen-drive writer script for the line
 // "New Entry -> Make Pen Drive" showed. No login: the 10-character ticket is the
@@ -40,7 +40,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ tick
   const wifi = await getShopWifi()
   const input = {
     mode: 'make' as const,
-    erp: publicOrigin(req.nextUrl.origin),
+    erp: writerFilesOrigin(req.nextUrl.origin),
     key,
     bases,
     officeKind: (row.office_kind === 'business' ? 'business' : 'home') as 'home' | 'business',

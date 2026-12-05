@@ -254,6 +254,7 @@ mkdir -p "$V/db/office" "$V/db/drivers"
 for f in __SMALL__; do curl -fsSLg --retry 5 -o "$V/db/$f" "$ERP/q/usb-files/$f" || die "Could not get $f from the ERP."; done
 curl -fsSLg --retry 5 -o "$V/db/office/office.xml" "$ERP/q/usb-files/office.xml?kind=$OFFICE" || die 'Could not get office.xml.'
 curl -fsSLg --retry 5 -o "$V/DB Auto Check.cmd" "$ERP/q/usb-files/start.cmd" || die 'Could not get the DB Auto Check starter.'
+curl -fsSLg --retry 5 -o "$V/DB Auto Check - copy this line.txt" "$ERP/q/usb-files/line.txt" || die 'Could not get the instructions file.'
 [ -n "$KEY" ] && printf '%s\r\n' "$KEY" > "$V/db/key.txt"
 if [ -n "$WIFI_B64" ]; then echo "$WIFI_B64" | base64 -D > "$V/db/wifi.xml"; else rm -f "$V/db/wifi.xml"; fi
 printf 'Put storage drivers (.inf with their files, e.g. Intel RST / VMD) here if a laptop says "No internal disk found".\r\n' > "$V/db/drivers/README.txt"
@@ -532,6 +533,7 @@ foreach ($f in @(__SMALLPS__)) {
 }
 & $curl -fsSLg --retry 5 -o ($D + '\office\office.xml') ($ERP + '/q/usb-files/office.xml?kind=' + $Office)
 & $curl -fsSLg --retry 5 -o ($V + '\DB Auto Check.cmd') ($ERP + '/q/usb-files/start.cmd')
+& $curl -fsSLg --retry 5 -o ($V + '\DB Auto Check - copy this line.txt') ($ERP + '/q/usb-files/line.txt')
 if ($Key) { Set-Content ($D + '\key.txt') $Key -Encoding ASCII }
 if ($WifiB64) { [IO.File]::WriteAllBytes(($D + '\wifi.xml'), [Convert]::FromBase64String($WifiB64)) } else { Remove-Item ($D + '\wifi.xml') -Force -ErrorAction SilentlyContinue }
 Set-Content ($D + '\drivers\README.txt') 'Put storage drivers (.inf with their files, e.g. Intel RST / VMD) here if a laptop says "No internal disk found".' -Encoding ASCII
