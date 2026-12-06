@@ -304,6 +304,9 @@ export default function StockView({
   const [selected, setSelected] = useState<Map<string, AssetRow>>(new Map())
   const [showPoForm, setShowPoForm] = useState(false)
   const [fixSkuAssetId, setFixSkuAssetId] = useState<string | null>(null)
+  // Bumped after Change SKU: the open detail pane only loads its unit on mount,
+  // so it is re-mounted (re-fetched) instead of showing the old SKU.
+  const [detailVersion, setDetailVersion] = useState(0)
   const [editSaleId, setEditSaleId] = useState<string | null>(null)
   const [templates, setTemplates] = useState<ConfigSummaryTemplate[]>([])
   const [pageStr, setPageUrl] = useUrlState('page', '1')
@@ -817,7 +820,7 @@ export default function StockView({
         <FixSkuDialog
           assetId={fixSkuAssetId}
           onClose={() => setFixSkuAssetId(null)}
-          onReassigned={() => { fetchAssets(); fetchCounts() }}
+          onReassigned={() => { fetchAssets(); fetchCounts(); setDetailVersion(v => v + 1) }}
         />
       )}
 
@@ -1044,7 +1047,7 @@ export default function StockView({
           <div className={cn('flex-1 min-w-0', !activeAssetId && 'hidden md:flex md:items-center md:justify-center')}>
             {activeAssetId ? (
               <AssetDetailPane
-                key={activeAssetId}
+                key={`${activeAssetId}:${detailVersion}`}
                 asset={displayedAssets.find(a => a.id === activeAssetId) ?? null}
                 tab={tab as 'current' | 'sold'}
                 idx={displayedAssets.findIndex(a => a.id === activeAssetId)}
