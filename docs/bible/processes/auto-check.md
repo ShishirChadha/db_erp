@@ -15,7 +15,7 @@ sources:
   - apps/erp/app/api/qc-agent/**
   - apps/erp/lib/qc-agent/**
   - apps/erp/components/qc-agent/**
-updated: 2026-12-05
+updated: 2026-12-06
 ---
 
 ## What this is
@@ -144,10 +144,34 @@ machine finds it again by BIOS serial + MAC, so re-QC still works.
 
 **QC & Spec → Auto Test** on a laptop/desktop's detail page starts a run bound
 to that unit (`qc_agent_sessions.options.asset_id`). It needs Live Stock or
-Stock access (the QC route's grant), not New Entry. If the machine's serial is
-not the unit's recorded serial — or belongs to another unit — the review
-screen blocks the save as **wrong laptop**, and the run can't be closed
+Stock access (the QC route's grant), not New Entry. The run can't be closed
 against a different unit.
+
+**The machine's serial wins over a typed one (2026-12-06).**
+- **The unit has no serial** (entered in a hurry, QC later): Save fills in the
+  serial Auto Check read, without asking.
+- **The recorded serial differs:** the review screen shows both. Save stays blocked
+  until someone ticks **Correct this unit's serial to …**, because a different
+  serial can also mean the wrong laptop.
+- **The machine's serial already belongs to another unit:** a hard block as
+  **wrong laptop**, with no tick offered.
+  - Exception: a batch with one repeated BIOS serial, where the cards prove a
+    different machine or the serial is already saved as `<BIOS>-<MAC tail>`.
+    There the tick offers that `<BIOS>-<MAC tail>` serial instead.
+- The serial is written through the normal stock edit (`PUT /api/stock`). That
+  edit blocks duplicates and logs the old value to field corrections. It needs a
+  Live Stock or Stock **edit** grant; without one, Save stops before QC and says
+  to ask the owner.
+- If the unit's SKU specs differ from the machine (RAM, SSD, CPU, model), the
+  screen lists them but never changes the SKU. Fix that with Change SKU on the unit.
+
+**Started from New Entry by mistake?** When no unit has the machine's serial, the
+review screen lists units of the same type that are still with us and have **no
+serial** (same model first). Choosing **It's this one** binds the run to that unit,
+exactly like Auto Test from its page (`options.asset_id` + `picked_unit`, via the
+review route, which needs the same Live Stock / Stock grant). The machine is then
+not stocked in twice. **Not this unit — undo** removes the pick. A run started
+from the unit's own page can't be unbound.
 
 ## Several laptops at once
 

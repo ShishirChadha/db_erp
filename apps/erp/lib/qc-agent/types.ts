@@ -286,4 +286,7 @@ export interface SessionOptions {
   /** Set when the run was started from a unit's own QC tab ("Auto Test"):
    *  the result is saved against this unit only, never stocked in. */
   asset_id?: string
+  /** asset_id came from the review screen's "Already entered without a serial? It's
+   *  this one" pick, not from the unit's page -- so it can be undone. */
+  picked_unit?: boolean
 }

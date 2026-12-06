@@ -72,8 +72,14 @@ export interface Evaluation {
     serial_number: string | null
     /** The run was started from this unit's QC tab. */
     target: boolean
-    /** Target unit's recorded serial, when it differs from the machine's -- wrong laptop. */
+    /** The machine is a different unit already in the ERP -- wrong laptop, hard block. */
     serial_mismatch: string | null
+    /** The machine's serial wins over a typed one (2026-12-06): the unit's serial
+     *  should become `to`. Blank serial -> filled without asking; a different typed
+     *  serial -> only when a person ticks (needs_tick). */
+    serial_fix: { from: string | null; to: string; needs_tick: boolean; note: string | null } | null
+    /** Unit's SKU specs that differ from what the machine reports (shown, never changed). */
+    spec_diff: { field: string; unit: string; machine: string }[]
     /** Same BIOS serial: is it the same machine? By network-card MACs vs that unit's last
      *  Auto Check; null = can't tell (no MACs on record). */
     same_machine: boolean | null
@@ -82,6 +88,9 @@ export interface Evaluation {
    *  (a batch with one serial flashed into every BIOS). suggested = a free serial to save
    *  it under: BIOS serial + "-" + last 6 of a MAC; null when no MAC was read. */
   shared_serial: { bios: string; suggested: string | null; macs: string[] } | null
+  /** No unit has this serial: units of this type entered without a serial and still
+   *  with us, so the engineer can say "it's this one" instead of stocking in twice. */
+  serial_less_units: { id: string; status: string; model: string; received_at: string | null; notes: string | null }[]
   verdicts: Verdict[]
   battery_health_percent: number | null
   /** 100 - wear of the worst internal drive; null when wear couldn't be read (no admin). */
@@ -379,22 +388,63 @@ async function findThisUnit(r: HardwareReport, rowId: string): Promise<{ existin
   return { existing, shared: { bios, suggested, macs } }
 }
 
-// "Auto Test" from a unit's page must be run on THAT unit. Returns a reason when
-// the machine is clearly a different one, else null.
-function targetMismatch(
+// "Auto Test" from a unit's page must be run on THAT unit. The machine's own
+// serial wins over a typed one (owner, 2026-12-06): a blank serial is filled in,
+// a different one is corrected only when a person ticks it (it can also mean the
+// wrong laptop). The one hard block: the machine is provably ANOTHER unit.
+function targetSerial(
   target: { id: string; serial_number: string | null },
-  existing: { id: string; asset_number: string | null } | null,
+  found: { existing: FoundUnit | null; shared: Evaluation['shared_serial'] },
   serial: string,
   macs: string[],
-): string | null {
-  if (!serial || isPlaceholderSerial(serial)) return null
-  if (target.serial_number && !sameSerial(target.serial_number, serial) && !isMacSuffixedSerial(target.serial_number, serial, macs)) {
-    return `This machine's serial is ${serial}, but the unit you started from is recorded as ${target.serial_number}.`
-  }
+): { mismatch: string | null; fix: NonNullable<Evaluation['existing_unit']>['serial_fix'] } {
+  if (!serial || isPlaceholderSerial(serial)) return { mismatch: null, fix: null }
+  const from = target.serial_number || null
+  const existing = found.existing
   if (existing && existing.id !== target.id) {
-    return `This machine (serial ${serial}) is a different unit in the ERP${existing.asset_number ? ` (${existing.asset_number})` : ''}.`
+    const label = existing.asset_number || existing.serial_number || 'another unit'
+    // Cards prove a different machine, or this BIOS serial is already known to repeat
+    // (that unit was saved as "<BIOS>-<MAC tail>"): offer its own serial by a tick.
+    // Otherwise (same cards, or can't tell on a normal serial) it IS that unit.
+    const bios = found.shared?.bios || ''
+    const knownShared = !!bios && !!existing.serial_number && existing.serial_number.toUpperCase().startsWith(`${bios.toUpperCase()}-`)
+    const provablyOther = existing.same_machine === false || (existing.same_machine === null && knownShared)
+    if (!provablyOther || !found.shared?.suggested) {
+      return { mismatch: `This machine (serial ${serial}) is a different unit in the ERP (${label}).`, fix: null }
+    }
+    // A batch with one BIOS serial: save this machine under its own serial, by a tick.
+    return { mismatch: null, fix: { from, to: found.shared.suggested, needs_tick: true, note: `BIOS serial ${found.shared.bios} is also on ${label}; this machine gets its own serial.` } }
   }
-  return null
+  if (from && (sameSerial(from, serial) || isMacSuffixedSerial(from, serial, macs))) return { mismatch: null, fix: null }
+  return { mismatch: null, fix: { from, to: serial, needs_tick: !!from, note: null } }
+}
+
+// Price-relevant specs the unit's SKU records vs what the machine reports.
+const DIFF_FIELDS = ['model', 'cpu', 'generation', 'ram', 'ssd', 'hdd', 'storage']
+function specDiff(unitSpecs: Record<string, any> | null, machine: Record<string, any>): { field: string; unit: string; machine: string }[] {
+  if (!unitSpecs) return []
+  const out: { field: string; unit: string; machine: string }[] = []
+  for (const f of DIFF_FIELDS) {
+    const a = unitSpecs[f], b = machine[f]
+    if (a == null || b == null || a === '' || b === '') continue
+    if (normalizeForComparison(String(a)) !== normalizeForComparison(String(b))) out.push({ field: f, unit: String(a), machine: String(b) })
+  }
+  return out
+}
+
+async function serialLessUnits(category: string, model: string | undefined): Promise<Evaluation['serial_less_units']> {
+  const { data } = await supabaseAdmin.from('asset_ledger')
+    .select('id, status, received_at, notes, sku_master!purchase_order_asset_mapping_sku_id_fkey!inner(category, brand, model_name)')
+    .is('serial_number', null).eq('is_deleted', false).in('status', RE_QC_STATUSES)
+    .eq('sku_master.category', category)
+    .order('received_at', { ascending: false }).limit(20)
+  const rows = (data || []).map((u: any) => {
+    const sku = Array.isArray(u.sku_master) ? u.sku_master[0] : u.sku_master
+    return { id: u.id, status: u.status, model: [sku?.brand, sku?.model_name].filter(Boolean).join(' '), received_at: u.received_at, notes: u.notes }
+  })
+  // Same model first, then newest.
+  const m = model ? normalizeForComparison(model) : ''
+  return m ? [...rows.filter((u) => normalizeForComparison(u.model).includes(m)), ...rows.filter((u) => !normalizeForComparison(u.model).includes(m))] : rows
 }
 
 // ---------- entry point ----------
@@ -419,7 +469,10 @@ export async function evaluateSession(row: SessionRow): Promise<Evaluation | nul
   const existing = found.existing
   const targetId = row.options?.asset_id
   const { data: target } = targetId
-    ? await supabaseAdmin.from('asset_ledger').select('id, status, asset_number, serial_number').eq('id', targetId).maybeSingle()
+    ? await supabaseAdmin.from('asset_ledger').select('id, status, asset_number, serial_number, sku_id, current_sku_id').eq('id', targetId).maybeSingle()
+    : { data: null }
+  const { data: targetSku } = target
+    ? await supabaseAdmin.from('sku_master').select('specifications').eq('id', target.current_sku_id || target.sku_id).maybeSingle()
     : { data: null }
   const skuMatch = await findSkuMatch(category, specs, variantFields, fieldNames).catch(() => null)
 
@@ -451,6 +504,7 @@ export async function evaluateSession(row: SessionRow): Promise<Evaluation | nul
   const pct = batteryHealth(r)
   const { grade, conditions, done } = gradeAndConditions(device, interactive.cosmetic, pct)
   const serial = cleanSerial(r.bios?.serial)
+  const tSerial = target ? targetSerial(target, found, serial, hardwareMacs(r)) : null
 
   return {
     device,
@@ -465,13 +519,16 @@ export async function evaluateSession(row: SessionRow): Promise<Evaluation | nul
       ? {
           id: target.id, status: target.status, asset_number: target.asset_number, serial_number: target.serial_number,
           qcable: RE_QC_STATUSES.includes(target.status), target: true,
-          serial_mismatch: targetMismatch(target, existing, serial, hardwareMacs(r)),
+          serial_mismatch: tSerial!.mismatch,
+          serial_fix: tSerial!.fix,
+          spec_diff: specDiff(targetSku?.specifications as Record<string, any> | null, specs),
           same_machine: true,
         }
       : existing
-        ? { id: existing.id, status: existing.status, asset_number: existing.asset_number, serial_number: existing.serial_number, qcable: RE_QC_STATUSES.includes(existing.status), target: false, serial_mismatch: null, same_machine: existing.same_machine }
+        ? { id: existing.id, status: existing.status, asset_number: existing.asset_number, serial_number: existing.serial_number, qcable: RE_QC_STATUSES.includes(existing.status), target: false, serial_mismatch: null, serial_fix: null, spec_diff: [], same_machine: existing.same_machine }
         : null,
     shared_serial: target ? null : found.shared,
+    serial_less_units: !target && !existing ? await serialLessUnits(category, specs.model) : [],
     verdicts,
     battery_health_percent: pct,
     storage_health_percent: storageHealth(r),

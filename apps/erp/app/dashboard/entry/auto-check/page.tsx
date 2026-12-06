@@ -43,7 +43,7 @@ interface SessionView {
   status: 'waiting' | 'running' | 'completed'
   expired: boolean
   expires_at: string
-  options: { heat_test?: boolean; install_drivers?: boolean; asset_id?: string; check_only?: boolean; source?: string; review?: { decisions?: Record<string, Decision>; sticker_serial?: string; different_unit?: boolean | null; saved_at?: string } }
+  options: { heat_test?: boolean; install_drivers?: boolean; asset_id?: string; picked_unit?: boolean; check_only?: boolean; source?: string; review?: { decisions?: Record<string, Decision>; sticker_serial?: string; different_unit?: boolean | null; saved_at?: string } }
   qc_fix?: { cards: Card[]; fix_run: FixRunBox | null } | null
   reported_at: string | null
   windows_update?: WindowsUpdateBox | null
@@ -224,6 +224,7 @@ function AutoCheckPage() {
   return (
     <Shell another>
       <Review
+        key={`${view.id}:${view.options.asset_id || ''}`}
         view={view}
         canSaveQc={hasPageAccess(['live_stock', 'stock'])}
         canStockIn={hasPageAccess('new_entry')}
@@ -385,6 +386,25 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
   const choice = !match ? 'new' : skuChoice === 'upgrade' && !canUpgrade ? 'match' : skuChoice
   const usingMatch = choice !== 'new'
   const existing = differentUnit === true && shared ? null : ev.existing_unit
+  // The machine's serial wins over a typed one: a blank serial is filled on Save,
+  // a different typed one only when ticked (it could also be the wrong laptop).
+  const fix = existing?.target ? existing.serial_fix : null
+  const [fixTicked, setFixTicked] = useState(false)
+  const applyFix = !!fix && (!fix.needs_tick || fixTicked)
+  const [picking, setPicking] = useState<string | null>(null)
+  const pickUnit = async (assetId: string | null) => {
+    setPicking(assetId || 'undo')
+    try {
+      const res = await apiFetch(`/api/qc-agent/sessions/${view.id}/review`, { method: 'POST', body: JSON.stringify({ asset_id: assetId }) })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(json.error || 'Could not link the unit')
+      await onRefresh()
+    } catch (e: any) {
+      toast.error(e.message)
+    } finally {
+      setPicking(null)
+    }
+  }
 
   // ----- per-unit intake fields -----
   const [receivedDate, setReceivedDate] = useState(todayIso())
@@ -466,6 +486,7 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
   if (differentUnit && shared && serial.trim().toUpperCase() === shared.bios) blockers.push(`Serial ${shared.bios} is already used by another unit — save this one under its own serial (the suggested one, or the full serial from its sticker)`)
   if (existing && !existing.qcable) blockers.push(`This unit is "${existing.status.replace(/_/g, ' ')}" in the ERP — it isn't with us, so it can't be QC'd or stocked in again`)
   if (existing?.serial_mismatch) blockers.push(`Wrong laptop: ${existing.serial_mismatch}`)
+  if (fix?.needs_tick && !fixTicked) blockers.push(`Serial differs: this unit is recorded as ${fix.from}, the machine says ${fix.to} — tick "Correct this unit's serial", or run the line on the right laptop`)
   if (!existing && !canStockIn) blockers.push('This laptop is not in the ERP yet, and your account cannot stock in (needs New Entry access)')
   if (missingRequired.length) blockers.push(`Fill in: ${missingRequired.join(', ')}`)
   const pendingOpen = pending.filter(({ d }) => !d)
@@ -531,6 +552,17 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
         const dup = body.possible_duplicates?.[0]
         if (dup) toast(`Heads up: similar existing SKU ${dup.full_sku_code}. The owner may merge them later.`)
         if (body.bundled_monitor_warning) toast.error(body.bundled_monitor_warning)
+      }
+
+      // 1b) The machine's serial onto a unit already in stock (blank, or ticked).
+      // Through the normal stock edit: duplicate block, field-corrections log.
+      if (applyFix && fix && assetId) {
+        const fr = await apiFetch('/api/stock', {
+          method: 'PUT',
+          body: JSON.stringify({ id: assetId, serial_number: fix.to, reason: `Auto Check ${view.code} read the serial from the machine` }),
+        })
+        const fb = await fr.json().catch(() => ({}))
+        if (!fr.ok) throw new Error(`Serial not updated, so nothing was saved: ${fb.error || fr.status}${fr.status === 403 ? ' — your account cannot edit stock; ask the owner' : ''}`)
       }
 
       // 2) QC.
@@ -675,6 +707,29 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
                     {existing.status === 'ready_for_sale' && ' If every check passes it stays on sale; if any check fails it comes off sale as faulty.'}
                   </>
                 : <>This serial is already in the ERP with status <b>{existing.status.replace(/_/g, ' ')}</b>. It can&apos;t be QC&apos;d or stocked in again from here.</>}
+            {fix && existing.qcable && (
+              fix.needs_tick
+                ? (
+                  <div className="mt-2 rounded border border-warning bg-warning/10 p-2 space-y-1">
+                    <div>This unit is recorded as <b className="font-mono">{fix.from || '(no serial)'}</b>, but the machine says <b className="font-mono">{fix.to}</b>.{fix.note ? <> {fix.note}</> : null} If this is the unit you meant, correct it; otherwise run the line on the right laptop.</div>
+                    <label className="flex items-center gap-2 font-medium">
+                      <Checkbox checked={fixTicked} onCheckedChange={(v) => setFixTicked(v === true)} />
+                      Correct this unit&apos;s serial to <span className="font-mono">{fix.to}</span>
+                    </label>
+                  </div>
+                )
+                : <div className="mt-2">It has no serial yet — Save sets it to <b className="font-mono">{fix.to}</b> (read from the machine).</div>
+            )}
+            {existing.target && existing.spec_diff.length > 0 && (
+              <div className="mt-2 rounded border p-2 text-xs">
+                <b>Specs differ from this unit&apos;s SKU:</b>{' '}
+                {existing.spec_diff.map((d) => `${d.field.toUpperCase()} ${d.unit} → ${d.machine}`).join(' · ')}.
+                {' '}Saving doesn&apos;t change the SKU — fix it with Change SKU on the unit&apos;s page.
+              </div>
+            )}
+            {existing.target && view.options.picked_unit && (
+              <button type="button" disabled={!!picking} onClick={() => pickUnit(null)} className="mt-2 rounded border bg-card px-3 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50">Not this unit — undo</button>
+            )}
             {shared && !existing.serial_mismatch && (
               <div className="mt-2">
                 {existing.same_machine === true
@@ -699,6 +754,27 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
           </div>
         )}
       </div>
+
+      {!existing && ev.serial_less_units.length > 0 && (
+        <div className="rounded-md border border-info bg-info/10 p-4 text-sm space-y-2">
+          <div><b>Already entered without a serial?</b> No unit has serial <span className="font-mono">{ev.serial || '—'}</span>, but these {ev.type === 'Desktop' ? 'desktops' : 'laptops'} were entered without one. If this machine is one of them, pick it — Save then QCs that unit and sets its serial, instead of stocking it in twice.</div>
+          <div className="space-y-1.5">
+            {ev.serial_less_units.map((u) => (
+              <div key={u.id} className="flex items-center justify-between gap-2 rounded border bg-card p-2">
+                <div className="min-w-0">
+                  <div className="text-xs text-muted-foreground">{u.received_at ? u.received_at.slice(0, 10) : '—'} · {u.status.replace(/_/g, ' ')}</div>
+                  <div className="font-medium truncate">{u.model || 'Unknown model'}</div>
+                  {u.notes && <div className="text-xs text-muted-foreground truncate">{u.notes}</div>}
+                </div>
+                <button type="button" disabled={!!picking || !canSaveQc} onClick={() => pickUnit(u.id)} className="shrink-0 rounded border bg-card px-3 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50">
+                  {picking === u.id ? 'Linking…' : "It's this one"}
+                </button>
+              </div>
+            ))}
+          </div>
+          {!canSaveQc && <div className="text-xs text-warning">Your account cannot QC units already in stock — ask the owner.</div>}
+        </div>
+      )}
 
       {/* Full configuration, always shown */}
       {(existing || usingMatch) && (

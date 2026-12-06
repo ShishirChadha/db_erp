@@ -9,7 +9,7 @@ sources:
   - apps/erp/app/api/asset-ledger/**
   - apps/erp/app/dashboard/live-stock/page.tsx
   - apps/erp/app/dashboard/stock/[id]/page.tsx
-updated: 2026-12-05
+updated: 2026-12-06
 ---
 
 ## What this covers
@@ -68,6 +68,15 @@ sold twice, it can have two live sales; every "this unit's sale" lookup (unit
 page, force-delete, SKU reassignment, the Stock Sold tab) takes the newest.
 Force-delete still refuses a unit with a live sale, and a trade-in's record
 keeps a traded-in unit from being hard-deleted. See **take-a-trade-in**.
+
+## Entering stock without a serial, QC later (2026-12-06)
+
+When there's no time for QC, enter the unit by hand (New Entry → Stock Intake)
+and leave the serial empty. Later, on the unit's page, **QC & Spec → Auto Test**:
+Save fills in the serial read from the machine. A typed serial that turns out
+wrong is corrected the same way, after a tick. If Auto Check is started from New
+Entry instead, the review screen offers the units still without a serial to pick
+from, so the machine isn't stocked in twice. See **auto-check**.
 
 ## Deleting a unit takes it off the count (2026-12-05)
 
