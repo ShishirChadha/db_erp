@@ -1521,7 +1521,7 @@ $offJob = $null
 $fixJob = $null
 $discharge = $null
 $backup = $null
-# Runs until the check is saved (410) or the code expires (2 hours).
+# Runs until the check is saved (410) or the code expires.
 # Drive encryption off (stock QC only -- never on a customer's or a vendor's
 # laptop: the ERP sets $Decrypt only for QC-for-entry runs). Windows 11 often
 # switches it on by itself, and with a local account the recovery key is saved

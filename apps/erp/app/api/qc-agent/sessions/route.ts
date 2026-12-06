@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase/service'
 import { getSessionUser, hasPageAccess, isManagerOrAbove } from '@/lib/auth/session'
-import { agentCommand, createRun, AUTO_CHECK_PAGES } from '@/lib/qc-agent/session'
+import { agentCommand, createRun, AUTO_CHECK_PAGES, CUSTOMER_CODE_TTL_MS } from '@/lib/qc-agent/session'
 import { RE_QC_STATUSES } from '@/lib/qc-agent/checklist'
 import { resolveEffectiveSkuId } from '@/lib/effective-sku'
 import { FEATURE_BY_KEY } from '@/lib/qc-agent/troubleshoot-features'
@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
       if (!job) return NextResponse.json({ error: 'Repair job not found' }, { status: 404 })
       tOptions.repair_job_id = job.id
     }
-    return insertRun(req, user.id, tOptions)
+    return insertRun(req, user.id, tOptions, CUSTOMER_CODE_TTL_MS)
   }
 
   const assetId = typeof body?.asset_id === 'string' && body.asset_id ? body.asset_id : null
@@ -53,8 +53,8 @@ export async function POST(req: NextRequest) {
   return insertRun(req, user.id, options)
 }
 
-async function insertRun(req: NextRequest, userId: string, options: Record<string, unknown>) {
-  const made = await createRun(userId, options)
+async function insertRun(req: NextRequest, userId: string, options: Record<string, unknown>, ttlMs?: number) {
+  const made = await createRun(userId, options, ttlMs)
   if ('error' in made) return NextResponse.json({ error: made.error }, { status: 500 })
   return NextResponse.json({ ...made.row, command: agentCommand(req.nextUrl.origin, made.row.code) }, { status: 201 })
 }

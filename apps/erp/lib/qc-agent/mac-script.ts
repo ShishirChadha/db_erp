@@ -446,7 +446,7 @@ DSTART=''
 DPCT=0
 BACKUP=''
 LAST=''
-# Runs until the check is saved (410) or the code expires (2 hours).
+# Runs until the check is saved (410) or the code expires.
 END=$(( $(date +%s) + 7500 ))
 while [ "$(date +%s)" -lt "$END" ]; do
   LOOPS=$((LOOPS + 1))

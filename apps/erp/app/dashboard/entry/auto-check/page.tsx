@@ -213,7 +213,7 @@ function AutoCheckPage() {
     return (
       <Shell>
         <div className="rounded-md border border-warning bg-warning/10 p-4 text-sm">
-          This code has expired (codes last 2 hours). <button type="button" className="underline" onClick={() => router.replace('/dashboard/entry/auto-check')}>Start a new check</button>
+          This code has expired (codes last 3 days). <button type="button" className="underline" onClick={() => router.replace('/dashboard/entry/auto-check')}>Start a new check</button>
         </div>
       </Shell>
     )

@@ -3,8 +3,8 @@
 // The 6-character code is the only credential the laptop being checked ever
 // holds -- it never logs into the ERP. Everything a code can do is write into
 // its own qc_agent_sessions row; stock and QC are only ever written by the
-// engineer's own logged-in save. A code dies 2 hours after it was made, or as
-// soon as that save completes. 32^6 ≈ 1.07 billion possible codes against a
+// engineer's own logged-in save. A shop run's code dies 3 days after it was
+// made (a customer's Troubleshoot line: 2 hours), or as soon as that save completes. 32^6 ≈ 1.07 billion possible codes against a
 // handful live at once makes guessing one impractical.
 
 import { randomInt } from 'crypto'
@@ -20,7 +20,12 @@ export const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // no 0/O/1/I
 // repair_jobs: Troubleshoot runs on customers' computers (started from a repair job).
 export const AUTO_CHECK_PAGES = ['new_entry', 'live_stock', 'stock', 'repair_jobs']
 
-export const CODE_TTL_MS = 2 * 60 * 60 * 1000
+/** Shop runs (typed line or pen drive) stay open 3 days (owner, 2026-12-06: a run that
+ *  expired mid-test vanished from Unfinished checks). Saving still ends the run at once. */
+export const CODE_TTL_MS = 3 * 24 * 60 * 60 * 1000
+/** A Troubleshoot line typed on a customer's computer: 2 hours, so our script never
+ *  keeps running on their machine for days. */
+export const CUSTOMER_CODE_TTL_MS = 2 * 60 * 60 * 1000
 export const MAX_BODY_BYTES = 256 * 1024
 
 /** The one line the engineer types into PowerShell on the laptop. */
@@ -76,7 +81,7 @@ export async function readJsonLimited(req: NextRequest): Promise<{ body: any } |
 }
 
 /** Pen-drive runs stay open 3 days: a laptop installed in the evening can be finished the next day. Saving still ends the run at once. */
-export const USB_CODE_TTL_MS = 3 * 24 * 60 * 60 * 1000 // 3 days (owner, 2026-12-05): finish tomorrow without starting over
+export const USB_CODE_TTL_MS = CODE_TTL_MS // 3 days (owner, 2026-12-05): finish tomorrow without starting over
 
 /**
  * Insert a new run with a fresh code (retrying on the rare code collision).

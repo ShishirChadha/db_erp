@@ -180,7 +180,8 @@ Start one check per laptop; each gets its own code and runs independently
 **+ Check another laptop** opens a new tab for the next code. Every open run
 is listed under **Unfinished checks** on the Auto Check start screen (yours;
 managers and the owner see everyone's), so the engineer can hop between
-laptops and save each when its tests finish. Codes last 2 hours.
+laptops and save each when its tests finish. Codes last 3 days (a Troubleshoot
+line typed on a customer's computer: 2 hours); saving ends the run at once.
 
 ## What gets saved where
 
@@ -327,7 +328,7 @@ work again (handy when the touchpad can't scroll before its driver is in).
 ## "Not connected" and reconnecting
 
 The script keeps reporting (USB ports, charger, screens) until the check is
-saved or the code expires (2 hours). It used to quit 2 minutes after the tests
+saved or the code expires (3 days). It used to quit 2 minutes after the tests
 and the test page were finished, so going back to the USB step found nobody
 listening. On Windows it also switches off console QuickEdit for its window:
 a click inside a classic PowerShell window otherwise pauses the script.
@@ -371,7 +372,7 @@ not facts, so they have no Check again. The laptop must be connected
 
 The laptop never signs in. `/q/go` (no secrets, useless without a code),
 `/q/[code]`, `/qc-test/[code]` and `/api/qc-agent/[code]/*` accept the 6-letter code (32^6 combinations, expires
-after 2 hours, dead the moment the run is saved). They can only write into
+after 3 days -- 2 hours for a customer's Troubleshoot line -- dead the moment the run is saved). They can only write into
 their own `qc_agent_sessions` row, never stock or QC. Everything real is written
 by the engineer's own logged-in save. The table is service-role only (RLS on, no
 policies, anon/authenticated revoked).

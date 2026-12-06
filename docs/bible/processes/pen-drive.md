@@ -29,7 +29,7 @@ sources:
   - apps/erp/lib/qc-agent/usb/firstlogon.ts
   - apps/erp/lib/qc-agent/usb/config-files.ts
   - apps/erp/app/q/usb-files/[name]/route.ts
-updated: 2026-12-04
+updated: 2026-12-06
 ---
 
 ## What this is
@@ -85,7 +85,7 @@ started.
   option get the same open run back, so re-running after a restart doesn't make
   duplicates. Machines whose BIOS all carry one serial never share a run. Update
   older pen drives, since their first sign-in doesn't send the network IDs yet.
-- Pen-drive runs stay open for **3 days** instead of 2 hours, so a laptop installed
+- Pen-drive runs stay open for **3 days** (the same as a typed line), so a laptop installed
   in the evening can be finished the next day. Saving ends the run at once.
 - Anyone with New Entry access sees pen-drive QC runs in Auto Check. Anyone with
   Repair Jobs or New Entry access sees pen-drive troubleshoot runs. Nobody
