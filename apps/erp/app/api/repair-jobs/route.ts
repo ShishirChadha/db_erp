@@ -33,13 +33,22 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url)
   const status = searchParams.get('status')
   const search = searchParams.get('search')
+  const assetId = searchParams.get('asset_id')
   const sortKey = searchParams.get('sort') || 'job_date'
   const sortDir = searchParams.get('order') === 'asc'
   const pagination = parsePagination(searchParams)
 
   let query = supabaseAdmin
     .from('repair_jobs')
-    .select('*, customers(customer_name, phone), sales(id, finalized, invoice_id, invoice_number, sale_total, sale_gst, sale_base_price, amount_paid, payment_status, payment_account, is_deleted)', pagination ? { count: 'exact' } : undefined)
+    .select(
+      // asset_id lookups are a single unit's repair history (asset detail page) -- small
+      // result set, so the parts join is worth always including there rather than a second
+      // round trip per job; the normal list view never requests it.
+      assetId
+        ? '*, customers(customer_name, phone), sales(id, finalized, invoice_id, invoice_number, sale_total, sale_gst, sale_base_price, amount_paid, payment_status, payment_account, is_deleted), repair_job_parts(id, sku_id, quantity, sku_master(full_sku_code, sku_description))'
+        : '*, customers(customer_name, phone), sales(id, finalized, invoice_id, invoice_number, sale_total, sale_gst, sale_base_price, amount_paid, payment_status, payment_account, is_deleted)',
+      pagination ? { count: 'exact' } : undefined
+    )
 
   const SORT_COLUMNS: Record<string, { column: string; foreignTable?: string }> = {
     job_date: { column: 'job_date' },
@@ -54,6 +63,7 @@ export async function GET(req: NextRequest) {
   if (sortKey !== 'job_number') query = query.order('job_number', { ascending: false })
 
   if (status) query = query.in('status', status.split(',').map(s => s.trim()))
+  if (assetId) query = query.eq('asset_id', assetId)
 
   // Repair jobs don't store a customer_name snapshot (unlike sales) -- resolve matching
   // customer ids first so search can span both the job's own text fields and its customer.

@@ -199,7 +199,7 @@
 | `/api/qc-agent/sessions/[id]/lenovo-install` | POST | session | page-access, service-role |
 | `/api/qc-agent/sessions/[id]/recheck` | POST | session | page-access, service-role |
 | `/api/qc-agent/sessions/[id]/review` | POST | session | page-access, service-role |
-| `/api/qc-agent/sessions/[id]` | GET | session | page-access, service-role |
+| `/api/qc-agent/sessions/[id]` | GET, DELETE | session | page-access, service-role |
 | `/api/qc-agent/sessions/[id]/save-to-job` | POST | session | edit-grant, service-role |
 | `/api/qc-agent/sessions/[id]/upgrade-sku` | POST | session | page-access, service-role |
 | `/api/qc-agent/sessions` | POST, GET | session | manager+, page-access, service-role |

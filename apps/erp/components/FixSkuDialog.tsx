@@ -235,6 +235,12 @@ export function FixSkuDialog({
                   <div>
                     <div className="font-medium">{sku.full_sku_code}</div>
                     <div className="text-xs text-muted-foreground">{sku.sku_description}</div>
+                    {(sku.specifications?.ram || sku.specifications?.ssd) && (
+                      <div className="text-xs text-muted-foreground">
+                        {[sku.specifications?.ram && `${sku.specifications.ram} RAM`, sku.specifications?.ssd && `${sku.specifications.ssd} SSD`]
+                          .filter(Boolean).join(' • ')}
+                      </div>
+                    )}
                   </div>
                 </button>
               </li>

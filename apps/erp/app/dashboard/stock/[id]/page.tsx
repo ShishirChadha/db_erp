@@ -68,6 +68,15 @@ interface CheckResult {
   notes: string
 }
 
+interface RepairHistoryJob {
+  id: string
+  job_number: string
+  status: string
+  job_date: string
+  problem_description: string | null
+  repair_job_parts: { id: string; quantity: number; sku_master: { full_sku_code: string; sku_description: string } | { full_sku_code: string; sku_description: string }[] | null }[] | null
+}
+
 interface CostAdjustment {
   id: string
   amount: number
@@ -230,6 +239,18 @@ export function AssetQCPage({ assetId: assetIdProp, embedded, templates: templat
   // existing EditSaleDialog (same one the Sales ledger page uses), reachable here once
   // the linked sales row's id is known (asset.sale_id, from GET .../qc).
   const [showEditSale, setShowEditSale] = useState(false)
+
+  // Repair history -- a unit from our own stock (asset_id FK, see POST /api/repair-jobs)
+  // can be sent to Repair, QC'd and returned to Live Stock with no trace on the unit
+  // itself otherwise; this surfaces every job linked to it (e.g. an upgrade's RAM/SSD
+  // part) so "what was done to this unit" doesn't require searching Repair Jobs by hand.
+  const [repairJobs, setRepairJobs] = useState<RepairHistoryJob[]>([])
+  useEffect(() => {
+    apiFetch(`/api/repair-jobs?asset_id=${assetId}`)
+      .then((res) => res.ok ? res.json() : [])
+      .then((data) => setRepairJobs(Array.isArray(data) ? data : data.data || []))
+      .catch(() => {})
+  }, [assetId])
 
   const fetchCostAdjustments = useCallback(async () => {
     if (!isOwner) return
@@ -574,6 +595,34 @@ export function AssetQCPage({ assetId: assetIdProp, embedded, templates: templat
               )}
             </div>
           </div>
+
+          {repairJobs.length > 0 && (
+            <div className="border rounded-lg p-4 mb-4">
+              <h2 className="font-semibold mb-2">Repair History</h2>
+              <div className="text-sm space-y-2">
+                {repairJobs.map((job) => {
+                  const parts = (job.repair_job_parts || []).map((p) => {
+                    const sku = Array.isArray(p.sku_master) ? p.sku_master[0] : p.sku_master
+                    return sku ? `${sku.sku_description || sku.full_sku_code} x${p.quantity}` : null
+                  }).filter(Boolean)
+                  return (
+                    <div key={job.id} className="border-b last:border-b-0 pb-2 last:pb-0">
+                      <div className="flex items-center justify-between">
+                        <span className="font-medium">{job.job_number}</span>
+                        <span className="text-xs text-muted-foreground">{job.job_date?.slice(0, 10)} · {job.status}</span>
+                      </div>
+                      {job.problem_description && (
+                        <p className="text-xs text-muted-foreground">{job.problem_description}</p>
+                      )}
+                      {parts.length > 0 && (
+                        <p className="text-xs text-muted-foreground">Parts installed: {parts.join(', ')}</p>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
 
           {canEditLiveStock && (
             <div className="border rounded-lg p-4 mb-4">

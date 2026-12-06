@@ -1115,7 +1115,7 @@ function AssetListItem({ asset, tab, active, templates, showCheckbox, checked, o
       )}
       <button type="button" onClick={onOpen} className={cn('flex-1 min-w-0 text-left px-3 py-2', !showCheckbox && 'pl-3')}>
         <div className="flex items-center justify-between gap-2">
-          <span className="font-medium text-sm text-foreground truncate">{identifier(asset)}</span>
+          <span className="font-medium text-sm text-foreground truncate">{desc || '—'}</span>
           <div className="flex items-center gap-1.5 shrink-0">
             {tab === 'sold' && (
               <span className="text-xs font-medium tabular-nums whitespace-nowrap text-foreground">
@@ -1135,7 +1135,7 @@ function AssetListItem({ asset, tab, active, templates, showCheckbox, checked, o
           </div>
         </div>
         <div className="flex items-baseline justify-between gap-2 mt-1">
-          <p className="text-xs text-muted-foreground truncate">{desc}</p>
+          <p className="text-xs text-muted-foreground truncate">{identifier(asset)}</p>
           <span
             className="text-xs text-muted-foreground whitespace-nowrap"
             title={tab === 'sold' && asset.original_sold_date ? `Originally sold ${asset.original_sold_date.slice(0, 10)}, replaced ${asset.sold_at?.slice(0, 10)}` : undefined}

@@ -313,6 +313,13 @@ function ServicePageInner() {
   const [returnQty, setReturnQty] = useState<number | ''>('')
   const [returnReason, setReturnReason] = useState(RETURN_REASONS[0])
   const [returnNotes, setReturnNotes] = useState('')
+  // Set once the server rejects a unit return with 409 refund_required (lib/rma.ts's
+  // processCustomerReturn) -- mirrors app/dashboard/rma/page.tsx's identical
+  // confirm-and-retry shape, since this page's Return tab hits the same /api/rma route.
+  const [refundRequiredAmount, setRefundRequiredAmount] = useState<number | null>(null)
+  const [resolutionType, setResolutionType] = useState<'refund' | 'credit_note'>('refund')
+  const [resolutionAmount, setResolutionAmount] = useState(0)
+  const [resolutionAccount, setResolutionAccount] = useState('')
 
   useEffect(() => {
     if (!returnSkuSearch.trim()) { setReturnSkuOptions([]); return }
@@ -347,6 +354,7 @@ function ServicePageInner() {
     setPaymentAccount('Digitalbluez')
     setReplacementUnit(null); setReturnItemKind('unit'); setReturnUnit(null); setReturnSku(null); setReturnSkuSearch(''); setReturnSkuOptions([]); setReturnQty('')
     setReturnReason(RETURN_REASONS[0]); setReturnNotes('')
+    setRefundRequiredAmount(null); setResolutionType('refund'); setResolutionAmount(0); setResolutionAccount('')
     setReplacementItemKind('unit')
     setOldAccessorySku(null); setOldAccessorySkuSearch(''); setOldAccessorySkuOptions([]); setOldAccessoryQty('')
     setReplacementSku(null); setReplacementSkuSearch(''); setReplacementSkuOptions([]); setReplacementQty(1)
@@ -478,6 +486,9 @@ function ServicePageInner() {
       if (!returnSku) { setError('Select the accessory being returned.'); return }
       if (!returnQty || returnQty <= 0) { setError('Enter a quantity.'); return }
     }
+    if (refundRequiredAmount !== null && resolutionType === 'refund' && !resolutionAccount) {
+      setError('Select which account the refund was paid out of.'); return
+    }
 
     try {
       const res = await apiFetch(returnItemKind === 'unit' ? '/api/rma' : '/api/accessory-rma', {
@@ -490,6 +501,9 @@ function ServicePageInner() {
                 reason: returnReason,
                 notes: returnNotes,
                 event_date: serviceDate,
+                ...(refundRequiredAmount !== null
+                  ? { resolution: { type: resolutionType, amount: resolutionAmount, payment_account: resolutionType === 'refund' ? resolutionAccount : undefined } }
+                  : {}),
               }
             : {
                 sku_id: returnSku!.id,
@@ -503,6 +517,11 @@ function ServicePageInner() {
       })
       if (!res.ok) {
         const err = await res.json().catch(() => ({}))
+        if (err.error_code === 'refund_required') {
+          setRefundRequiredAmount(err.amount_paid || 0)
+          setResolutionAmount(err.amount_paid || 0)
+          return
+        }
         throw new Error(err.error || 'Failed to record return.')
       }
       setDone(returnItemKind === 'unit' ? 'Return recorded. Unit sent back to QC.' : 'Return recorded. Stock updated.')
@@ -962,8 +981,8 @@ function ServicePageInner() {
               <UnitPicker
                 statusFilter="sold"
                 selected={returnUnit}
-                onSelect={setReturnUnit}
-                onClear={() => setReturnUnit(null)}
+                onSelect={(u) => { setReturnUnit(u); setRefundRequiredAmount(null) }}
+                onClear={() => { setReturnUnit(null); setRefundRequiredAmount(null) }}
                 placeholder="Search sold units by asset number or serial..."
                 browsable
               />
@@ -1024,6 +1043,47 @@ function ServicePageInner() {
             <label className="block font-medium text-sm mb-1">Notes</label>
             <textarea value={returnNotes} onChange={(e) => setReturnNotes(e.target.value)} rows={2} className="border p-2 w-full rounded" />
           </div>
+
+          {refundRequiredAmount !== null && (
+            <div className="border rounded p-3 bg-muted space-y-2">
+              <p className="text-sm font-medium">
+                ₹{refundRequiredAmount.toFixed(2)} was paid on this sale -- choose how it's being resolved before completing the return.
+              </p>
+              <div className="flex gap-4 text-sm">
+                <label className="flex items-center gap-1.5">
+                  <input type="radio" checked={resolutionType === 'refund'} onChange={() => setResolutionType('refund')} />
+                  Refunded
+                </label>
+                <label className="flex items-center gap-1.5">
+                  <input type="radio" checked={resolutionType === 'credit_note'} onChange={() => setResolutionType('credit_note')} />
+                  Credit Note
+                </label>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs text-muted-foreground mb-1">Amount (₹)</label>
+                  <input
+                    type="number"
+                    value={resolutionAmount}
+                    onChange={(e) => setResolutionAmount(Number(e.target.value))}
+                    className="border p-2 w-full rounded text-right"
+                  />
+                </div>
+                {resolutionType === 'refund' && (
+                  <div>
+                    <label className="block text-xs text-muted-foreground mb-1">Refunded From</label>
+                    <select value={resolutionAccount} onChange={(e) => setResolutionAccount(e.target.value)} className="border p-2 w-full rounded">
+                      <option value="">Select account...</option>
+                      <option value="Digitalbluez">Digitalbluez</option>
+                      <option value="Techtenth">Techtenth</option>
+                      <option value="Cash">Cash</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           <div className="flex justify-end">
             <button onClick={() => handleSubmitReturn()} disabled={submittingReturn} className="bg-primary text-primary-foreground px-6 py-2 rounded disabled:opacity-50 inline-flex items-center gap-1.5">
               {submittingReturn && <Loader2 className="size-4 animate-spin" />}
