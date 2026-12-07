@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 import path from "node:path";
 
 const nextConfig: NextConfig = {
+  // No "N" badge in dev (owner, 2026-12-07): it sat over the page. Build/runtime
+  // errors still show.
+  devIndicators: false,
   turbopack: {
     // The npm-workspaces root (two levels up: apps/erp -> apps -> repo root),
     // where node_modules/next actually lives once hoisted -- not this app's
