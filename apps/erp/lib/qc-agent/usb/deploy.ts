@@ -198,6 +198,16 @@ find /i "protect" "%TEMP%\dplog.txt" >nul && set "MSG=!MSG! The disk is locked r
 find /i "denied" "%TEMP%\dplog.txt" >nul && set "MSG=!MSG! Access denied: check the BIOS for a Hard Disk Password (Security - Password)."
 find /i "I/O device" "%TEMP%\dplog.txt" >nul && set "MSG=!MSG! The disk is not responding: it may be failing - try another disk."
 find /i "cyclic" "%TEMP%\dplog.txt" >nul && set "MSG=!MSG! The disk has read errors: it is probably failing - replace it."
+rem The erase "succeeds" but nothing sticks (old layout still there, flags can't be
+rem changed, or the disk reports read-only): the disk refuses writes.
+(echo select disk !TARGET!& echo detail disk)> "%TEMP%\dd.txt"
+diskpart /s "%TEMP%\dd.txt" > "%TEMP%\ddlog.txt" 2>&1
+set "RO="
+for /f "tokens=1,* delims=:" %%a in ('type "%TEMP%\ddlog.txt" ^| find /i "Read-only"') do for /f "tokens=1" %%v in ("%%b") do if /i "%%v"=="Yes" set "RO=1"
+find /i "failed to clear disk attributes" "%TEMP%\dplog.txt" >nul && set "RO=1"
+find /i "not MBR formatted" "%TEMP%\dplog.txt" >nul && set "RO=1"
+find /i "No usable free extent" "%TEMP%\dplog.txt" >nul && set "RO=1"
+if defined RO set "MSG=The disk refuses to be written (the erase did not stick). Either a BIOS Hard Disk Password locks it (BIOS - Security - Password - Hard Disk Password: remove it), or the SSD has worn out and locked itself read-only - then replace the SSD."
 goto :fail
 :dpok
 

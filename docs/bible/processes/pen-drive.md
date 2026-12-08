@@ -192,7 +192,10 @@ Tailscale when the computer has it, because that's faster.
    If the disk won't prepare, it fixes what a used disk often has by itself (offline,
    read-only flag, a drive letter in use, slow to appear) and tries 3 times. If it still
    fails it shows diskpart's own message and a hint: a BIOS **Hard Disk Password**
-   (Security → Password) or a failing disk needs a person.
+   (Security → Password) or a failing disk needs a person. When the erase "succeeds"
+   but nothing sticks (old partitions still there, flags can't be cleared, disk
+   read-only), it says the disk refuses writes: remove the BIOS Hard Disk Password,
+   or the SSD has worn out into read-only mode and must be replaced.
 4. The laptop installs Windows from its own disk with DISM and bcdboot, then
    restarts.
 5. It signs in as **DB / 1234** by itself. It installs Chrome as the default
