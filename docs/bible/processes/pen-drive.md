@@ -29,7 +29,7 @@ sources:
   - apps/erp/lib/qc-agent/usb/firstlogon.ts
   - apps/erp/lib/qc-agent/usb/config-files.ts
   - apps/erp/app/q/usb-files/[name]/route.ts
-updated: 2026-12-06
+updated: 2026-12-08
 ---
 
 ## What this is
@@ -189,6 +189,10 @@ Tailscale when the computer has it, because that's faster.
    **Nothing is erased without that keypress.**
 3. It erases the internal disk and copies the chosen Windows to it (2–4 minutes),
    then beeps **"Remove the pen drive now"**. The stick can go to the next laptop.
+   If the disk won't prepare, it fixes what a used disk often has by itself (offline,
+   read-only flag, a drive letter in use, slow to appear) and tries 3 times. If it still
+   fails it shows diskpart's own message and a hint: a BIOS **Hard Disk Password**
+   (Security → Password) or a failing disk needs a person.
 4. The laptop installs Windows from its own disk with DISM and bcdboot, then
    restarts.
 5. It signs in as **DB / 1234** by itself. It installs Chrome as the default

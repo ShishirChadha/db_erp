@@ -126,18 +126,33 @@ if "!A!"=="2" if defined HAVE10 set "IMG=win10pro"
 if /i "!A!"=="N" ( echo   Cancelled - nothing was changed. Restarting. & ping -n 4 127.0.0.1 >nul & wpeutil reboot & exit /b )
 if not defined IMG goto :ask
 
-rem ---- letters for the new partitions, never the pen drive's own ----
-set "SL=S" & set "WL=W"
-if /i "%USB%"=="S:" set "SL=R"
-if /i "%USB%"=="W:" set "WL=V"
+rem ---- letters for the new partitions: free ones (not in diskpart's volume list,
+rem not visible to cmd), never the pen drive's own ----
+echo list volume> "%TEMP%\lv.txt"
+set "USED= %USB:~0,1% "
+for /f "tokens=3" %%a in ('diskpart /s "%TEMP%\lv.txt" ^| find "  Volume "') do set "USED=!USED! %%a "
+set "SL=" & set "WL="
+for %%l in (S R Q P O N M) do if not defined SL if "!USED: %%l =!"=="!USED!" if not exist %%l:\ set "SL=%%l"
+for %%l in (W V U T L K J) do if not defined WL if "!USED: %%l =!"=="!USED!" if not exist %%l:\ set "WL=%%l"
+if not defined SL set "SL=S"
+if not defined WL set "WL=W"
 
+rem ---- erase + partition. Fixes what a used laptop's disk often has by itself
+rem (offline, read-only flag, slow to appear) and tries 3 times. Same disk the
+rem person confirmed above; nothing else is touched. ----
 echo.
 echo   Preparing the disk...
+set /a TRY=0
+:dptry
+set /a TRY+=1
 if "!FW!"=="UEFI" goto :dpuefi
 > "%TEMP%\dp.txt" (
+  echo rescan
   echo select disk !TARGET!
+  echo online disk noerr
+  echo attributes disk clear readonly noerr
   echo clean
-  echo convert mbr
+  echo convert mbr noerr
   echo create partition primary size=500
   echo format quick fs=ntfs label=System
   echo active
@@ -150,9 +165,12 @@ if "!FW!"=="UEFI" goto :dpuefi
 goto :dprun
 :dpuefi
 > "%TEMP%\dp.txt" (
+  echo rescan
   echo select disk !TARGET!
+  echo online disk noerr
+  echo attributes disk clear readonly noerr
   echo clean
-  echo convert gpt
+  echo convert gpt noerr
   echo create partition efi size=260
   echo format quick fs=fat32 label=System
   echo assign letter=!SL!
@@ -163,8 +181,25 @@ goto :dprun
   echo exit
 )
 :dprun
-diskpart /s "%TEMP%\dp.txt" >nul
-if not exist !WL!:\ ( set "MSG=Could not prepare the disk (diskpart failed)." & goto :fail )
+diskpart /s "%TEMP%\dp.txt" > "%TEMP%\dplog.txt" 2>&1
+set /a WAITED=0
+:dpwait
+if exist !WL!:\ goto :dpok
+set /a WAITED+=1
+if !WAITED! LSS 5 ( ping -n 2 127.0.0.1 >nul & goto :dpwait )
+if !TRY! LSS 3 ( echo   The disk was not ready - trying again ^(!TRY! of 3^)... & ping -n 4 127.0.0.1 >nul & goto :dptry )
+echo.
+echo   What diskpart said:
+echo   -------------------
+type "%TEMP%\dplog.txt"
+echo.
+set "MSG=Could not prepare the disk (diskpart failed, 3 tries)."
+find /i "protect" "%TEMP%\dplog.txt" >nul && set "MSG=!MSG! The disk is locked read-only: in the BIOS remove the Hard Disk Password (Security - Password), then try again."
+find /i "denied" "%TEMP%\dplog.txt" >nul && set "MSG=!MSG! Access denied: check the BIOS for a Hard Disk Password (Security - Password)."
+find /i "I/O device" "%TEMP%\dplog.txt" >nul && set "MSG=!MSG! The disk is not responding: it may be failing - try another disk."
+find /i "cyclic" "%TEMP%\dplog.txt" >nul && set "MSG=!MSG! The disk has read errors: it is probably failing - replace it."
+goto :fail
+:dpok
 
 echo   Copying Windows and the setup files to the laptop ^(2-4 minutes^)...
 set "S=!WL!:\DBSetup"
