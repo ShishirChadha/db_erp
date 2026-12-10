@@ -15,7 +15,7 @@ sources:
   - apps/erp/app/api/qc-agent/**
   - apps/erp/lib/qc-agent/**
   - apps/erp/components/qc-agent/**
-updated: 2026-12-06
+updated: 2026-12-10
 ---
 
 ## What this is
@@ -324,6 +324,21 @@ installs ship one) is updated first with Edge's own updater, then opened with
 always printed. On the test page, Back/Next stay pinned to the bottom, and the
 keyboard test stops capturing keys once it's finished, so arrows / Tab / Space
 work again (handy when the touchpad can't scroll before its driver is in).
+
+## Chrome first, and the USB port count
+
+- **Chrome first (Windows, 2026-12-10).** On our own stock (not Troubleshoot, not
+  a pen drive's "just check"), the script checks for Google Chrome before
+  anything else and installs it when missing. It uses Google's own enterprise
+  installer, checks it's signed by Google, and deletes it afterwards. Chrome
+  itself stays, the same as on a pen-drive install. Without administrator, or
+  without internet, it says so and the test page opens in Edge. A pen-drive
+  install normally already put Chrome on from the stick, so nothing is downloaded.
+- **USB ports are counted by port, not by device.** A pen drive keeps the same
+  device ID in every port, so the script reads which port a device is in each time
+  it is plugged in. One pen drive moved through 3 ports counts as 3, and a pen
+  drive that was already plugged in at the start counts once it's moved to
+  another port.
 
 ## "Not connected" and reconnecting
 

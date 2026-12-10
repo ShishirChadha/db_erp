@@ -74,5 +74,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ code
     stress: row.options?.mode === 'troubleshoot' ? row.options?.stress === true : true,
     // Our own stock only: never a customer's (Troubleshoot) or a vendor's (check only) laptop.
     decrypt: row.options?.mode !== 'troubleshoot' && !row.options?.check_only,
+    // Same: Chrome is installed only on our own stock.
+    installChrome: row.options?.mode !== 'troubleshoot' && !row.options?.check_only,
   }))
 }

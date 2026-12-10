@@ -32,6 +32,8 @@ $HeatTest = __HEAT__
 $InstallDrivers = __DRIVERS__
 $Reconnect = __RECONNECT__
 $Decrypt = __DECRYPT__
+# Install Google Chrome first when it's missing (our own stock only).
+$InstallChrome = __CHROME__
 # 'qc' (our own stock) or 'troubleshoot' (a customer's computer: diagnose first,
 # change nothing until the technician presses Fix; no stress tests by default).
 $Mode = '__MODE__'
@@ -193,6 +195,38 @@ Q {
 }
 
 Add-Type -AssemblyName System.Windows.Forms
+
+# Chrome first (owner, 2026-12-10): the test page needs a current browser and a
+# fresh Windows only has an old Edge. Our own stock only, never a customer's or a
+# vendor's laptop. Google's own installer, signature-checked and deleted after;
+# Chrome itself stays, the same as a pen-drive install.
+if ($InstallChrome -and -not $Reconnect) {
+  $haveChrome = $false
+  foreach ($cr in @($env:ProgramFiles, [Environment]::GetEnvironmentVariable('ProgramFiles(x86)'), $env:LOCALAPPDATA)) {
+    if ($cr -and (Test-Path (Join-Path $cr 'Google\Chrome\Application\chrome.exe'))) { $haveChrome = $true }
+  }
+  Say ''
+  if ($haveChrome) { Say '  Google Chrome: installed.' Green }
+  elseif (-not $isAdmin) { Say '  Google Chrome is not installed, and installing it needs administrator. The test page opens in Edge.' Yellow }
+  else {
+    Say '  Google Chrome is not installed - installing it first (1-3 minutes)...'
+    $msiName = 'googlechromestandaloneenterprise64.msi'
+    if (-not [Environment]::Is64BitOperatingSystem) { $msiName = 'googlechromestandaloneenterprise.msi' }
+    $msi = Join-Path $env:TEMP ('dbchrome-' + $Code + '.msi')
+    $chromeOk = $false
+    try {
+      Invoke-WebRequest -Uri ('https://dl.google.com/dl/chrome/install/' + $msiName) -OutFile $msi -UseBasicParsing -ErrorAction Stop
+      $sig = Get-AuthenticodeSignature -FilePath $msi
+      if ("$($sig.Status)" -eq 'Valid' -and "$($sig.SignerCertificate.Subject)" -match 'Google') {
+        $mp = Start-Process -FilePath 'msiexec.exe' -ArgumentList ('/i "' + $msi + '" /qn /norestart') -Wait -PassThru
+        $chromeOk = ($mp.ExitCode -eq 0 -or $mp.ExitCode -eq 3010 -or $mp.ExitCode -eq 1638)
+      } else { Say '  The Chrome download is not signed by Google, so it was not installed.' Yellow }
+    } catch {}
+    Q { Remove-Item $msi -Force }
+    if ($chromeOk) { Say '  Google Chrome installed.' Green }
+    else { Say '  Could not install Chrome (no internet?). The test page opens in Edge instead.' Yellow }
+  }
+}
 
 # Battery straight from the battery driver (IOCTL_BATTERY_QUERY_INFORMATION):
 # the way Windows' own battery icon and BatteryInfoView read it, used when the
@@ -1510,10 +1544,20 @@ if (-not $Reconnect) {
 }
 
 function UsbNow {
-  @(Q { Get-CimInstance Win32_PnPEntity -Filter "DeviceID LIKE 'USB\\VID%'" } | Where-Object { $_.DeviceID -notmatch '&MI_' })
+  @(Q { Get-CimInstance Win32_PnPEntity -Filter "DeviceID LIKE 'USB\\VID%'" } | Where-Object { $_.DeviceID -notmatch '&MI_' -and $_.ConfigManagerErrorCode -ne 45 })
 }
+# Which port a device is in. A pen drive keeps the same ID (its serial) in every
+# port, so ports are told apart by this, never by the ID alone.
+function UsbPath($id) {
+  $lp = Q { (Get-PnpDeviceProperty -InstanceId $id -KeyName 'DEVPKEY_Device_LocationPaths').Data | Select-Object -First 1 }
+  if (-not $lp) { $lp = Q { (Get-PnpDeviceProperty -InstanceId $id -KeyName 'DEVPKEY_Device_LocationInfo').Data } }
+  if (-not $lp) { $lp = $id }
+  "$lp"
+}
+# What was plugged in at the start, by device AND port: the same pen drive moved
+# to another port counts as a new port.
 $baseline = @{}
-foreach ($u in (UsbNow)) { $baseline[$u.DeviceID] = $true }
+foreach ($u in (UsbNow)) { $baseline[$u.DeviceID + '|' + (UsbPath $u.DeviceID)] = $true }
 $paths = @{}
 $lastCommand = ''
 $lenJob = $null
@@ -1572,15 +1616,15 @@ try {
     $bgObj = Q { Get-Content $bgFile -Raw -ErrorAction Stop | ConvertFrom-Json }
 
     $usb = @()
+    $present = @{}
     foreach ($u in (UsbNow)) {
-      if ($baseline.ContainsKey($u.DeviceID)) { continue }
-      if (-not $paths.ContainsKey($u.DeviceID)) {
-        $lp = Q { (Get-PnpDeviceProperty -InstanceId $u.DeviceID -KeyName 'DEVPKEY_Device_LocationPaths').Data | Select-Object -First 1 }
-        if (-not $lp) { $lp = Q { (Get-PnpDeviceProperty -InstanceId $u.DeviceID -KeyName 'DEVPKEY_Device_LocationInfo').Data } }
-        $paths[$u.DeviceID] = "$lp"
-      }
+      $present[$u.DeviceID] = $true
+      if (-not $paths.ContainsKey($u.DeviceID)) { $paths[$u.DeviceID] = UsbPath $u.DeviceID }
+      if ($baseline.ContainsKey($u.DeviceID + '|' + $paths[$u.DeviceID])) { continue }
       $usb += [ordered]@{ id = $u.DeviceID; name = "$($u.Name)"; path = $paths[$u.DeviceID] }
     }
+    # Unplugged: forget its port, so plugging it into the next port is read again.
+    foreach ($k in @($paths.Keys)) { if (-not $present.ContainsKey($k)) { $paths.Remove($k) } }
     $ps = [System.Windows.Forms.SystemInformation]::PowerStatus
     $onAc = ("$($ps.PowerLineStatus)" -eq 'Online')
     $pct = [int]([double]$ps.BatteryLifePercent * 100)
@@ -1735,7 +1779,7 @@ else { Say 'Auto Check stopped on this laptop. If the ERP still needs it, run th
 }
 `
 
-export function buildAgentScript(opts: { base: string; code: string; heatTest: boolean; installDrivers?: boolean; reconnect?: boolean; mode?: 'qc' | 'troubleshoot'; stress?: boolean; decrypt?: boolean }): string {
+export function buildAgentScript(opts: { base: string; code: string; heatTest: boolean; installDrivers?: boolean; reconnect?: boolean; mode?: 'qc' | 'troubleshoot'; stress?: boolean; decrypt?: boolean; installChrome?: boolean }): string {
   const safeBase = opts.base.replace(/'/g, '')
   return SCRIPT
     .replace('__BASE__', safeBase)
@@ -1744,6 +1788,7 @@ export function buildAgentScript(opts: { base: string; code: string; heatTest: b
     .replace('__DRIVERS__', opts.installDrivers ? '$true' : '$false')
     .replace('__RECONNECT__', opts.reconnect ? '$true' : '$false')
     .replace('__DECRYPT__', opts.decrypt ? '$true' : '$false')
+    .replace('__CHROME__', opts.installChrome ? '$true' : '$false')
     .replace('__MODE__', opts.mode === 'troubleshoot' ? 'troubleshoot' : 'qc')
     .replace('__STRESS__', opts.stress === false ? '$false' : '$true')
     // Once saved in the ERP: remove what Auto Check / the pen drive left (lib/qc-agent/cleanup.ts).
