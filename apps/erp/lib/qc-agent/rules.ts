@@ -307,6 +307,30 @@ function heat(def: CheckDef, bg: BackgroundResults | null, options: SessionOptio
   return v(def, 'pass', summary)
 }
 
+// Windows logs ONE unexpected shutdown twice: Kernel-Power 41 and EventLog 6008,
+// seconds apart. Count events within 2 minutes of each other as one. Times are the
+// laptop's own clock ("2026-12-09T17:29:16"), returned oldest first.
+function unexpectedShutdowns(events: { time?: string }[]): string[] {
+  const times = events.map((e) => e.time || '').filter(Boolean).sort()
+  const ms = (t: string) => Date.parse(t.slice(0, 19) + 'Z')
+  const out: string[] = []
+  for (const t of times) {
+    const last = out[out.length - 1]
+    if (last && Math.abs(ms(t) - ms(last)) <= 120_000) continue
+    out.push(t)
+  }
+  return out.length ? out : events.map(() => '')
+}
+
+/** "9 Dec 5:29 pm" from the laptop's own clock string, no time-zone shift. */
+function shortWhen(t: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(t)
+  if (!m) return 'time unknown'
+  const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m[2]) - 1]
+  const h = Number(m[4])
+  return `${Number(m[3])} ${mon} ${h % 12 || 12}:${m[5]} ${h < 12 ? 'am' : 'pm'}`
+}
+
 function stability(def: CheckDef, r: HardwareReport): Verdict {
   const ev = r.events || []
   const whea = ev.filter((e) => /whea/i.test(e.provider || ''))
@@ -314,7 +338,17 @@ function stability(def: CheckDef, r: HardwareReport): Verdict {
   const power = ev.filter((e) => (e.id === 41 && /kernel-power/i.test(e.provider || '')) || (e.id === 6008 && /eventlog/i.test(e.provider || '')))
   if (whea.length) return v(def, 'fail', `${whea.length} hardware error(s) reported by the CPU/chipset (WHEA). Usually RAM, CPU or board trouble.`, true)
   if (bugcheck.length) return v(def, 'warn', `${bugcheck.length} blue-screen crash(es) since install. OK only if caused by a driver during setup.`)
-  if (power.length) return v(def, 'warn', `${power.length} unexpected shutdown(s). Fine if you forced it off during setup; otherwise suspect power or heat.`)
+  if (power.length) {
+    const offs = unexpectedShutdowns(power)
+    const installDay = (r.os?.install_date || '').slice(0, 10)
+    const onInstallDay = !!installDay && offs.every((t) => t.slice(0, 10) === installDay)
+    const when = offs.slice(0, 3).map(shortWhen).join(', ') + (offs.length > 3 ? '…' : '')
+    const what = offs.length === 1 ? '1 unexpected shutdown' : `${offs.length} unexpected shutdowns`
+    if (onInstallDay) {
+      return v(def, 'warn', `${what} (${when}), on the day Windows was installed: usually forced off during setup, or the battery running flat while unplugged. Fine if so; otherwise suspect power or heat.`)
+    }
+    return v(def, 'warn', `${what} (${when}). Fine if it was forced off or the battery ran flat; otherwise suspect power or heat.`)
+  }
   return v(def, 'pass', 'No crashes, unexpected shutdowns or hardware errors since install.')
 }
 

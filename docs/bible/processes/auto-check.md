@@ -339,6 +339,11 @@ work again (handy when the touchpad can't scroll before its driver is in).
   it is plugged in. One pen drive moved through 3 ports counts as 3, and a pen
   drive that was already plugged in at the start counts once it's moved to
   another port.
+- **Unexpected shutdowns are counted once each.** Windows logs one sudden power-off
+  twice (Kernel-Power 41 and EventLog 6008, seconds apart), so events within
+  2 minutes count as one. The note gives the date and time, and says when it was
+  on the day Windows was installed (usually forced off during setup, or a weak
+  battery running flat). It stays a warning for a person to answer.
 
 ## "Not connected" and reconnecting
 
