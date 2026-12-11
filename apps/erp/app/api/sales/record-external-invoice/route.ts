@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase/service'
 import { getSessionUser, isOwner } from '@/lib/auth/session'
 import { resolveEntityKey, getInvoicingMode, createInvoiceFromSales, appendSalesToInvoice } from '@/lib/invoice-finalize'
 import { logAuditEvent } from '@/lib/audit-log'
+import { paymentAccountSplitsBySaleId } from '@/lib/sale-payment-dates'
 
 // ---------- POST: record a Zoho (external) invoice number against one or more sales ----------
 // The transition-mode counterpart to /finalize: while an entity is issuing invoices in
@@ -106,6 +107,27 @@ export async function POST(req: NextRequest) {
     })
   }
 
+  // GST is only on what was actually paid into this entity. A single sale whose
+  // payment was split (part Digitalbluez, part Techtenth/Cash) is invoiced for just
+  // this entity's share -- the same rule /finalize applies via invoice_amount, and
+  // what Zoho bills. A combined (multi-sale) invoice is left at full value.
+  let amountOverride: number | undefined
+  if (sales.length === 1) {
+    const sale = sales[0]
+    if (body.invoice_amount !== undefined) {
+      const amt = Number(body.invoice_amount)
+      if (!Number.isFinite(amt) || amt <= 0 || amt > Number(sale.sale_total) + 0.01) {
+        return NextResponse.json({ error: `Invoice amount must be between 0 and ₹${Number(sale.sale_total).toFixed(2)}.` }, { status: 400 })
+      }
+      amountOverride = amt
+    } else {
+      const parts = (await paymentAccountSplitsBySaleId([sale.id])).get(sale.id) ?? []
+      const mine = parts.filter((p) => resolveEntityKey(p.payment_account) === entityKey).reduce((a, p) => a + p.amount, 0)
+      const elsewhere = parts.filter((p) => resolveEntityKey(p.payment_account) !== entityKey).reduce((a, p) => a + p.amount, 0)
+      if (elsewhere > 0 && mine > 0 && mine < Number(sale.sale_total) - 0.01) amountOverride = mine
+    }
+  }
+
   const result = await createInvoiceFromSales({
     sales,
     entityKey,
@@ -115,6 +137,7 @@ export async function POST(req: NextRequest) {
     attachmentUrls,
     invoiceNumber, // recorded verbatim -- no minting, counter untouched
     placeOfSupplyOverride: placeOfSupply,
+    amountOverride,
   })
 
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status })
@@ -126,7 +149,7 @@ export async function POST(req: NextRequest) {
     tableName: 'invoices',
     recordId: result.invoice_id || null,
     recordLabel: result.invoice_number || invoiceNumber,
-    metadata: { sale_ids: saleIds },
+    metadata: { sale_ids: saleIds, ...(amountOverride != null ? { invoiced_amount: amountOverride } : {}) },
   })
 
   return NextResponse.json({ success: true, invoice_id: result.invoice_id, invoice_number: result.invoice_number, sale_count: sales.length })
