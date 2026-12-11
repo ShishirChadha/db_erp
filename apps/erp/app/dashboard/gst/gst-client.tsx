@@ -1195,7 +1195,7 @@ function recordHref(r: ExceptionRow): string | null {
   switch (r.record_type) {
     case 'invoice': return `/dashboard/invoices/${r.record_id}`
     case 'sale': return '/dashboard/sales'
-    case 'customer': return '/dashboard/customers'
+    case 'customer': return `/dashboard/customers?q=${encodeURIComponent(r.record_label ?? '')}&open=${r.record_id}`
     case 'sku': return '/dashboard/sku-master'
     default: return null
   }

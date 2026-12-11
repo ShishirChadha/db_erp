@@ -238,6 +238,8 @@ function CustomersPage() {
   const PAGE_SIZE = useListPageSize();
   // Which customer is open in the right-hand detail pane.
   const [activeCustomerId, setActiveCustomerId] = useState<string | null>(null);
+  // ?open=<id> (from a link elsewhere, e.g. a GST check) opens that customer straight away.
+  const [openId] = useUrlState("open", "");
   const isDesktop = useIsDesktopViewport();
   const { width: listPaneWidth, handleMouseDown: handlePaneResize } = useResizablePaneWidth("customers-list-pane-width");
 
@@ -312,10 +314,12 @@ function CustomersPage() {
       // selected yet, or the previously active customer fell off this
       // page/filter, so re-fetching after an edit doesn't yank focus away
       // from what the user is currently looking at (matches Sales Ledger).
-      setActiveCustomerId((prev) => (prev && rows.some((c) => c.id === prev)) ? prev : (isDesktop ? (rows[0]?.id ?? null) : null));
+      setActiveCustomerId((prev) => (prev && rows.some((c) => c.id === prev)) ? prev
+        : (openId && rows.some((c) => c.id === openId)) ? openId
+        : (isDesktop ? (rows[0]?.id ?? null) : null));
     }
     setLoading(false);
-  }, [showDeleted, searchTerm, typeFilter, nameFilter, webFilter, sortField, sortOrder, page, PAGE_SIZE, supabase]);
+  }, [showDeleted, searchTerm, typeFilter, nameFilter, webFilter, sortField, sortOrder, page, PAGE_SIZE, supabase, openId]);
 
   // Any filter change invalidates the current page's meaning -- reset to page 1.
   // Done during render (React's supported "adjust state while rendering"
