@@ -12,7 +12,7 @@ sources:
   - apps/erp/app/api/sku-master/route.ts
   - apps/erp/app/api/sku-master/[id]/route.ts
   - apps/erp/app/dashboard/sku-master/page.tsx
-updated: 2026-09-16
+updated: 2026-12-11
 ---
 
 ## What this is
@@ -73,7 +73,9 @@ catalog-wide one.
    template once every placeholder spec is filled (e.g.
    `{brand}`/`{model}`) — shown as a live preview, and always editable by
    hand before saving.
-5. **Description** auto-generates by joining the filled spec values, and
+5. **Description** auto-generates by joining the filled spec values, with
+   the unit from the field's label added to numbers (`Capacity (GB)` → `16GB`,
+   `(inches)` → `14"`) so a search for "16GB" finds it, and
    switches to fully manual once you type in it yourself
    (`descManuallyEdited`).
 6. Optionally set **HSN Code**.

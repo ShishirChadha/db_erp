@@ -138,7 +138,12 @@ export function SkuFormModal({
       if (value !== undefined && value !== '' && value !== null) {
         let displayVal = value
         if (typeof value === 'boolean') displayVal = value ? 'Yes' : 'No'
-        else if (typeof value === 'number') displayVal = value.toString()
+        else if (typeof value === 'number' || /^\d+(\.\d+)?$/.test(String(value))) {
+          // Carry the unit from the label ("Capacity (GB)" -> "16GB") so the
+          // description is searchable the way staff type it ("16GB").
+          const unit = /\(([A-Za-z]+)\)\s*$/.exec(field.label || '')?.[1]
+          displayVal = `${value}${unit === 'inches' ? '"' : unit || ''}`
+        }
         parts.push(displayVal)
       }
     })
