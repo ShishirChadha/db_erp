@@ -12,7 +12,8 @@ sources:
   - apps/erp/components/StockView.tsx
   - apps/erp/app/api/purchase-orders/route.ts
   - apps/erp/app/api/purchase-orders/from-intake/route.ts
-updated: 2026-11-24
+  - apps/erp/components/LineReorder.tsx
+updated: 2026-12-13
 ---
 
 ## What this is
@@ -57,7 +58,10 @@ to Purchase Orders at all.
    the Line Total field auto-computes forward from these, and editing Line
    Total directly back-solves the unit price (never the reverse when
    quantity/price/GST% themselves change — see the code comment in
-   `lib/po-gst-calc.ts`). Add as many line items as needed.
+   `lib/po-gst-calc.ts`). Add as many line items as needed. **Reorder** the
+   added lines by dragging the grip (⋮⋮) in the # column (the same control as
+   the Quotation/PI and Invoice forms, `components/LineReorder.tsx`); the order
+   on Review is the order saved (`line_item_number` 1..n).
 4. **Step 3 (Review):** confirm vendor, date, items, and grand total, then
    **Create Purchase Order**. The PO is created with `po_status = 'draft'`.
 5. From here, the PO must be **submitted**, then **received** (goods entered

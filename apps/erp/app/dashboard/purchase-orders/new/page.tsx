@@ -8,6 +8,8 @@ import RequireOwner from '@/components/RequireOwner'
 import { SkuFormModal } from '@/components/SkuFormModal'
 import { useAsyncAction } from '@/lib/useAsyncAction'
 import { computeFromUnitPrice, computeFromLineTotal } from '@/lib/po-gst-calc'
+import { cn } from '@/lib/utils'
+import { useLineReorder, LineGrip, lineDropRowClass } from '@/components/LineReorder'
 
 interface Vendor {
   id: string
@@ -176,6 +178,14 @@ function NewPurchaseOrderPage() {
   const removeItem = (index: number) => {
     setItems(prev => prev.filter((_, i) => i !== index))
   }
+  // Drag the grip to reorder lines (components/LineReorder.tsx). The order sent
+  // is the order saved: the API numbers lines 1..n (line_item_number).
+  const { listRef: itemsBodyRef, ...reorder } = useLineReorder<HTMLTableSectionElement>((from, to) => setItems(prev => {
+    const next = [...prev]
+    const [moved] = next.splice(from, 1)
+    next.splice(to, 0, moved)
+    return next
+  }))
 
   // PO totals
   const poTotals = useMemo(() => {
@@ -382,6 +392,7 @@ function NewPurchaseOrderPage() {
               <table className="min-w-full border text-sm">
                 <thead>
                   <tr className="bg-muted">
+                    <th className="border p-2 w-8 text-center">#</th>
                     <th className="border p-2 text-left">SKU</th>
                     <th className="border p-2 text-left">Specs</th>
                     <th className="border p-2 text-left">HSN</th>
@@ -392,7 +403,7 @@ function NewPurchaseOrderPage() {
                     <th className="border p-2 text-center">Action</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody ref={itemsBodyRef}>
                   {items.map((item, idx) => {
                     // Build a compact specs summary
                     const specsSummary = [
@@ -404,7 +415,13 @@ function NewPurchaseOrderPage() {
                     ].filter(Boolean).join(', ') || '—'
 
                     return (
-                      <tr key={idx} className="hover:bg-muted">
+                      <tr key={idx} data-line-row className={cn('hover:bg-muted', reorder.dragFrom === idx && 'opacity-50', lineDropRowClass(reorder, idx, items.length))}>
+                        <td className="border p-2 text-center text-muted-foreground">
+                          <div className="flex items-center justify-center gap-1">
+                            <LineGrip reorder={reorder} index={idx} count={items.length} />
+                            <span className="tabular-nums">{idx + 1}</span>
+                          </div>
+                        </td>
                         <td className="border p-2">
                           <div className="font-medium">{item.sku_full_code}</div>
                           <div className="text-xs text-muted-foreground">{item.description}</div>
@@ -455,6 +472,7 @@ function NewPurchaseOrderPage() {
           <table className="min-w-full border mb-4 text-sm">
             <thead>
               <tr className="bg-muted">
+                <th className="border p-2 w-8 text-center">#</th>
                 <th className="border p-2 text-left">SKU</th>
                 <th className="border p-2 text-left">Specs</th>
                 <th className="border p-2 text-left">HSN</th>
@@ -476,6 +494,7 @@ function NewPurchaseOrderPage() {
 
                 return (
                   <tr key={idx}>
+                    <td className="border p-2 text-center text-muted-foreground tabular-nums">{idx + 1}</td>
                     <td className="border p-2">
                       <div className="font-medium">{item.sku_full_code}</div>
                       <div className="text-xs text-muted-foreground">{item.description}</div>

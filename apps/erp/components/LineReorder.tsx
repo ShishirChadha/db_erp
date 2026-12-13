@@ -13,6 +13,8 @@ import { GripVertical } from 'lucide-react'
 // Usage: `const { listRef, ...reorder } = useLineReorder(move)`; put
 // `ref={listRef}` on the element wrapping the rows, `data-line-row`
 // on each row (with `relative`), and render <LineDropMarkers> + <LineGrip> in it.
+// In a table: `useLineReorder<HTMLTableSectionElement>` with the ref on <tbody>,
+// `data-line-row` + `lineDropRowClass()` on each <tr>, the grip in a cell.
 // `onMove(from, to)` gets final indexes, the same contract as react-hook-form's
 // useFieldArray `move`.
 
@@ -25,12 +27,13 @@ function scrollParentOf(el: HTMLElement | null): HTMLElement | null {
   return document.scrollingElement as HTMLElement | null
 }
 
-export function useLineReorder(onMove: (from: number, to: number) => void) {
+// T: the element wrapping the rows -- a <div> for the grid forms, a <tbody> for tables.
+export function useLineReorder<T extends HTMLElement = HTMLDivElement>(onMove: (from: number, to: number) => void) {
   const [dragFrom, setDragFrom] = useState<number | null>(null)
   // The gap the row would drop into: 0..rowCount (before row i, or after the last).
   const [dropGap, setDropGap] = useState<number | null>(null)
   const dropGapRef = useRef<number | null>(null)
-  const listRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<T>(null)
   const onMoveRef = useRef(onMove)
   useEffect(() => { onMoveRef.current = onMove })
 
@@ -106,7 +109,7 @@ export function useLineReorder(onMove: (from: number, to: number) => void) {
 }
 
 // What the grip/markers need -- everything but the list ref, which goes on the wrapper.
-export type LineReorder = Omit<ReturnType<typeof useLineReorder>, 'listRef'>
+export type LineReorder = Omit<ReturnType<typeof useLineReorder<HTMLElement>>, 'listRef'>
 
 // The drop-position line(s) for row `index` (above it; below it too on the last row).
 export function LineDropMarkers({ reorder, index, count }: { reorder: LineReorder; index: number; count: number }) {
@@ -116,6 +119,14 @@ export function LineDropMarkers({ reorder, index, count }: { reorder: LineReorde
       {index === count - 1 && reorder.showDropLine(count) && <div className="pointer-events-none absolute inset-x-0 -bottom-px h-0.5 bg-primary" />}
     </>
   )
+}
+
+// Table rows can't hold the absolutely-positioned markers above, so a <tr>
+// shows the drop position as a thick top (or, on the last row, bottom) border.
+export function lineDropRowClass(reorder: LineReorder, index: number, count: number): string {
+  if (reorder.showDropLine(index)) return '[&>td]:border-t-2 [&>td]:border-t-primary'
+  if (index === count - 1 && reorder.showDropLine(count)) return '[&>td]:border-b-2 [&>td]:border-b-primary'
+  return ''
 }
 
 // The ⋮⋮ handle. Hidden when there's only one line.

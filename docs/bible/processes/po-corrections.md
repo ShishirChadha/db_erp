@@ -9,10 +9,11 @@ keywords: [edit po, correct po, wrong quantity, wrong price, wrong gst, wrong ve
 sources:
   - apps/erp/app/api/purchase-orders/[id]/route.ts
   - apps/erp/app/api/purchase-orders/[id]/items/[itemId]/route.ts
+  - apps/erp/app/api/purchase-orders/[id]/items/order/route.ts
   - apps/erp/components/EditPoItemDialog.tsx
   - apps/erp/components/EditPoVendorDialog.tsx
   - apps/erp/lib/po-gst-calc.ts
-updated: 2026-11-17
+updated: 2026-12-13
 ---
 
 ## What this is
@@ -86,6 +87,18 @@ goods are still in stock; only the paperwork was wrong.
   correction* — it writes a negative `adjustment` and reduces stock.
 - Attaching an accessory also wrote its cost onto `sku_master.base_cost`;
   removing the line doesn't restore the earlier value.
+
+## Reordering lines
+
+On a PO's page (owner, any status but cancelled) drag the grip (⋮⋮) in the
+**Item #** column to move a line. The new order shows at once and is saved by
+`PUT /api/purchase-orders/[id]/items/order` (`{ item_ids }`), which only
+renumbers `line_item_number` 1..n — the line rows, and the units and receipts
+tied to them by id, are untouched, so this is safe on a submitted, received or
+invoiced PO. The list must be exactly the PO's current lines (a stale page gets
+409 and the page reloads). Audited as "Line items reordered". The Purchase
+Invoice view reads the same live numbering, so it follows the new order; lines
+added later still go to the end (max + 1).
 
 ## Price/GST correction — propagates to every copy
 

@@ -7,6 +7,8 @@ import { apiFetch } from '@/lib/api-client'
 import RequireOwner from '@/components/RequireOwner'
 import { useAsyncAction } from '@/lib/useAsyncAction'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
+import { useLineReorder, LineGrip, lineDropRowClass } from '@/components/LineReorder'
 
 // Each of these only renders behind a click (gated by a state flag) -- code-split
 // out of the initial bundle rather than shipped unconditionally.
@@ -119,6 +121,26 @@ export function PODetailPage({ poId: poIdProp, embedded, onDeleted }: { poId?: s
     fetchPO()
     loadPayments()
   }, [poId])
+
+  // Drag the grip to reorder lines: shown at once, then saved by renumbering
+  // line_item_number only (PUT /items/order) -- the line rows themselves, and the
+  // units/receipts tied to them, are untouched. On failure the PO is reloaded.
+  const { listRef: itemsBodyRef, ...reorder } = useLineReorder<HTMLTableSectionElement>((from, to) => {
+    if (!po) return
+    const next = [...po.items]
+    const [moved] = next.splice(from, 1)
+    next.splice(to, 0, moved)
+    setPo({ ...po, items: next.map((it, i) => ({ ...it, line_item_number: i + 1 })) })
+    apiFetch(`/api/purchase-orders/${poId}/items/order`, { method: 'PUT', body: JSON.stringify({ item_ids: next.map((it) => it.id) }) })
+      .then(async (res) => {
+        if (res.ok) return
+        const e = await res.json().catch(() => ({}))
+        alert(e.error || 'Could not save the new line order.')
+        fetchPO()
+      })
+      .catch(() => { alert('Could not save the new line order.'); fetchPO() })
+  })
+  const canReorder = po?.po_status !== 'cancelled'
 
   const deletePayment = async (paymentId: string) => {
     if (!confirm('Remove this payment entry?')) return
@@ -328,7 +350,7 @@ export function PODetailPage({ poId: poIdProp, embedded, onDeleted }: { poId?: s
       <table className="min-w-full text-sm">
         <thead>
           <tr>
-            <th className="border p-2">Item #</th>
+            <th className="border p-2" title={canReorder ? 'Drag the grip to reorder lines' : undefined}>Item #</th>
             <th className="border p-2">SKU</th>
             <th className="border p-2">Specs</th>
             <th className="border p-2">HSN</th>
@@ -341,8 +363,8 @@ export function PODetailPage({ poId: poIdProp, embedded, onDeleted }: { poId?: s
             {po.po_status !== 'cancelled' && <th className="border p-2">Edit</th>}
           </tr>
         </thead>
-        <tbody>
-          {(po.items || []).map(item => {
+        <tbody ref={itemsBodyRef}>
+          {(po.items || []).map((item, idx) => {
             // Build specs summary
             const specsSummary = [
               item.sku_brand,
@@ -353,8 +375,13 @@ export function PODetailPage({ poId: poIdProp, embedded, onDeleted }: { poId?: s
             ].filter(Boolean).join(', ') || '—'
 
             return (
-              <tr key={item.id}>
-                <td className="border p-2">{item.line_item_number}</td>
+              <tr key={item.id} data-line-row className={cn(reorder.dragFrom === idx && 'opacity-50', lineDropRowClass(reorder, idx, po.items.length))}>
+                <td className="border p-2">
+                  <div className="flex items-center gap-1">
+                    {canReorder && <LineGrip reorder={reorder} index={idx} count={po.items.length} />}
+                    <span className="tabular-nums">{item.line_item_number}</span>
+                  </div>
+                </td>
                 <td className="border p-2">
                   <div className="font-medium">{item.sku_code || `${item.base_sku_code}-${String(item.variant_number).padStart(3, '0')}`}</div>
                   <div className="text-xs text-muted-foreground">{item.sku_description}</div>
