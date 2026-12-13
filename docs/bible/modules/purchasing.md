@@ -9,7 +9,7 @@ sources:
   - apps/erp/app/api/purchase-orders/**
   - apps/erp/app/api/purchase-invoices/**
   - apps/erp/lib/purchase-utils.ts
-updated: 2026-12-04
+updated: 2026-12-13
 ---
 
 ## What this covers
@@ -41,7 +41,9 @@ a legacy pipeline kept read-visible for historical data, not the active flow.
   See **attach-units-to-po**.
 - **Correcting a PO after creation** (wrong quantity/price/GST/vendor/HSN,
   or a unit that landed on the wrong PO entirely via `move-unit`) — see
-  **po-corrections**.
+  **po-corrections**. Line order is `line_item_number`: drag the grip on the
+  New PO wizard or a PO's page to reorder (the PO page saves through
+  `PUT /api/purchase-orders/[id]/items/order`, renumbering only).
 - **Purchase Invoice** — the vendor's actual bill, stored as an `invoices` row
   with `invoice_type = 'purchase'` and a single `po_id`: **one Purchase Invoice
   per PO** (`POST /api/purchase-invoices` returns 409 for a second one), and
