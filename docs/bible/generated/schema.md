@@ -1042,7 +1042,7 @@ Row-per-action audit trail across every module -- distinct from the unrelated ac
 
 Short WhatsApp links to a PI/quotation PDF (digitalbluez.com/d/<code>). Service role only.
 
-~8 rows (estimate)
+~14 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1057,6 +1057,7 @@ Short WhatsApp links to a PI/quotation PDF (digitalbluez.com/d/<code>). Service 
 | created_at | timestamp with time zone | no | `now()` |  |  |
 | customer_id | uuid | yes |  | FK -> customers.id |  |
 | invoice_id | uuid | yes |  | FK -> invoices.id |  |
+| po_id | uuid | yes |  | FK -> purchase_orders.id |  |
 
 ## driver_library
 

@@ -9,12 +9,15 @@ import { useAsyncAction } from '@/lib/useAsyncAction'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useLineReorder, LineGrip, lineDropRowClass } from '@/components/LineReorder'
+import { downloadPdfFromResponse, previewablePdfUrl } from '@/lib/download-pdf'
+import { Eye, FileText, MessageCircle, X } from 'lucide-react'
 
 // Each of these only renders behind a click (gated by a state flag) -- code-split
 // out of the initial bundle rather than shipped unconditionally.
 const EditPoItemDialog = dynamic(() => import('@/components/EditPoItemDialog').then(m => m.EditPoItemDialog), { ssr: false })
 const EditPoVendorDialog = dynamic(() => import('@/components/EditPoVendorDialog').then(m => m.EditPoVendorDialog), { ssr: false })
 const AttachUnitsDialog = dynamic(() => import('@/components/AttachUnitsDialog').then(m => m.AttachUnitsDialog), { ssr: false })
+const PdfPreviewDialog = dynamic(() => import('@/components/PdfPreviewDialog'), { ssr: false })
 const MoveUnitDialog = dynamic(() => import('@/components/MoveUnitDialog').then(m => m.MoveUnitDialog), { ssr: false })
 const AddVendorPaymentDialog = dynamic(() => import('@/components/AddVendorPaymentDialog').then(m => m.AddVendorPaymentDialog), { ssr: false })
 
@@ -141,6 +144,32 @@ export function PODetailPage({ poId: poIdProp, embedded, onDeleted }: { poId?: s
       .catch(() => { alert('Could not save the new line order.'); fetchPO() })
   })
   const canReorder = po?.po_status !== 'cancelled'
+
+  // PDF for the vendor (Preview / Download) and WhatsApp: the server makes the PDF
+  // + a 30-day digitalbluez.com/d/<code> link and hands back wa.me links that
+  // pre-fill the message to the vendor's mobile (same as invoices/PIs). Nothing is
+  // sent until someone presses send in WhatsApp.
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const pdfName = () => `PO_${(po?.po_number || 'PO').replace(/\//g, '-')}.pdf`
+  const { run: previewPdf, pending: previewing } = useAsyncAction(async () => {
+    const res = await apiFetch(`/api/purchase-orders/${poId}/pdf`)
+    if (!res.ok) { alert('Could not make the PDF.'); return }
+    setPreviewUrl(await previewablePdfUrl(res, pdfName()))
+  })
+  const { run: downloadPdf, pending: downloading } = useAsyncAction(async () => {
+    const res = await apiFetch(`/api/purchase-orders/${poId}/pdf`)
+    if (!res.ok) { alert('Could not make the PDF.'); return }
+    await downloadPdfFromResponse(res, pdfName())
+  })
+  const [share, setShare] = useState<{ whatsapp_to_vendor: string | null; whatsapp_pick_chat: string; pdf_url: string; vendor_name: string | null; vendor_phone: string | null } | null>(null)
+  const [copied, setCopied] = useState(false)
+  const { run: shareWhatsApp, pending: sharing } = useAsyncAction(async () => {
+    setCopied(false)
+    const res = await apiFetch(`/api/purchase-orders/${poId}/share`, { method: 'POST' })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) { alert(data.error || 'Could not create the WhatsApp link.'); return }
+    setShare(data)
+  })
 
   const deletePayment = async (paymentId: string) => {
     if (!confirm('Remove this payment entry?')) return
@@ -308,12 +337,48 @@ export function PODetailPage({ poId: poIdProp, embedded, onDeleted }: { poId?: s
           ← Back to Purchase Orders
         </button>
       )}
-      <div className="flex justify-between items-center mb-4">
-        <h1 className="text-2xl font-bold">{po.po_number}</h1>
-        <span className={`px-2 py-1 rounded text-primary-foreground capitalize ${po.po_status === 'draft' ? 'bg-muted-foreground' : 'bg-success'}`}>
-          {(po.po_status || '').replace('_', ' ')}
-        </span>
+      <div className="flex flex-wrap justify-between items-center gap-2 mb-4">
+        <div className="flex items-center gap-3">
+          <h1 className="text-2xl font-bold">{po.po_number}</h1>
+          <span className={`px-2 py-1 rounded text-primary-foreground capitalize ${po.po_status === 'draft' ? 'bg-muted-foreground' : 'bg-success'}`}>
+            {(po.po_status || '').replace('_', ' ')}
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" onClick={() => previewPdf()} loading={previewing}>
+            <Eye className="mr-1.5 h-4 w-4" /> Preview
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => downloadPdf()} loading={downloading}>
+            <FileText className="mr-1.5 h-4 w-4" /> Download PDF
+          </Button>
+          <Button variant="outline" size="sm" onClick={() => shareWhatsApp()} loading={sharing} title="Send this PO to the vendor on WhatsApp">
+            <MessageCircle className="mr-1.5 h-4 w-4 text-success" /> WhatsApp
+          </Button>
+        </div>
       </div>
+
+      {share && (
+        <div className="mb-4 rounded-md border border-success/40 bg-success/5 p-3 text-sm flex flex-wrap items-center gap-2">
+          <MessageCircle className="h-4 w-4 text-success shrink-0" />
+          {share.whatsapp_to_vendor ? (
+            <a href={share.whatsapp_to_vendor} target="_blank" rel="noopener noreferrer"
+              className="inline-flex items-center rounded-md bg-success text-success-foreground px-3 py-1.5 text-sm font-medium hover:opacity-90">
+              Send to {share.vendor_name || 'vendor'}{share.vendor_phone ? ` (${share.vendor_phone})` : ''}
+            </a>
+          ) : (
+            <span className="text-muted-foreground">No valid mobile number for this vendor —</span>
+          )}
+          <a href={share.whatsapp_pick_chat} target="_blank" rel="noopener noreferrer" className="underline">Choose chat</a>
+          <button type="button" className="underline"
+            onClick={() => { navigator.clipboard?.writeText(share.pdf_url).then(() => setCopied(true)).catch(() => {}) }}>
+            {copied ? 'Link copied' : 'Copy link'}
+          </button>
+          <span className="text-xs text-muted-foreground">Link works for 30 days.</span>
+          <button type="button" onClick={() => setShare(null)} className="ml-auto text-muted-foreground hover:text-foreground" title="Close">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-4 mb-4 bg-card p-4 shadow rounded">
         <div>
@@ -652,6 +717,9 @@ export function PODetailPage({ poId: poIdProp, embedded, onDeleted }: { poId?: s
             fetchPO()
           }}
         />
+      )}
+      {previewUrl && (
+        <PdfPreviewDialog url={previewUrl} title={`Purchase Order ${po.po_number}`} onClose={() => { URL.revokeObjectURL(previewUrl); setPreviewUrl(null) }} />
       )}
     </div>
   )

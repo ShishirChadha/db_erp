@@ -13,6 +13,9 @@ sources:
   - apps/erp/app/api/purchase-orders/route.ts
   - apps/erp/app/api/purchase-orders/from-intake/route.ts
   - apps/erp/components/LineReorder.tsx
+  - apps/erp/lib/documents/renderPurchaseOrderPdf.ts
+  - apps/erp/app/api/purchase-orders/[id]/pdf/route.ts
+  - apps/erp/app/api/purchase-orders/[id]/share/route.ts
 updated: 2026-12-13
 ---
 
@@ -68,6 +71,26 @@ to Purchase Orders at all.
    against it, serial-by-serial for serialized items or a running quantity
    for accessory lines) before an invoice can be raised against it — see
    **receive-stock** and **create-a-purchase-invoice**.
+
+## Sending the PO to the vendor
+
+A PO's page has **Preview**, **Download PDF** and **WhatsApp** (owner or
+manager, the same gate as viewing a PO, since the PDF carries prices and the
+vendor). The PDF (`lib/documents/renderPurchaseOrderPdf.ts`,
+`GET /api/purchase-orders/[id]/pdf`) uses the boxed invoice layout: the buying
+entity's letterhead (Techtenth for a Techtenth purchase, otherwise
+Digitalbluez), PO #/date/expected delivery (and the vendor's invoice # once
+recorded), **Vendor | Deliver To** (the PO's delivery location, else the
+buyer's address), the lines in `line_item_number` order with SKU, description
+and the received units' serial numbers, HSN (from the SKU), qty, rate before
+GST, GST % and tax, then totals, remarks, terms and signature. The tax head is
+the stored CGST/SGST/IGST split, or, when a line only has `gst_amount`, IGST vs
+CGST+SGST from the vendor's state (GSTIN prefix, else state code) against the
+buyer's. **WhatsApp** (`POST /api/purchase-orders/[id]/share`,
+`sharePurchaseOrder()`) makes the same 30-day `digitalbluez.com/d/<code>` link
+as invoices/PIs (`document_share_links.po_id`) and offers **Send to <vendor>
+(<phone>)** — the vendor's phone, else alt phone — plus Choose chat / Copy
+link. Nothing is sent until you press send.
 
 ## Steps — "Create PO from Selected" (Stock page)
 

@@ -1,6 +1,7 @@
 import { supabaseAdmin } from '@/lib/supabase/service'
 import { renderSalesDocumentPdf } from '@/lib/documents/renderSalesDocumentPdf'
 import { renderInvoicePdf } from '@/lib/documents/renderInvoicePdf'
+import { renderPurchaseOrderPdf, poEntityKey } from '@/lib/documents/renderPurchaseOrderPdf'
 import { buildWhatsAppDirectLink, buildWhatsAppShareLink } from '@/lib/marketing/share-links'
 import { randomInt } from 'crypto'
 
@@ -20,15 +21,15 @@ const CODE_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789'
 const newCode = () => Array.from({ length: 10 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('')
 
 // A short digitalbluez.com/d/<code> link to a PDF already in the private
-// `documents` bucket. Used for PIs/quotations, invoices and customer ledgers.
+// `documents` bucket. Used for PIs/quotations, invoices, purchase orders and customer ledgers.
 export async function createShareLink(opts: {
-  storagePath: string; title: string; documentId?: string | null; invoiceId?: string | null; customerId?: string | null; createdBy?: string | null
+  storagePath: string; title: string; documentId?: string | null; invoiceId?: string | null; poId?: string | null; customerId?: string | null; createdBy?: string | null
 }): Promise<string> {
   let code = ''
   for (let attempt = 0; attempt < 3 && !code; attempt++) {
     const candidate = newCode()
     const { error } = await supabaseAdmin.from('document_share_links').insert({
-      code: candidate, document_id: opts.documentId ?? null, invoice_id: opts.invoiceId ?? null, customer_id: opts.customerId ?? null,
+      code: candidate, document_id: opts.documentId ?? null, invoice_id: opts.invoiceId ?? null, po_id: opts.poId ?? null, customer_id: opts.customerId ?? null,
       storage_path: opts.storagePath, title: opts.title,
       expires_at: new Date(Date.now() + LINK_DAYS * 86400_000).toISOString(),
       created_by: opts.createdBy ?? null,
@@ -117,5 +118,38 @@ export async function shareInvoice(invoiceId: string, createdBy: string | null =
     whatsapp_pick_chat: buildWhatsAppShareLink(message),
     customer_phone: phone,
     customer_has_phone: !!customerPhone,
+  }
+}
+
+// A purchase order to its vendor (PO page -> WhatsApp). Same link mechanism; the
+// message goes to the vendor's mobile (phone, else alt phone) and signs off with
+// the buying entity.
+export async function sharePurchaseOrder(poId: string, createdBy: string | null = null) {
+  const rendered = await renderPurchaseOrderPdf(poId)
+  if (!rendered) throw new Error('Purchase Order not found.')
+  const { po, vendor } = rendered
+
+  const path = `po-shares/${po.id}/${rendered.filename}`
+  const { error: upErr } = await supabaseAdmin.storage.from('documents')
+    .upload(path, rendered.buffer, { contentType: 'application/pdf', upsert: true })
+  if (upErr) throw new Error(upErr.message)
+  const link = await createShareLink({ storagePath: path, title: `Purchase Order ${po.po_number}`, poId: po.id, createdBy })
+
+  const phone: string | null = (whatsappNumber(vendor?.phone) ? vendor?.phone : null) || (whatsappNumber(vendor?.alt_phone) ? vendor?.alt_phone : null) || vendor?.phone || null
+  const greeting = vendor?.spoc_name || vendor?.company_name || po.vendor_name || 'Sir/Madam'
+  const total = Number(po.grand_total || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })
+  const message =
+    `Dear ${greeting},\n\n` +
+    `Please find our Purchase Order ${po.po_number} for ₹${total}:\n${link}\n\n` +
+    `Thank you,\n${ENTITY_SIGN_OFF[poEntityKey(po.purchased_by_type)] || 'Digitalbluez'}`
+
+  const vendorPhone = whatsappNumber(phone)
+  return {
+    po_number: po.po_number as string,
+    pdf_url: link,
+    whatsapp_to_vendor: vendorPhone ? buildWhatsAppDirectLink(vendorPhone, message) : null,
+    whatsapp_pick_chat: buildWhatsAppShareLink(message),
+    vendor_name: (vendor?.company_name || po.vendor_name || null) as string | null,
+    vendor_phone: phone,
   }
 }

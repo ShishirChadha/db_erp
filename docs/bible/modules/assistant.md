@@ -15,6 +15,7 @@ sources:
   - apps/web/lib/document-share.ts
   - supabase/migrations/20261124b_document_share_links.sql
   - supabase/migrations/20261203_share_links_invoices.sql
+  - supabase/migrations/20261213c_share_links_purchase_orders.sql
   - apps/erp/lib/assistant/tools.ts
   - apps/erp/lib/assistant/data.ts
   - apps/erp/lib/assistant/loop.ts
@@ -49,7 +50,7 @@ sources:
   - apps/erp/lib/assistant/permissions.ts
   - apps/erp/app/api/assistant/avatar/route.ts
   - apps/erp/lib/assistant/stock-in.ts
-updated: 2026-12-04
+updated: 2026-12-13
 ---
 
 ## What it is
@@ -109,7 +110,9 @@ service-role only; the page is `noindex`. The same `shareSalesDocument()` also b
 **WhatsApp** button on a Quotation/PI's own page (`POST /api/sales-documents/[id]/share`),
 and its message signs off with the issuing entity (Techtenth or Digitalbluez). Invoices and
 credit notes have the same button via `shareInvoice()` (`POST /api/invoices/[id]/share`,
-`document_share_links.invoice_id`, 2026-12-03).
+`document_share_links.invoice_id`, 2026-12-03), and purchase orders, to the vendor, via
+`sharePurchaseOrder()` (`POST /api/purchase-orders/[id]/share`, `document_share_links.po_id`,
+2026-12-13).
 
 ## Photos
 
