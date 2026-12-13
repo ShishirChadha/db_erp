@@ -27,9 +27,10 @@ sources:
   - apps/erp/lib/qc-agent/driver-library.ts
   - apps/erp/lib/qc-agent/cleanup.ts
   - apps/erp/lib/qc-agent/usb/firstlogon.ts
+  - apps/erp/app/q/drivers/route.ts
   - apps/erp/lib/qc-agent/usb/config-files.ts
   - apps/erp/app/q/usb-files/[name]/route.ts
-updated: 2026-12-08
+updated: 2026-12-13
 ---
 
 ## What this is
@@ -247,16 +248,20 @@ and clean up their hidden Auto Check files when the run is saved.
 ## After Windows installs: the checklist, and nothing left behind (2026-12-04)
 
 At the first sign-in a small **DB setup** window asks what the laptop should
-get. Every item starts ticked, and it starts by itself after 60 seconds:
+get. Every item except Windows updates starts ticked, and it starts by itself
+after 60 seconds:
 - **Microsoft 365** (the edition chosen when the pen drive was made; not
   activated);
 - **Google Chrome** (as the default browser);
+- **Windows updates** (2026-12-13; unticked by default because it adds 30-60
+  minutes; with Auto Check ticked they install first, so its "Windows up to
+  date" check passes);
 - **Drivers** (Windows Update, plus HP/Lenovo/Dell drivers and the pen drive's
   driver library);
 - **Auto Check** (QC and stock entry).
 
-Untick Auto Check for a plain Windows install, e.g. for a customer or a company
-order; the drivers still install. Microsoft 365 installs in the background.
+Untick Auto Check for a plain Windows install, e.g. a repair, a laptop already
+tested, a customer or a company order; the drivers still install. Microsoft 365 installs in the background.
 
 **Nothing of ours stays on the laptop** (company contracts, data security):
 - the pen drive's key is deleted at once;
@@ -271,17 +276,30 @@ order; the drivers still install. Microsoft 365 installs in the background.
 What stays by design: the **DB account (password 1234)**, the **shop Wi-Fi**, and
 the Chrome-default setting, which removes itself after the next sign-in.
 
-**Option 5, "Install Microsoft 365"**, on the usual line's pen-drive menu
-installs Office on any laptop with Windows. It uses the pen drive's own Office
-settings and leaves no files behind.
+**Option 5, "Set up this laptop without Auto Check"** (2026-12-13, replaced
+"Install Microsoft 365"), on the usual line's pen-drive menu, readies a laptop
+that already has Windows (a repair, or one already tested) without starting Auto
+Check or putting anything into the ERP. It asks which of these to do (type the
+numbers, e.g. `1 2 3`; just Enter = all four):
+1. **Microsoft 365**, not activated, from the pen drive's own Office settings;
+   it installs in the background while the rest runs;
+2. **Google Chrome** (skipped if already there; the pen drive's copy or Google's
+   download, installed only if signed by Google);
+3. **Windows updates** (30-60 minutes);
+4. **Drivers** (Windows Update + HP/Lenovo/Dell, never BIOS/firmware).
+
+Updates and drivers come from `/q/drivers?updates=1&drivers=0|1`, the same
+public, fixed script the checklist uses. Installers are deleted afterwards. One
+round of Windows updates can leave more for after a restart; run it again if
+Windows Update still shows some.
 
 ## Starting from the pen drive without typing (2026-12-05)
 
 Windows ignores autorun on USB drives (it stopped USB viruses), so nothing can
 start by itself. Instead, the pen drive carries **DB Auto Check.cmd** at its top
 level: **right-click it → Run as administrator**, and the usual menu opens (1 QC
-entry, 2 check only, 3 troubleshoot, 4 restart from the pen drive, 5 Microsoft
-365).
+entry, 2 check only, 3 troubleshoot, 4 restart from the pen drive, 5 set up
+without Auto Check).
 
 It doesn't elevate itself and doesn't run downloaded code itself. It only starts
 `db\go.ps1`, the same script as the typed line. That's unlike the launcher

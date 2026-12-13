@@ -1802,22 +1802,31 @@ export function buildAgentScript(opts: { base: string; code: string; heatTest: b
  * (served by app/q/drivers/route.ts): Windows Update drivers (never firmware),
  * then the maker's own catalog drivers (never BIOS) -- the same blocks Auto
  * Check uses, nothing reported anywhere, nothing left on disk.
+ * `updates` (2026-12-13) also installs Windows' own updates in the same pass
+ * (the pen drive's "set up without Auto Check"); `drivers: false` skips drivers.
  */
-export function buildDriversScript(): string {
+export function buildDriversScript(opts: { drivers?: boolean; updates?: boolean } = {}): string {
+  const drivers = opts.drivers !== false
+  const updates = !!opts.updates
   const cut = (from: string, to: string) => SCRIPT.slice(SCRIPT.indexOf(from), SCRIPT.indexOf(to))
   const blocks = cut('$lenScan = {', '$lenScanText = ') + cut('$wuScan = {', '$wuScanText = ')
+  const what = [updates && 'Windows updates', drivers && 'drivers'].filter(Boolean).join(' and ')
   return ['& {',
     "$ErrorActionPreference = 'SilentlyContinue'",
     "$ProgressPreference = 'SilentlyContinue'",
     'try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}',
     blocks,
-    "Write-Host '  Windows Update drivers...'",
-    '$wu = & $wuScan $true $false',
-    "Write-Host ('  Windows Update: ' + @($wu.installed | Where-Object { $_.ok }).Count + ' driver(s) installed.')",
-    "Write-Host '  Maker drivers (HP / Lenovo / Dell)...'",
-    "$mk = & $lenScan 'drivers' $null $null $null",
-    "if ($mk.error) { Write-Host ('  Maker drivers: ' + $mk.error) } else { Write-Host ('  Maker drivers: ' + @($mk.results | Where-Object { $_.result -eq 'ok' }).Count + ' installed.') }",
-    "if ($wu.reboot_required -or $mk.reboot_required) { Write-Host '  Restart the laptop to finish installing the drivers.' -ForegroundColor Yellow }",
+    '$mk = $null',
+    `Write-Host '  Windows Update: ${what}${updates ? ' (can take 30-60 minutes - keep it on the charger and online)' : ''}...'`,
+    `$wu = & $wuScan ${drivers ? '$true' : '$false'} ${updates ? '$true' : '$false'}`,
+    "if ($wu.error) { Write-Host ('  Windows Update could not run: ' + $wu.error) -ForegroundColor Yellow }",
+    "else { $okN = @($wu.installed | Where-Object { $_.ok }).Count; $badN = @($wu.installed | Where-Object { -not $_.ok }).Count; if (-not @($wu.installed).Count) { Write-Host '  Windows Update: nothing to install.' -ForegroundColor Green } else { Write-Host ('  Windows Update: ' + $okN + ' installed' + $(if ($badN) { ', ' + $badN + ' failed' } else { '' }) + '.') -ForegroundColor Green } }",
+    ...(drivers ? [
+      "Write-Host '  Maker drivers (HP / Lenovo / Dell)...'",
+      "$mk = & $lenScan 'drivers' $null $null $null",
+      "if ($mk.error) { Write-Host ('  Maker drivers: ' + $mk.error) } else { Write-Host ('  Maker drivers: ' + @($mk.results | Where-Object { $_.result -eq 'ok' }).Count + ' installed.') }",
+    ] : []),
+    "if ($wu.reboot_required -or ($mk -and $mk.reboot_required)) { Write-Host '  Restart the laptop to finish installing.' -ForegroundColor Yellow }",
     "Remove-Item ($env:SystemDrive + '\\dbqc_upd') -Recurse -Force",
     "Remove-Item ($env:SystemDrive + '\\dbqc_cat') -Recurse -Force",
     '}',

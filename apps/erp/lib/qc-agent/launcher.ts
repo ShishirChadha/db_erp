@@ -10,8 +10,9 @@ import { usefulCommandsText } from './commands'
 //
 // A shop pen drive (2026-12-03): if any drive but Windows' own has
 // \db\key.txt, no code is asked for. A menu offers 1 QC for stock entry,
-// 2 just check (no entry), 3 troubleshoot (pick the problems here), and the
-// key starts the run itself via POST /q/usb/start. The key is only READ from the
+// 2 just check (no entry), 3 troubleshoot (pick the problems here), 4 restart
+// into the pen drive, 5 set up without Auto Check (Office / Chrome / Windows
+// updates / drivers, nothing goes into the ERP), and the key starts the run itself via POST /q/usb/start. The key is only READ from the
 // stick -- nothing on the stick is ever executed, and it is never copied to
 // the laptop. See lib/qc-agent/usb-keys.ts.
 //
@@ -56,34 +57,88 @@ if ($usbKey) {
   Write-Host '    3  Troubleshoot a problem (it fixes what it safely can by itself)'
   $canBoot = Test-Path -LiteralPath (Join-Path $usbRoot 'efi\boot\bootx64.efi')
   if ($canBoot) { Write-Host '    4  Restart from this pen drive (to install Windows fresh)' }
-  Write-Host '    5  Install Microsoft 365 on this laptop (not activated)'
+  Write-Host '    5  Set up this laptop without Auto Check (pick: Microsoft 365, Chrome, Windows updates, drivers)'
   Write-Host '    0  Use a 6-letter code from the ERP instead'
   Write-Host ''
   $purpose = $null
   while ($null -eq $purpose) {
     $a = ('' + (Read-Host '  Choose a number')).Trim()
-    if ($a -eq '1') { $purpose = 'entry' } elseif ($a -eq '2') { $purpose = 'check' } elseif ($a -eq '3') { $purpose = 'troubleshoot' } elseif ($a -eq '4' -and $canBoot) { $purpose = 'boot' } elseif ($a -eq '5') { $purpose = 'office' } elseif ($a -eq '0') { $purpose = '' }
+    if ($a -eq '1') { $purpose = 'entry' } elseif ($a -eq '2') { $purpose = 'check' } elseif ($a -eq '3') { $purpose = 'troubleshoot' } elseif ($a -eq '4' -and $canBoot) { $purpose = 'boot' } elseif ($a -eq '5') { $purpose = 'setup' } elseif ($a -eq '0') { $purpose = '' }
   }
-  # Option 5: install Microsoft 365 on this laptop (the pen drive's own Office
-  # settings and installer when it has them; else downloaded). Not activated.
-  if ($purpose -eq 'office') {
+  # Option 5 (2026-12-13): get a laptop ready WITHOUT Auto Check -- a repair, or
+  # one already tested. Pick any of Microsoft 365 (not activated), Chrome,
+  # Windows updates, drivers. Nothing goes into the ERP; nothing of ours stays
+  # (installers are deleted after).
+  if ($purpose -eq 'setup') {
     if (-not $isAdmin) { Write-Host '  Needs Terminal (Admin) / PowerShell (Admin). Open it as Admin and run the line again.' -ForegroundColor Red; return }
     $ProgressPreference = 'SilentlyContinue'
+    Write-Host ''
+    Write-Host '  What should this laptop get? (no Auto Check, nothing goes into the ERP)' -ForegroundColor Cyan
+    Write-Host '    1  Microsoft 365 (not activated - the customer signs in)'
+    Write-Host '    2  Google Chrome'
+    Write-Host '    3  Windows updates (can take 30-60 minutes)'
+    Write-Host '    4  Drivers (Windows Update + HP / Lenovo / Dell, never BIOS)'
+    Write-Host ''
+    $a = '' + (Read-Host '  Type the numbers, e.g.  1 2 3  (just Enter = all four)')
+    $pick = @([regex]::Matches($a, '[1-4]') | ForEach-Object { $_.Value })
+    if (-not $a.Trim()) { $pick = @('1', '2', '3', '4') }
+    if (-not $pick.Count) { Write-Host '  Nothing chosen.'; return }
+    $wOff = $pick -contains '1'; $wChr = $pick -contains '2'; $wUpd = $pick -contains '3'; $wDrv = $pick -contains '4'
+    $names = @(); if ($wOff) { $names += 'Microsoft 365' }; if ($wChr) { $names += 'Chrome' }; if ($wUpd) { $names += 'Windows updates' }; if ($wDrv) { $names += 'drivers' }
+    Write-Host ('  Doing: ' + ($names -join ', ') + '. Keep this window open, the laptop online and on the charger.') -ForegroundColor Cyan
+    Write-Host ''
+    if ($wChr) {
+      $haveChrome = $false
+      foreach ($cr in @($env:ProgramFiles, [Environment]::GetEnvironmentVariable('ProgramFiles(x86)'), $env:LOCALAPPDATA)) { if ($cr -and (Test-Path (Join-Path $cr 'Google\Chrome\Application\chrome.exe'))) { $haveChrome = $true } }
+      if ($haveChrome) { Write-Host '  Google Chrome: already installed.' -ForegroundColor Green }
+      else {
+        Write-Host '  Installing Google Chrome (1-3 minutes)...'
+        $msiName = 'googlechromestandaloneenterprise64.msi'
+        if (-not [Environment]::Is64BitOperatingSystem) { $msiName = 'googlechromestandaloneenterprise.msi' }
+        $cm = Join-Path $env:TEMP 'dbchrome-setup.msi'
+        $src = Join-Path $usbRoot 'db\chrome.msi'
+        $chromeOk = $false
+        try {
+          if ([Environment]::Is64BitOperatingSystem -and (Test-Path -LiteralPath $src)) { Copy-Item -LiteralPath $src $cm -Force }
+          else { Invoke-WebRequest -Uri ('https://dl.google.com/dl/chrome/install/' + $msiName) -OutFile $cm -UseBasicParsing -ErrorAction Stop }
+          $sig = Get-AuthenticodeSignature -FilePath $cm
+          if ("$($sig.Status)" -eq 'Valid' -and "$($sig.SignerCertificate.Subject)" -match 'Google') {
+            $mp = Start-Process -FilePath 'msiexec.exe' -ArgumentList ('/i "' + $cm + '" /qn /norestart') -Wait -PassThru
+            $chromeOk = ($mp.ExitCode -eq 0 -or $mp.ExitCode -eq 3010 -or $mp.ExitCode -eq 1638)
+          } else { Write-Host '  The Chrome installer is not signed by Google, so it was not installed.' -ForegroundColor Yellow }
+        } catch {}
+        Remove-Item $cm -Force -ErrorAction SilentlyContinue
+        if ($chromeOk) { Write-Host '  Google Chrome installed.' -ForegroundColor Green } else { Write-Host '  Could not install Chrome (no internet?).' -ForegroundColor Yellow }
+      }
+    }
+    # Microsoft 365 installs in the background while Windows Update runs.
     $od = 'C:\ProgramData\DBOfficeSetup'
-    New-Item -ItemType Directory -Force -Path $od | Out-Null
-    $src = Join-Path $usbRoot 'db\office'
-    try {
-      if (Test-Path (Join-Path $src 'office.xml')) { Copy-Item (Join-Path $src 'office.xml') $od -Force } else { Invoke-WebRequest -Uri ($Base + '/q/usb-files/office.xml?kind=home') -OutFile (Join-Path $od 'office.xml') -UseBasicParsing }
-      if (Test-Path (Join-Path $src 'setup.exe')) { Copy-Item (Join-Path $src 'setup.exe') $od -Force } else { Invoke-WebRequest -Uri 'https://officecdn.microsoft.com/pr/wsus/setup.exe' -OutFile (Join-Path $od 'setup.exe') -UseBasicParsing }
-      Write-Host '  Installing Microsoft 365 (10-20 minutes, downloads from Microsoft). Keep this window open and the laptop online.' -ForegroundColor Cyan
-      Start-Process (Join-Path $od 'setup.exe') -ArgumentList @('/configure', 'office.xml') -WorkingDirectory $od -Wait -WindowStyle Hidden
-    } catch { Write-Host ('  Could not install: ' + $_.Exception.Message) -ForegroundColor Red }
-    Set-Location ($env:SystemDrive + '\')
-    Remove-Item $od -Recurse -Force -ErrorAction SilentlyContinue
-    $done = $false
-    foreach ($pf in @($env:ProgramFiles, [Environment]::GetEnvironmentVariable('ProgramFiles(x86)'))) { if ($pf -and (Test-Path (Join-Path $pf 'Microsoft Office\root\Office16\WINWORD.EXE'))) { $done = $true } }
-    if ($done) { Write-Host '  Microsoft 365 is installed (Word, Excel, PowerPoint, Outlook). The customer signs in to activate.' -ForegroundColor Green }
-    else { Write-Host '  Microsoft 365 did not install. Check the internet and try again; the reason is in the newest .log in C:\Windows\Temp.' -ForegroundColor Yellow }
+    $offP = $null
+    if ($wOff) {
+      New-Item -ItemType Directory -Force -Path $od | Out-Null
+      $src = Join-Path $usbRoot 'db\office'
+      try {
+        if (Test-Path (Join-Path $src 'office.xml')) { Copy-Item (Join-Path $src 'office.xml') $od -Force } else { Invoke-WebRequest -Uri ($Base + '/q/usb-files/office.xml?kind=home') -OutFile (Join-Path $od 'office.xml') -UseBasicParsing }
+        if (Test-Path (Join-Path $src 'setup.exe')) { Copy-Item (Join-Path $src 'setup.exe') $od -Force } else { Invoke-WebRequest -Uri 'https://officecdn.microsoft.com/pr/wsus/setup.exe' -OutFile (Join-Path $od 'setup.exe') -UseBasicParsing }
+        Write-Host '  Microsoft 365 is installing in the background (10-20 minutes, downloads from Microsoft)...'
+        $offP = Start-Process (Join-Path $od 'setup.exe') -ArgumentList @('/configure', 'office.xml') -WorkingDirectory $od -WindowStyle Hidden -PassThru
+      } catch { Write-Host ('  Could not start the Microsoft 365 install: ' + $_.Exception.Message) -ForegroundColor Red }
+    }
+    if ($wUpd -or $wDrv) {
+      $q = '?drivers=' + $(if ($wDrv) { '1' } else { '0' }) + '&updates=' + $(if ($wUpd) { '1' } else { '0' })
+      try { $wuS = Invoke-RestMethod -Uri ($Base + '/q/drivers' + $q) -UseBasicParsing; Invoke-Expression $wuS } catch { Write-Host '  Could not get the Windows Update step - run Windows Update by hand.' -ForegroundColor Yellow }
+    }
+    if ($wOff) {
+      if ($offP) { Write-Host '  Waiting for Microsoft 365 to finish...'; $offP.WaitForExit() }
+      Set-Location ($env:SystemDrive + '\')
+      Remove-Item $od -Recurse -Force -ErrorAction SilentlyContinue
+      $done = $false
+      foreach ($pf in @($env:ProgramFiles, [Environment]::GetEnvironmentVariable('ProgramFiles(x86)'))) { if ($pf -and (Test-Path (Join-Path $pf 'Microsoft Office\root\Office16\WINWORD.EXE'))) { $done = $true } }
+      if ($done) { Write-Host '  Microsoft 365 is installed (Word, Excel, PowerPoint, Outlook). The customer signs in to activate.' -ForegroundColor Green }
+      else { Write-Host '  Microsoft 365 did not install. Check the internet and try again; the reason is in the newest .log in C:\Windows\Temp.' -ForegroundColor Yellow }
+    }
+    Write-Host ''
+    Write-Host '  Finished. Restart the laptop if it said so above.' -ForegroundColor Green
     return
   }
   # Option 4: start this laptop from the pen drive ONCE (to install Windows fresh).
@@ -214,7 +269,7 @@ export function buildLineTxt(base: string): string {
     '  2  Just check this laptop (no stock entry, nothing installed)',
     '  3  Troubleshoot a problem (fixes what it safely can by itself)',
     '  4  Restart from this pen drive (install Windows fresh - erases the laptop)',
-    '  5  Install Microsoft 365 (not activated)',
+    '  5  Set up without Auto Check: pick Microsoft 365, Chrome, Windows updates, drivers',
     '  0  Type a 6-letter code from the ERP instead',
     '',
   ].join('\r\n') + usefulCommandsText()
