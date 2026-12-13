@@ -11,7 +11,8 @@ sources:
   - apps/erp/app/dashboard/purchase-invoices/[id]/page.tsx
   - apps/erp/app/api/purchase-invoices/route.ts
   - apps/erp/app/api/purchase-invoices/[id]/route.ts
-updated: 2026-12-04
+  - apps/erp/components/LineReorder.tsx
+updated: 2026-12-13
 ---
 
 ## What this is
@@ -64,6 +65,14 @@ number, date, and totals are effectively a frozen snapshot; the only way to
   received so far (`received` if every line is fully received, otherwise
   `partially_received` or back to `submitted`) — it does **not** blindly
   reset to `received`.
+
+A Purchase Invoice has **no line rows of its own** — its "Purchased Items"
+table is the linked PO's `purchase_order_items`, read live in
+`line_item_number` order. Dragging the grip (⋮⋮) in its **Item #** column
+reorders those PO lines through the same renumber-only
+`PUT /api/purchase-orders/[id]/items/order` the PO page uses (owner, not for a
+cancelled PO), so the PO and its invoice always show the same order. Only the
+numbering changes; amounts and units don't (see **po-corrections**).
 
 Vendor payments are **not** recorded per-invoice — they're recorded once
 against the PO itself (`AddVendorPaymentDialog`, same component the PO detail

@@ -7,6 +7,8 @@ import RequireOwner from '@/components/RequireOwner'
 import { useAsyncAction } from '@/lib/useAsyncAction'
 import { AddVendorPaymentDialog } from '@/components/AddVendorPaymentDialog'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
+import { useLineReorder, LineGrip, lineDropRowClass } from '@/components/LineReorder'
 
 interface PO {
   id: string
@@ -119,6 +121,26 @@ function InvoiceDetailPage() {
     fetchInvoice().then((data) => loadPayments(data?.po_id ?? null))
   }, [invoiceId])
 
+  // A purchase invoice has no lines of its own -- these are its PO's lines. Dragging
+  // the grip reorders them through the PO's renumber-only route (same as the PO
+  // page), so the PO and this invoice always show the same order.
+  const { listRef: itemsBodyRef, ...reorder } = useLineReorder<HTMLTableSectionElement>((from, to) => {
+    if (!invoice?.po_id) return
+    const next = [...invoice.po_items]
+    const [moved] = next.splice(from, 1)
+    next.splice(to, 0, moved)
+    setInvoice({ ...invoice, po_items: next.map((it, i) => ({ ...it, line_item_number: i + 1 })) })
+    apiFetch(`/api/purchase-orders/${invoice.po_id}/items/order`, { method: 'PUT', body: JSON.stringify({ item_ids: next.map((it) => it.id) }) })
+      .then(async (res) => {
+        if (res.ok) return
+        const e = await res.json().catch(() => ({}))
+        alert(e.error || 'Could not save the new line order.')
+        fetchInvoice()
+      })
+      .catch(() => { alert('Could not save the new line order.'); fetchInvoice() })
+  })
+  const canReorder = !!invoice?.po_id && invoice?.purchase_order?.po_status !== 'cancelled'
+
   const deletePayment = async (paymentId: string) => {
     if (!invoice?.po_id) return
     if (!confirm('Remove this payment entry?')) return
@@ -219,7 +241,7 @@ function InvoiceDetailPage() {
             <table className="min-w-full text-sm">
               <thead>
                 <tr>
-                  <th className="border p-2">Item #</th>
+                  <th className="border p-2" title={canReorder ? 'Drag the grip to reorder lines (also reorders the PO)' : undefined}>Item #</th>
                   <th className="border p-2">SKU</th>
                   <th className="border p-2">Description</th>
                   <th className="border p-2">Qty</th>
@@ -229,10 +251,15 @@ function InvoiceDetailPage() {
                   <th className="border p-2">Asset Numbers (Serial)</th>
                 </tr>
               </thead>
-              <tbody>
-                {invoice.po_items.map((item) => (
-                  <tr key={item.id}>
-                    <td className="border p-2">{item.line_item_number}</td>
+              <tbody ref={itemsBodyRef}>
+                {invoice.po_items.map((item, idx) => (
+                  <tr key={item.id} data-line-row className={cn(reorder.dragFrom === idx && 'opacity-50', lineDropRowClass(reorder, idx, invoice.po_items.length))}>
+                    <td className="border p-2">
+                      <div className="flex items-center gap-1">
+                        {canReorder && <LineGrip reorder={reorder} index={idx} count={invoice.po_items.length} />}
+                        <span className="tabular-nums">{item.line_item_number}</span>
+                      </div>
+                    </td>
                     <td className="border p-2">{item.sku_code}</td>
                     <td className="border p-2">{item.sku_desc}</td>
                     <td className="border p-2">{item.quantity}</td>
