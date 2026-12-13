@@ -35,7 +35,7 @@ sources:
   - apps/erp/app/api/gst/news/route.ts
   - apps/erp/app/api/gst/news/run/route.ts
   - apps/erp/app/dashboard/gst/gst-news-panel.tsx
-updated: 2026-11-23
+updated: 2026-12-13
 ---
 
 ## The single reporting dispatcher
@@ -307,6 +307,13 @@ Checks worth knowing about:
   which is exactly the mismatch the portal cross-validates.
 - `tax_computation_mismatch`, `wrong_tax_type`, `zero_gst_on_gst_entity` — tax
   arithmetic and head selection against place of supply.
+
+Each exception row's **Record** link (`recordHref()` in `gst-client.tsx`)
+goes to where it can be fixed: an invoice opens that invoice, a sale the Sales
+Ledger, a SKU the SKU Master, and a customer-level warning (e.g. a GSTIN
+problem) opens **that customer** on the Customers page —
+`/dashboard/customers?q=<name>&open=<id>`, searched by name with the detail
+pane already open (since 2026-12-11; it used to land on the unfiltered list).
 
 `gstin_is_valid()` in SQL mirrors `isValidGstinChecksum()` in `@db/shared`
 (mod-36 check digit). Keep the two in step. Both prove a GSTIN is *well-formed*,

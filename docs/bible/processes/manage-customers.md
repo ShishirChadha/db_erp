@@ -20,7 +20,7 @@ sources:
   - apps/erp/app/api/customers/[id]/ledger/route.ts
   - apps/erp/components/CustomerLedgerDialog.tsx
   - apps/erp/app/api/customers/[id]/ledger/share/route.ts
-updated: 2026-11-27
+updated: 2026-12-13
 ---
 
 ## What this is
@@ -139,6 +139,12 @@ later edit to the customer never rewrites a document already issued.
 - Both PDFs fall back to the billing address when Ship To is blank.
 
 ## Checking whether a customer is actually used
+
+A link elsewhere in the ERP can open one customer directly:
+`/dashboard/customers?open=<id>` selects that customer's detail pane on load
+(usually with `?q=<name>` so the list is searched down to them, e.g. the Record
+link on a GST check). It only opens a customer that is in the loaded list page;
+otherwise the normal default applies (first row on desktop, none on phones).
 
 The customer's detail pane on the Customers page (and the Customer Detail
 dialog opened from a customer name anywhere) starts with an activity summary
