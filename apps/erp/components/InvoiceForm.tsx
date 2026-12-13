@@ -29,6 +29,7 @@ import { calculateGST } from "@/lib/gstCalculation";
 import { invoiceSchema, InvoiceFormData, InvoiceItemFormData } from "@/lib/schemas/invoiceSchema";
 import { apiFetch } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
+import { useLineReorder, LineGrip, LineDropMarkers } from "@/components/LineReorder";
 
 interface BusinessProfileOption {
   key: string;
@@ -127,10 +128,13 @@ export function InvoiceForm({
     },
   });
 
-  const { fields, append, remove } = useFieldArray({
+  const { fields, append, remove, move } = useFieldArray({
     control,
     name: "items",
   });
+  // Drag the grip to reorder lines (same component as the Quotation/PI form);
+  // the saved order is invoice_items.sort_order.
+  const { listRef, ...reorder } = useLineReorder(move);
 
   const watchedItems = watch("items") || [];
   const watchedCustomerGst = watch("customer_gst");
@@ -474,6 +478,7 @@ export function InvoiceForm({
             <span />
           </div>
 
+          <div ref={listRef}>
           {fields.map((field, index) => {
             const it = watchedItems[index] || {};
             const line = lines[index];
@@ -481,9 +486,12 @@ export function InvoiceForm({
             const descMissing = showErrors && !String(it.description || "").trim();
             const gstRate = Number(it.gst_rate ?? 0);
             return (
-              <div key={field.id} className={cn("grid grid-cols-2 gap-2 px-3 py-2 border-b items-start", gridCols)}>
+              <div key={field.id} data-line-row
+                className={cn("relative grid grid-cols-2 gap-2 px-3 py-2 border-b items-start", gridCols, reorder.dragFrom === index && "opacity-50 bg-muted/40")}>
+                <LineDropMarkers reorder={reorder} index={index} count={fields.length} />
                 <div className="col-span-2 @2xl:col-span-1 space-y-1.5">
-                  <div className="flex items-start gap-2">
+                  <div className="flex items-start gap-1.5">
+                    <LineGrip reorder={reorder} index={index} count={fields.length} />
                     {/* rows=2 by default, auto-growing with content. */}
                     <textarea
                       {...register(`items.${index}.description`)}
@@ -572,6 +580,7 @@ export function InvoiceForm({
               </div>
             );
           })}
+          </div>
 
           <div className="flex flex-wrap items-center gap-2 p-2">
             <div className="relative flex-1 min-w-[14rem]">

@@ -12,7 +12,10 @@ sources:
   - apps/erp/components/InvoiceForm.tsx
   - apps/erp/app/dashboard/invoices/new/page.tsx
   - apps/erp/app/actions/invoice.ts
-updated: 2026-12-03
+  - apps/erp/components/LineReorder.tsx
+  - apps/erp/app/dashboard/invoices/[id]/edit/page.tsx
+  - supabase/migrations/20261213b_invoice_item_order.sql
+updated: 2026-12-13
 ---
 
 ## What this is
@@ -77,6 +80,14 @@ for a standalone invoice that isn't generated from a sale (its lines carry no
   same type-ahead as Quotations/PI: fills description, HSN, default selling
   price, 18% GST; the line keeps `sku_id`) or **Add New Row** for a free-text
   line. Every field stays editable.
+- **Reorder lines** — drag the grip (⋮⋮) at the left of a line, the same
+  control as the Quotation/PI form (`components/LineReorder.tsx`; touch works,
+  Esc cancels, arrow keys on a focused grip). Saved as
+  `invoice_items.sort_order` (0..n on save). The invoice view, edit form, Clone
+  and PDF read `sort_order` first (nulls last), then `created_at`. Only this form
+  writes it: lines from sales, **+ Add Charge**, HSN splits, imports and credit
+  notes leave it empty and follow in the order they were added, which is also
+  how every invoice from before 2026-12-13 reads.
 - **Notes / T&C / Bank Details** — prefilled from the entity's defaults
   (Settings → Business Profiles); Bank Details uses the same wording the PDF
   prints from the profile's bank details.

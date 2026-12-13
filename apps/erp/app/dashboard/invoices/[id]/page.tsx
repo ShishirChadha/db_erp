@@ -95,7 +95,11 @@ export function ViewInvoicePage({ invoiceId, embedded }: { invoiceId?: string; e
     const { data: itemsData, error: itemsError } = await supabase
       .from("invoice_items")
       .select("*")
-      .eq("invoice_id", id);
+      .eq("invoice_id", id)
+      // Arranged order from the invoice form; lines added later (Add Charge, splits,
+      // sale-generated invoices) have none and follow in the order they were added.
+      .order("sort_order", { ascending: true, nullsFirst: false })
+      .order("created_at", { ascending: true });
 
     if (!itemsError) setItems(itemsData || []);
 

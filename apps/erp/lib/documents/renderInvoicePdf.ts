@@ -86,6 +86,7 @@ export async function renderInvoicePdf(invoiceId: string): Promise<RenderedInvoi
     .from('invoice_items')
     .select('*')
     .eq('invoice_id', invoiceId)
+    .order('sort_order', { ascending: true, nullsFirst: false })
     .order('created_at', { ascending: true })
 
   const { data: entity } = await supabaseAdmin

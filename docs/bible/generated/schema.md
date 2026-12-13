@@ -1403,6 +1403,7 @@ Acknowledges a doc_series_gap number as one that was genuinely raised and cancel
 | repair_job_id | uuid | yes |  | FK -> repair_jobs.id |  |
 | sale_id | uuid | yes |  | FK -> sales.id |  |
 | bundled_into_item_id | uuid | yes |  | FK -> invoice_items.id |  |
+| sort_order | integer | yes |  |  |  |
 
 ## invoice_sequences
 

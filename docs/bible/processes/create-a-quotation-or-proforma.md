@@ -10,6 +10,7 @@ sources:
   - apps/erp/app/dashboard/quotations/page.tsx
   - apps/erp/app/dashboard/quotations/[id]/page.tsx
   - apps/erp/components/SalesDocumentForm.tsx
+  - apps/erp/components/LineReorder.tsx
   - apps/erp/app/api/sales-documents/route.ts
   - apps/erp/app/api/sales-documents/[id]/route.ts
   - apps/erp/app/api/sales-documents/defaults/route.ts
@@ -61,7 +62,8 @@ per-page edit model every other module uses, so this isn't owner-exclusive.
    **Add New Row** for a free-text line.
    - **Reorder lines** by dragging the grip (⋮⋮) at the left of a line up or
      down (mouse or touch; the dialog scrolls when you drag near its edge, Esc
-     cancels), or focus the grip and use the arrow keys. The order is saved as
+     cancels), or focus the grip and use the arrow keys (`components/LineReorder.tsx`,
+     shared with the invoice form). The order is saved as
      `sales_document_items.sort_order` (the line's position on save) and is the
      order the view and the PDF print. Lines saved before 2026-12-13 were
      numbered in their existing order.

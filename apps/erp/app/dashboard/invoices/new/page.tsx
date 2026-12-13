@@ -29,7 +29,8 @@ function NewInvoicePage() {
     if (!cloneId) return;
     (async () => {
       const { data: inv } = await supabase.from("invoices").select("*").eq("id", cloneId).single();
-      const { data: lines } = await supabase.from("invoice_items").select("*").eq("invoice_id", cloneId);
+      const { data: lines } = await supabase.from("invoice_items").select("*").eq("invoice_id", cloneId)
+        .order("sort_order", { ascending: true, nullsFirst: false }).order("created_at", { ascending: true });
       if (!inv) { toast.error("Invoice to clone not found"); setLoadingClone(false); return; }
       setEntityKey(inv.entity_key || "digitalbluez");
       // Only the content is copied: a fresh number/date/status, and lines carry no
@@ -107,9 +108,11 @@ function NewInvoicePage() {
       if (invoiceError) throw invoiceError;
 
       // Insert line items
-      const lineItems = items.map((item: any) => ({
+      // sort_order = the line's position as arranged in the form (drag to reorder).
+      const lineItems = items.map((item: any, i: number) => ({
         ...item,
         invoice_id: newInvoice.id,
+        sort_order: i,
       }));
 
       const { error: itemsError } = await supabase

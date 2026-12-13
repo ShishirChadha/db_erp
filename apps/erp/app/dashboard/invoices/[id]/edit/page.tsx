@@ -35,7 +35,9 @@ function EditInvoicePage() {
       const { data: itemsData } = await supabase
         .from("invoice_items")
         .select("*")
-        .eq("invoice_id", id);
+        .eq("invoice_id", id)
+        .order("sort_order", { ascending: true, nullsFirst: false })
+        .order("created_at", { ascending: true });
 
       setInvoice(invoiceData);
       setItems(itemsData || []);
@@ -79,9 +81,11 @@ function EditInvoicePage() {
       // Delete old items and insert new ones
       await supabase.from("invoice_items").delete().eq("invoice_id", id);
 
-      const lineItems = newItems.map((item: any) => ({
+      // sort_order = the line's position as arranged in the form (drag to reorder).
+      const lineItems = newItems.map((item: any, i: number) => ({
         ...item,
         invoice_id: id,
+        sort_order: i,
       }));
 
       const { error: itemsError } = await supabase
