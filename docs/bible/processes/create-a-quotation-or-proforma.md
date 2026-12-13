@@ -16,7 +16,8 @@ sources:
   - apps/erp/lib/sales-documents.ts
   - apps/erp/app/api/sales-entry/route.ts
   - apps/erp/lib/documents/renderSalesDocumentPdf.ts
-updated: 2026-12-03
+  - supabase/migrations/20261213_sales_document_item_order.sql
+updated: 2026-12-13
 ---
 
 ## What this is
@@ -58,6 +59,12 @@ per-page edit model every other module uses, so this isn't owner-exclusive.
    Amount). Type in the "add an item" box to pull a SKU (auto-fills
    description, HSN, the SKU's default selling price, and 18% GST) or click
    **Add New Row** for a free-text line.
+   - **Reorder lines** by dragging the grip (⋮⋮) at the left of a line up or
+     down (mouse or touch; the dialog scrolls when you drag near its edge, Esc
+     cancels), or focus the grip and use the arrow keys. The order is saved as
+     `sales_document_items.sort_order` (the line's position on save) and is the
+     order the view and the PDF print. Lines saved before 2026-12-13 were
+     numbered in their existing order.
    - For a **GST-registered entity** (Digitalbluez) each line shows an
      **HSN/SAC** field under the item — **mandatory** (the form and both
      POST/PATCH routes reject a line without it) — plus a **Tax** dropdown, and

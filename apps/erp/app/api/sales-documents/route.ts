@@ -173,7 +173,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: docErr.message }, { status: 500 })
   }
 
-  const itemRows = computedItems.map(({ _lineAmount, _gstAmount, ...row }) => ({ ...row, sales_document_id: document.id }))
+  // sort_order = the line's position as arranged in the form (drag to reorder).
+  const itemRows = computedItems.map(({ _lineAmount, _gstAmount, ...row }, i) => ({ ...row, sales_document_id: document.id, sort_order: i }))
   const { error: itemsErr } = await supabaseAdmin.from('sales_document_items').insert(itemRows)
   if (itemsErr) {
     // Roll back the document itself if its lines couldn't be written, so we

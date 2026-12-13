@@ -52,6 +52,7 @@ export async function renderSalesDocumentPdf(documentId: string): Promise<Render
     .from('sales_document_items')
     .select('*')
     .eq('sales_document_id', documentId)
+    .order('sort_order', { ascending: true })
     .order('created_at', { ascending: true })
 
   const { data: entity } = await supabaseAdmin.from('business_profiles').select('*').eq('key', doc.entity_key).single()

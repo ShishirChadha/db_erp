@@ -228,7 +228,7 @@ Live schema snapshot -- 151 tables. Regenerate with `npm run bible:generate`.
 
 ## activities
 
-~235 rows (estimate)
+~242 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -365,7 +365,7 @@ Live schema snapshot -- 151 tables. Regenerate with `npm run bible:generate`.
 
 ## asset_ledger
 
-~1,245 rows (estimate)
+~1,275 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -418,7 +418,7 @@ Live schema snapshot -- 151 tables. Regenerate with `npm run bible:generate`.
 
 ## asset_qc_checks
 
-~4,982 rows (estimate)
+~5,817 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -476,7 +476,7 @@ Live schema snapshot -- 151 tables. Regenerate with `npm run bible:generate`.
 
 ## assistant_threads
 
-~30 rows (estimate)
+~32 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -490,7 +490,7 @@ Live schema snapshot -- 151 tables. Regenerate with `npm run bible:generate`.
 
 ## assistant_usage
 
-~827 rows (estimate)
+~959 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -513,7 +513,7 @@ Live schema snapshot -- 151 tables. Regenerate with `npm run bible:generate`.
 
 One derived row per staff per IST calendar day. status_source gates whether recompute_attendance_day() may rewrite status, so a manual override, approved leave, holiday or week-off is never silently undone by a later punch or the nightly scan.
 
-~161 rows (estimate)
+~184 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -545,7 +545,7 @@ One derived row per staff per IST calendar day. status_source gates whether reco
 
 Owner-managed office-IP allowlist for self-service punching. Enforcement is gated by the custom_options attendance_settings toggle and fails OPEN when no active row exists, so an empty list can never lock the team out. A deterrent against casual off-site punching, not a tamper-proof boundary -- see docs/bible/processes/configure-office-punch-networks.md.
 
-~15 rows (estimate)
+~6 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1042,7 +1042,7 @@ Row-per-action audit trail across every module -- distinct from the unrelated ac
 
 Short WhatsApp links to a PI/quotation PDF (digitalbluez.com/d/<code>). Service role only.
 
-~5 rows (estimate)
+~8 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1060,7 +1060,7 @@ Short WhatsApp links to a PI/quotation PDF (digitalbluez.com/d/<code>). Service 
 
 ## driver_library
 
-~13 rows (estimate)
+~25 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1171,7 +1171,7 @@ Plain reference calendar of major/minor Indian festivals for the Marketing Studi
 
 ## field_corrections
 
-~2,250 rows (estimate)
+~2,507 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1262,7 +1262,7 @@ One row per entity x return type x period. "filed" is a LOCAL state transition o
 
 One uploaded reconciliation source: a Zoho invoice register (outward, checks nothing is missing from GSTR-1) or a GSTR-2B download (inward, checks ITC against what suppliers actually filed).
 
-~16 rows (estimate)
+~18 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1288,7 +1288,7 @@ One uploaded reconciliation source: a Zoho invoice register (outward, checks not
 
 ## gst_recon_lines
 
-~617 rows (estimate)
+~713 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1375,7 +1375,7 @@ Acknowledges a doc_series_gap number as one that was genuinely raised and cancel
 
 ## invoice_items
 
-~239 rows (estimate)
+~307 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1419,7 +1419,7 @@ Acknowledges a doc_series_gap number as one that was genuinely raised and cancel
 
 ## invoices
 
-~130 rows (estimate)
+~180 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1470,7 +1470,7 @@ Acknowledges a doc_series_gap number as one that was genuinely raised and cancel
 
 Heading-level chunks of a kb_chapters row, for search-hit highlighting/deep-linking within a chapter.
 
-~691 rows (estimate)
+~694 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1691,7 +1691,7 @@ Singleton config for the marketing content generator (brand voice, default CTA/c
 
 Findings from ops_health_reports. Owner approves/rejects on System Health; the "Apply approved health fixes" routine turns approved code findings into GitHub PRs.
 
-~69 rows (estimate)
+~84 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1840,7 +1840,7 @@ Blocks writes dated on or before locked_through_date for a module. Enforced in t
 
 ## profile_page_actions
 
-~21 rows (estimate)
+~40 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1852,7 +1852,7 @@ Blocks writes dated on or before locked_through_date for a module. Enforced in t
 
 ## profiles
 
-~9 rows (estimate)
+~10 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2057,7 +2057,7 @@ Blocks writes dated on or before locked_through_date for a module. Enforced in t
 
 ## qc_agent_sessions
 
-~46 rows (estimate)
+~78 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2246,7 +2246,7 @@ One rental deal: a customer takes N units from ordinary sellable stock for a per
 
 ## repair_job_parts
 
-~52 rows (estimate)
+~115 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2259,7 +2259,7 @@ One rental deal: a customer takes N units from ordinary sellable stock for a per
 
 ## repair_jobs
 
-~152 rows (estimate)
+~164 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2377,7 +2377,7 @@ One rental deal: a customer takes N units from ordinary sellable stock for a per
 
 ## sales
 
-~755 rows (estimate)
+~803 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2429,7 +2429,7 @@ One rental deal: a customer takes N units from ordinary sellable stock for a per
 
 ## sales_document_items
 
-~321 rows (estimate)
+~354 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2451,6 +2451,7 @@ One rental deal: a customer takes N units from ordinary sellable stock for a per
 | converted | boolean | no | `false` |  |  |
 | sale_id | uuid | yes |  | FK -> sales.id |  |
 | created_at | timestamp with time zone | no | `now()` |  |  |
+| sort_order | integer | no | `0` |  |  |
 
 ## sales_documents
 
@@ -2718,7 +2719,7 @@ Owner-requested restart/shutdown of the self-hosted ProDesk, polled and executed
 
 ## server_metrics
 
-~40,629 rows (estimate)
+~36,681 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2855,7 +2856,7 @@ Owner-requested restart/shutdown of the self-hosted ProDesk, polled and executed
 
 ## sku_master
 
-~479 rows (estimate)
+~482 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -3064,7 +3065,7 @@ Shift timings, grace, half/full-day worked-minute thresholds and weekly offs. A 
 
 ## user_sessions
 
-~184 rows (estimate)
+~192 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -3181,7 +3182,7 @@ Shift timings, grace, half/full-day worked-minute thresholds and weekly offs. A 
 
 Anonymous real-visitor Core Web Vitals from both apps (POST /api/vitals). Summarised by ops_web_vitals_summary() for the daily health report. 30-day retention.
 
-~6,604 rows (estimate)
+~6,546 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -3197,7 +3198,7 @@ Anonymous real-visitor Core Web Vitals from both apps (POST /api/vitals). Summar
 
 ## website_health_checks
 
-~4,424 rows (estimate)
+~4,320 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|

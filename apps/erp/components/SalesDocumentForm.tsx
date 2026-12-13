@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
-import { Plus, X } from 'lucide-react'
+import { Plus, X, GripVertical } from 'lucide-react'
 import { apiFetch } from '@/lib/api-client'
 import { SearchableCustomerSelect } from '@/components/SearchableCustomerSelect'
 import AddCustomerDialog from '@/components/AddCustomerDialog'
@@ -26,6 +26,24 @@ export interface SalesDocLineItem {
   // change keeps that price fixed and re-derives `rate`. Never sent as the rate --
   // `rate` is always the pre-GST figure the server stores.
   incl_rate?: number
+  // Client-only stable row key, so a dragged line keeps its own inputs. Never sent.
+  uid?: string
+}
+
+let lineUidSeq = 0
+const newLineUid = () => `line-${++lineUidSeq}`
+// Fresh keys for lines coming back from a saved draft, so they can never clash
+// with keys this session hands out.
+const withLineUids = (items: SalesDocLineItem[]): SalesDocLineItem[] =>
+  items.map((it) => ({ ...it, uid: newLineUid() }))
+
+// Nearest ancestor that scrolls vertically (the dialog body), for auto-scroll while dragging.
+function scrollParentOf(el: HTMLElement | null): HTMLElement | null {
+  for (let n = el?.parentElement; n; n = n.parentElement) {
+    const oy = getComputedStyle(n).overflowY
+    if ((oy === 'auto' || oy === 'scroll') && n.scrollHeight > n.clientHeight) return n
+  }
+  return null
 }
 
 // Drafts autosaved before per-line pre/post-GST entry carried a document-wide
@@ -151,6 +169,7 @@ export function DocumentFormFields({
   const addSkuLine = (sku: any) => {
     const price = Number(sku.selling_price_default) || 0
     setItems((prev) => [...prev, {
+      uid: newLineUid(),
       item_type: 'sku',
       sku_id: sku.id,
       description: sku.sku_description || sku.full_sku_code,
@@ -161,7 +180,7 @@ export function DocumentFormFields({
     }])
     setSkuSearch(''); setSkuResults([])
   }
-  const addCustomLine = (description = '') => setItems((prev) => [...prev, { item_type: 'custom', description, hsn_code: '', quantity: 1, rate: 0, gst_rate: 18 }])
+  const addCustomLine = (description = '') => setItems((prev) => [...prev, { uid: newLineUid(), item_type: 'custom', description, hsn_code: '', quantity: 1, rate: 0, gst_rate: 18 }])
   // Typed text that isn't picked from the SKU list becomes a free-text line as-is.
   const addTypedLine = () => {
     const text = skuSearch.trim()
@@ -178,6 +197,85 @@ export function DocumentFormFields({
   const setRate = (idx: number, rate: number, inclRate?: number) =>
     setItems((prev) => prev.map((it, i) => (i === idx ? { ...it, rate, incl_rate: inclRate } : it)))
   const removeItem = (idx: number) => setItems((prev) => prev.filter((_, i) => i !== idx))
+  const moveItem = (from: number, to: number) => setItems((prev) => {
+    if (from === to || from < 0 || from >= prev.length || to < 0 || to > prev.length) return prev
+    const next = [...prev]
+    const [moved] = next.splice(from, 1)
+    next.splice(to > from ? to - 1 : to, 0, moved)
+    return next
+  })
+
+  // ---- Drag to reorder lines ----
+  // Pointer Events (not native HTML5 drag) so it works with touch as well as a
+  // mouse -- same approach as NavigationManager. Drag the grip; a line shows
+  // where the row will land (`dropAt` = the gap index, 0..items.length). The
+  // grip also takes ArrowUp/ArrowDown from the keyboard.
+  const [dragFrom, setDragFrom] = useState<number | null>(null)
+  const [dropAt, setDropAt] = useState<number | null>(null)
+  const dropAtRef = useRef<number | null>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const beginLineDrag = (idx: number) => (e: React.PointerEvent) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    e.preventDefault()
+    dropAtRef.current = idx
+    setDragFrom(idx); setDropAt(idx)
+  }
+  useEffect(() => {
+    if (dragFrom === null) return
+    const scroller = scrollParentOf(listRef.current)
+    const gapAt = (y: number) => {
+      const rows = listRef.current ? Array.from(listRef.current.querySelectorAll<HTMLElement>('[data-line-row]')) : []
+      for (let i = 0; i < rows.length; i++) {
+        const r = rows[i].getBoundingClientRect()
+        if (y < r.top + r.height / 2) return i
+      }
+      return rows.length
+    }
+    const track = (y: number) => {
+      const gap = gapAt(y)
+      if (gap !== dropAtRef.current) { dropAtRef.current = gap; setDropAt(gap) }
+    }
+    let lastY: number | null = null
+    let raf = 0
+    // Auto-scroll the dialog while the pointer is near its top/bottom edge.
+    const tick = () => {
+      if (scroller && lastY !== null) {
+        const b = scroller.getBoundingClientRect()
+        const edge = 48
+        const before = scroller.scrollTop
+        if (lastY < b.top + edge) scroller.scrollTop -= 12
+        else if (lastY > b.bottom - edge) scroller.scrollTop += 12
+        if (scroller.scrollTop !== before) track(lastY)
+      }
+      raf = requestAnimationFrame(tick)
+    }
+    const onMove = (e: PointerEvent) => { lastY = e.clientY; track(e.clientY) }
+    const finish = (commit: boolean) => () => {
+      const at = dropAtRef.current
+      if (commit && at !== null) moveItem(dragFrom, at)
+      dropAtRef.current = null
+      setDropAt(null)
+      setDragFrom(null)
+    }
+    const onUp = finish(true)
+    const onCancel = finish(false)
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel() }
+    raf = requestAnimationFrame(tick)
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onCancel)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      cancelAnimationFrame(raf)
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onCancel)
+      window.removeEventListener('keydown', onKey)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dragFrom])
+  // Dropping a row right above or below itself changes nothing -- no marker there.
+  const showDropLine = (gap: number) => dragFrom !== null && dropAt === gap && gap !== dragFrom && gap !== dragFrom + 1
 
   const lines = items.map((it) => lineBreakdown(it, isGstRegistered, isIntraState))
   const totals = lines.reduce(
@@ -267,15 +365,34 @@ export function DocumentFormFields({
             <span />
           </div>
 
+          <div ref={listRef}>
           {items.map((it, idx) => {
             const hsnMissing = showErrors && isGstRegistered && !String(it.hsn_code || '').trim()
             const descMissing = showErrors && !it.description.trim()
             const line = lines[idx]
             const halfRate = it.gst_rate / 2
             return (
-              <div key={idx} className={cn('grid grid-cols-2 gap-2 px-3 py-2 border-b items-start', gridCols)}>
+              <div key={it.uid ?? idx} data-line-row
+                className={cn('relative grid grid-cols-2 gap-2 px-3 py-2 border-b items-start', gridCols, dragFrom === idx && 'opacity-50 bg-muted/40')}>
+                {showDropLine(idx) && <div className="pointer-events-none absolute inset-x-0 -top-px h-0.5 bg-primary" />}
+                {idx === items.length - 1 && showDropLine(items.length) && <div className="pointer-events-none absolute inset-x-0 -bottom-px h-0.5 bg-primary" />}
                 <div className="col-span-2 @2xl:col-span-1 space-y-1.5">
-                  <div className="flex items-start gap-2">
+                  <div className="flex items-start gap-1.5">
+                    {items.length > 1 && (
+                      <button
+                        type="button"
+                        onPointerDown={beginLineDrag(idx)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'ArrowUp' && idx > 0) { e.preventDefault(); moveItem(idx, idx - 1) }
+                          if (e.key === 'ArrowDown' && idx < items.length - 1) { e.preventDefault(); moveItem(idx, idx + 2) }
+                        }}
+                        className="touch-none cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground py-1.5 -ml-1.5 shrink-0"
+                        title="Drag to move this line (or focus and use the arrow keys)"
+                        aria-label={`Move line ${idx + 1}`}
+                      >
+                        <GripVertical className="size-4" />
+                      </button>
+                    )}
                     {/* rows=2 by default, auto-growing with content. */}
                     <textarea
                       value={it.description}
@@ -344,6 +461,7 @@ export function DocumentFormFields({
               </div>
             )
           })}
+          </div>
 
           <div className="flex flex-wrap items-start gap-2 p-2">
             <div className="relative flex-1 min-w-[14rem]">
@@ -427,6 +545,7 @@ export function SalesDocumentEditorDialog({ mode, docType, source, onClose, onSa
   const [terms, setTerms] = useState<string>(source?.terms_conditions || '')
   const [shippingAddress, setShippingAddress] = useState<string>(source?.shipping_address || '')
   const [items, setItems] = useState<SalesDocLineItem[]>(() => (source?.items || []).map((i: any) => ({
+    uid: newLineUid(),
     item_type: i.item_type,
     sku_id: i.sku_id || undefined,
     accessory_id: i.accessory_id || undefined,
@@ -512,9 +631,9 @@ export function SalesDocumentEditorDialog({ mode, docType, source, onClose, onSa
     setNotes(d.notes || ''); setTerms(d.terms || ''); setShippingAddress(d.shippingAddress || '')
     const restored = Array.isArray(d.items) ? d.items : []
     // Older drafts typed in document-wide "Tax Inclusive" mode hold tax-paid rates.
-    setItems(d.priceMode === 'inclusive'
+    setItems(withLineUids(d.priceMode === 'inclusive'
       ? restored.map((it) => ({ ...it, rate: toExclusive(it.rate, it.gst_rate), incl_rate: it.rate }))
-      : restored)
+      : restored))
     setPendingDraft(null)
   }
   const discardDraft = () => { clearDraft(); setPendingDraft(null) }
@@ -558,6 +677,7 @@ export function SalesDocumentEditorDialog({ mode, docType, source, onClose, onSa
     const payloadItems = items.map((it) => {
       const line = { ...it, hsn_code: String(it.hsn_code || '').trim() || undefined }
       delete line.incl_rate
+      delete line.uid
       return line
     })
     const body = {

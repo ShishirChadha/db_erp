@@ -50,14 +50,17 @@ Owner always has full view + edit access everywhere; this table covers manager/e
 | Page key | Roles with edit access |
 |---|---|
 | accessories | employee |
+| attendance | employee |
 | expenses | manager, employee |
+| invoices | manager |
 | live_stock | employee |
-| new_entry | employee |
+| new_entry | manager, employee |
 | quotations | manager, employee |
 | rentals | employee |
 | repair_jobs | employee |
 | replacement_jobs | employee |
 | rma | manager, employee |
+| sales | manager |
 | sku_master | employee |
 | website | employee |
 

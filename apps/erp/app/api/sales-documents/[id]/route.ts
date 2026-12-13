@@ -19,6 +19,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     .from('sales_document_items')
     .select('*')
     .eq('sales_document_id', id)
+    .order('sort_order', { ascending: true })
     .order('created_at', { ascending: true })
 
   return NextResponse.json({ ...document, items: items || [] })
@@ -110,7 +111,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     // passed -- GST type/amounts depend on the entity, so leaving them as before would
     // silently mismatch the newly selected entity.
     if (items !== undefined || entity_key !== undefined) {
-      const sourceItems = items !== undefined ? items : existing.sales_document_items
+      // Existing lines come back from the embed unordered -- keep their arranged order.
+      const sourceItems = items !== undefined ? items : [...(existing.sales_document_items || [])].sort((a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
       if (!Array.isArray(sourceItems) || sourceItems.length === 0) {
         return NextResponse.json({ error: 'At least one line item is required' }, { status: 400 })
       }
@@ -147,7 +149,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
       const { error: deleteErr } = await supabaseAdmin.from('sales_document_items').delete().eq('sales_document_id', id)
       if (deleteErr) return NextResponse.json({ error: deleteErr.message }, { status: 500 })
-      const itemRows = computedItems.map(({ _lineAmount, _gstAmount, ...row }) => ({ ...row, sales_document_id: id }))
+      const itemRows = computedItems.map(({ _lineAmount, _gstAmount, ...row }, i) => ({ ...row, sales_document_id: id, sort_order: i }))
       const { error: insertErr } = await supabaseAdmin.from('sales_document_items').insert(itemRows)
       if (insertErr) return NextResponse.json({ error: insertErr.message }, { status: 500 })
     }
