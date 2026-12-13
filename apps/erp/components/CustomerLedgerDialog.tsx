@@ -183,7 +183,7 @@ export default function CustomerLedgerDialog({ customerId, customerName }: { cus
           try {
             const p = doc.getImageProperties(co.logo.dataUrl);
             const s = Math.min(110 / p.width, 48 / p.height);
-            doc.addImage(co.logo.dataUrl, co.logo.format, M, top, p.width * s, p.height * s);
+            doc.addImage(co.logo.dataUrl, co.logo.format, M, top, p.width * s, p.height * s, undefined, 'FAST');
             x = M + p.width * s + 12; h = p.height * s;
           } catch { /* render without the logo */ }
         }

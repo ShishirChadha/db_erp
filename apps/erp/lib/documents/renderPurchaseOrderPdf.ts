@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { supabaseAdmin } from '@/lib/supabase/service'
-import { fetchEntityBranding, fitWithinBox, type EntityImage } from '@/lib/documents/entityBranding'
+import { fetchEntityBranding, fitWithinBox, IMAGE_COMPRESSION, type EntityImage } from '@/lib/documents/entityBranding'
 
 // A Purchase Order as a PDF for the vendor (PO page -> Preview / Download PDF /
 // WhatsApp). Same boxed layout as renderInvoicePdf / renderSalesDocumentPdf:
@@ -37,7 +37,7 @@ const BORDER_GRAY: [number, number, number] = [200, 200, 200]
 function drawFitted(pdf: jsPDF, image: EntityImage, boxX: number, boxY: number, boxW: number, boxH: number) {
   const props = pdf.getImageProperties(image.bytes)
   const { w, h } = fitWithinBox(props.width, props.height, boxW, boxH)
-  pdf.addImage(image.bytes, image.format, boxX + (boxW - w) / 2, boxY + (boxH - h) / 2, w, h)
+  pdf.addImage(image.bytes, image.format, boxX + (boxW - w) / 2, boxY + (boxH - h) / 2, w, h, undefined, IMAGE_COMPRESSION)
 }
 
 export async function renderPurchaseOrderPdf(poId: string): Promise<RenderedPurchaseOrderPdf | null> {

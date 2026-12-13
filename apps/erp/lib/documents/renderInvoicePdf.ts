@@ -2,7 +2,7 @@ import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { supabaseAdmin } from '@/lib/supabase/service'
 import { STATE_CODE_TO_NAME } from '@/lib/gstStateCodes'
-import { fetchEntityBranding, fitWithinBox, type EntityImage } from '@/lib/documents/entityBranding'
+import { fetchEntityBranding, fitWithinBox, IMAGE_COMPRESSION, type EntityImage } from '@/lib/documents/entityBranding'
 
 function amountInWords(n: number): string {
   const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten',
@@ -62,7 +62,7 @@ const BORDER_GRAY: [number, number, number] = [200, 200, 200]
 function drawFitted(doc: jsPDF, image: EntityImage, boxX: number, boxY: number, boxW: number, boxH: number): { w: number; h: number } {
   const props = doc.getImageProperties(image.bytes)
   const { w, h } = fitWithinBox(props.width, props.height, boxW, boxH)
-  doc.addImage(image.bytes, image.format, boxX + (boxW - w) / 2, boxY + (boxH - h) / 2, w, h)
+  doc.addImage(image.bytes, image.format, boxX + (boxW - w) / 2, boxY + (boxH - h) / 2, w, h, undefined, IMAGE_COMPRESSION)
   return { w, h }
 }
 
