@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { apiFetch } from '@/lib/api-client'
+import { NON_SERIALIZED_CATEGORIES } from '@/lib/sku-categories'
 
 export interface BundledAccessory {
   accessory_id: string
@@ -12,7 +13,7 @@ export interface BundledAccessory {
 // Fungible/quantity-only categories -- a "complete set" purchase (e.g. a desktop with
 // a keyboard and mouse) bumps real stock_movements against one of these existing
 // sku_master rows, same mechanism as any other accessory receipt.
-const ACCESSORY_CATEGORIES = 'RAM,SSD,CPU,GPU,KBD,MOUSE,ACC,ADP'
+const ACCESSORY_CATEGORIES = NON_SERIALIZED_CATEGORIES.join(',')
 
 function mapSkuToAccessory(s: any): { id: string; accessory_name: string } {
   return { id: s.id, accessory_name: s.sku_description || s.model_name || s.full_sku_code }

@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Loader2 } from 'lucide-react'
 import { apiFetch } from '@/lib/api-client'
+import { NON_SERIALIZED_CATEGORIES } from '@/lib/sku-categories'
 import { cn } from '@/lib/utils'
 import { SearchableCustomerSelect } from '@/components/SearchableCustomerSelect'
 import AddCustomerDialog from '@/components/AddCustomerDialog'
@@ -54,7 +55,7 @@ const PAYMENT_ACCOUNTS = ['Digitalbluez', 'Techtenth', 'Cash']
 // Accessories are sku_master rows filtered to the non-serialized categories (see
 // docs/decisions.md, 2026-07-23) -- map the raw SKU shape into this page's existing
 // Accessory shape so the rest of the component doesn't need to change.
-const ACCESSORY_CATEGORIES = 'RAM,SSD,CPU,GPU,KBD,MOUSE,ACC,ADP'
+const ACCESSORY_CATEGORIES = NON_SERIALIZED_CATEGORIES.join(',')
 function mapSkuToAccessory(s: any): Accessory {
   return {
     id: s.id,

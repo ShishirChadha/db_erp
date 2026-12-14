@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/select";
 import { Loader2, Pencil } from "lucide-react";
 import { apiFetch } from "@/lib/api-client";
+import { NON_SERIALIZED_CATEGORIES } from "@/lib/sku-categories";
 import { useAsyncAction } from "@/lib/useAsyncAction";
 import { useCustomOptions } from "@/lib/useCustomOptions";
 import { SearchableSelect } from "@/components/SearchableSelect";
@@ -34,7 +35,7 @@ import { FixSkuDialog } from "@/components/FixSkuDialog";
 import { useRole } from "@/lib/auth/useRole";
 
 const PAYMENT_ACCOUNTS = ["Digitalbluez", "Techtenth", "Cash"];
-const ACCESSORY_CATEGORIES = "RAM,SSD,CPU,GPU,KBD,MOUSE,ACC,ADP";
+const ACCESSORY_CATEGORIES = NON_SERIALIZED_CATEGORIES.join(",");
 
 interface BundledAccessory {
   accessory_id: string;

@@ -4,6 +4,7 @@ import { useState, useEffect, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Loader2 } from 'lucide-react'
 import { apiFetch } from '@/lib/api-client'
+import { NON_SERIALIZED_CATEGORIES } from '@/lib/sku-categories'
 import { Checkbox } from '@/components/ui/checkbox'
 import { SearchableCustomerSelect } from '@/components/SearchableCustomerSelect'
 import AddCustomerDialog from '@/components/AddCustomerDialog'
@@ -45,7 +46,7 @@ interface BundledAccessory {
   price: number
 }
 
-const ACCESSORY_CATEGORIES = 'RAM,SSD,CPU,GPU,KBD,MOUSE,ACC,ADP'
+const ACCESSORY_CATEGORIES = NON_SERIALIZED_CATEGORIES.join(',')
 function mapSkuToAccessory(s: any): Accessory {
   return { id: s.id, accessory_name: s.sku_description || s.model_name || s.full_sku_code }
 }
@@ -59,7 +60,7 @@ const RETURN_REASONS = ['Defective on arrival', 'Not as described', 'Changed min
 // lib/repair-jobs.ts's consumeRepairParts), same mechanism a normal accessory sale
 // uses, just tagged back to this job. A repair job requires at least one of these --
 // there is no more free-typed "labor charge" (its price can be ₹0 if not yet known).
-const PART_CATEGORIES = ['RAM', 'SSD', 'CPU', 'GPU', 'KBD', 'MOUSE', 'ACC', 'ADP', 'SERVICE']
+const PART_CATEGORIES = [...NON_SERIALIZED_CATEGORIES, 'SERVICE']
 
 interface PartOption {
   id: string

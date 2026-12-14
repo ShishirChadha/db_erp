@@ -7,7 +7,9 @@
 // This distinction drives the purchase flow: a serialized PO line reserves N asset
 // numbers and creates N asset_ledger rows; a fungible line is a single quantity-based
 // row that just moves stock on receipt. See docs/decisions.md.
-export const NON_SERIALIZED_CATEGORIES = ['RAM', 'SSD', 'CPU', 'GPU', 'KBD', 'MOUSE', 'ACC', 'ADP']
+// Also hardcoded in SQL: public_products, v_report_accessory_stock, reserve_order_items
+// (see 20261214_battery_category_quantity_only.sql) -- update those too when adding one.
+export const NON_SERIALIZED_CATEGORIES = ['RAM', 'SSD', 'CPU', 'GPU', 'KBD', 'MOUSE', 'ACC', 'ADP', 'BAT']
 
 export function isSerializedCategory(category: string | null | undefined): boolean {
   return !!category && !NON_SERIALIZED_CATEGORIES.includes(category)

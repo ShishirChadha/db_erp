@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/select";
 import { Loader2 } from "lucide-react";
 import { apiFetch } from "@/lib/api-client";
+import { NON_SERIALIZED_CATEGORIES } from "@/lib/sku-categories";
 import { useAsyncAction } from "@/lib/useAsyncAction";
 import { AddPaymentDialog } from "@/components/AddPaymentDialog";
 import { RecordZohoInvoiceDialog } from "@/components/RecordZohoInvoiceDialog";
@@ -34,7 +35,7 @@ function repairPaymentLabel(status: string) {
 }
 
 const PAYMENT_ACCOUNTS = ["Digitalbluez", "Techtenth", "Cash"];
-const PART_CATEGORIES = ["RAM", "SSD", "CPU", "GPU", "KBD", "MOUSE", "ACC", "ADP", "SERVICE"];
+const PART_CATEGORIES = [...NON_SERIALIZED_CATEGORIES, "SERVICE"];
 
 interface SaleLine {
   id: string;

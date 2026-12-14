@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback, useMemo, Suspense } from 'react'
 import { Loader2, ArrowLeft } from 'lucide-react'
 import { apiFetch } from '@/lib/api-client'
+import { NON_SERIALIZED_CATEGORIES } from '@/lib/sku-categories'
 import { useIsDesktopViewport } from '@/lib/useIsDesktopViewport'
 import { useResizablePaneWidth } from '@/lib/useResizablePaneWidth'
 import { useUrlState } from '@/lib/useUrlState'
@@ -44,7 +45,7 @@ interface StockAsset {
 // Accessories are sku_master rows like everything else (see docs/decisions.md,
 // 2026-07-23), tracked by quantity alone -- no per-unit asset_ledger row, so an
 // accessory RMA event is keyed on sku_id + quantity instead of asset_id.
-const ACCESSORY_CATEGORIES = ['RAM', 'SSD', 'CPU', 'GPU', 'KBD', 'MOUSE', 'ACC', 'ADP']
+const ACCESSORY_CATEGORIES = NON_SERIALIZED_CATEGORIES
 
 interface AccessoryRmaEvent {
   id: string

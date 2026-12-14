@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
 import { ArrowLeft, Loader2 } from 'lucide-react'
 import { apiFetch } from '@/lib/api-client'
+import { NON_SERIALIZED_CATEGORIES } from '@/lib/sku-categories'
 import { useIsDesktopViewport } from '@/lib/useIsDesktopViewport'
 import { useResizablePaneWidth } from '@/lib/useResizablePaneWidth'
 import { useUrlState } from '@/lib/useUrlState'
@@ -29,7 +30,7 @@ const PAYMENT_ACCOUNTS = ['Digitalbluez', 'Techtenth', 'Cash']
 // Accessories are sku_master rows like everything else (see docs/decisions.md,
 // 2026-07-23) -- this page is just SKU Master filtered to the non-serialized
 // categories (no per-unit asset_ledger row; tracked by quantity alone).
-const ACCESSORY_CATEGORIES = ['RAM', 'SSD', 'CPU', 'GPU', 'KBD', 'MOUSE', 'ACC', 'ADP']
+const ACCESSORY_CATEGORIES = NON_SERIALIZED_CATEGORIES
 
 interface AccessorySku {
   id: string

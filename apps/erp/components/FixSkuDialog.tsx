@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { apiFetch } from '@/lib/api-client'
+import { NON_SERIALIZED_CATEGORIES } from '@/lib/sku-categories'
 import { useRole } from '@/lib/auth/useRole'
 import { SkuFormModal } from '@/components/SkuFormModal'
 import { SimpleModal } from '@/components/SimpleModal'
@@ -32,7 +33,7 @@ interface ComponentChange {
   to: string
   direction: 'up' | 'down'
 }
-const ACCESSORY_CATEGORIES = 'RAM,SSD,CPU,GPU,KBD,MOUSE,ACC,ADP'
+const ACCESSORY_CATEGORIES = NON_SERIALIZED_CATEGORIES.join(',')
 
 function parseLeadingInt(v: any): number | null {
   const m = String(v ?? '').match(/\d+/)
