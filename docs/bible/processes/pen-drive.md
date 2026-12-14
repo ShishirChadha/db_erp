@@ -3,7 +3,7 @@ slug: pen-drive
 title: Auto Check pen drive (no code to type)
 kind: process
 audience: [owner, manager, employee]
-module: stock
+module: live-stock-qc
 routes: [/q/go, /q/usb/start, '/q/pendrive/[ticket]/[os]', '/q/usb-files/[name]', /dashboard/entry/pen-drive, '/qc-test/[code]', /dashboard/entry/auto-check, /dashboard/troubleshoot, /dashboard/settings]
 keywords: [pen drive, usb, key, auto check, check only, troubleshoot, brightness, fix by itself, no code]
 sources:
@@ -30,7 +30,7 @@ sources:
   - apps/erp/app/q/drivers/route.ts
   - apps/erp/lib/qc-agent/usb/config-files.ts
   - apps/erp/app/q/usb-files/[name]/route.ts
-updated: 2026-12-13
+updated: 2026-12-14
 ---
 
 ## What this is

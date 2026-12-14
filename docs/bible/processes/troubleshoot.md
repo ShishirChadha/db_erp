@@ -3,7 +3,7 @@ slug: troubleshoot
 title: Troubleshoot (diagnose and fix a customer's computer)
 kind: process
 audience: [owner, manager, employee]
-module: repair-jobs
+module: repairs-replacements-rma
 routes: [/dashboard/troubleshoot, '/qc-test/[code]', '/q/[code]', /q/go, /mac]
 keywords: [troubleshoot, repair, customer laptop, camera not working, no sound, wifi not working, driver, fix, hardware fault, diagnose, repair job]
 sources:
@@ -15,7 +15,7 @@ sources:
   - apps/erp/app/api/qc-agent/sessions/[id]/save-to-job/route.ts
   - apps/erp/app/api/qc-agent/[code]/fix/route.ts
   - apps/erp/components/qc-agent/UpdatePanels.tsx
-updated: 2026-12-05
+updated: 2026-12-14
 ---
 
 ## What this is
