@@ -76,5 +76,5 @@ export async function POST(req: NextRequest) {
 
   const result = await createTradeIn(body, { id: sessionUser.id, email: sessionUser.email, role: sessionUser.role })
   if (!result.ok) return NextResponse.json({ error: result.error, error_code: result.error_code }, { status: result.status })
-  return NextResponse.json({ success: true, id: result.id, trade_in_number: result.trade_in_number }, { status: 201 })
+  return NextResponse.json({ success: true, id: result.id, trade_in_number: result.trade_in_number, accessories_returned: result.accessories_returned, accessories_failed: result.accessories_failed }, { status: 201 })
 }

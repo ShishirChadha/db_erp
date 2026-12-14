@@ -15,5 +15,5 @@ export async function GET(req: NextRequest) {
   const found = await lookupTradeInSerial(serial)
   if (found.kind !== 'ours') return NextResponse.json(found)
   const { trade_in_value: _cost, traded_in_at: _at, ...asset } = found.asset
-  return NextResponse.json({ kind: 'ours', asset, previous_sale: found.previous_sale })
+  return NextResponse.json({ kind: 'ours', asset, previous_sale: found.previous_sale, previous_accessories: found.previous_accessories })
 }

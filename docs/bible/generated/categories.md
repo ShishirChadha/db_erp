@@ -84,6 +84,34 @@ Defines the spec schema captured per `sku_master.category`. Source of truth for 
 }
 ```
 
+## BAT — Battery
+
+```json
+{
+  "fields": [
+    {
+      "name": "b",
+      "type": "text",
+      "label": "Brand",
+      "required": false
+    },
+    {
+      "name": "m",
+      "type": "text",
+      "label": "Laptop Model number",
+      "required": false
+    },
+    {
+      "name": "c",
+      "type": "text",
+      "label": "Battery Model Number",
+      "required": false
+    }
+  ],
+  "variant_fields": []
+}
+```
+
 ## CCTV — Camera
 
 ```json

@@ -8,6 +8,8 @@ import { SimpleModal } from "@/components/SimpleModal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
+import { NON_SERIALIZED_CATEGORIES } from "@/lib/sku-categories";
 
 // Take a customer's old laptop as part-payment on a sale (the "upgrade" case):
 // the old sale stays as it is, the laptop comes back to QC pending with the
@@ -27,8 +29,11 @@ const ID_TYPES = ["Aadhaar", "PAN", "Driving licence", "Voter ID", "Passport", "
 const UNIT_CATEGORIES = "LAP,DES,MON,TAB";
 const rupees = (n: number) => `₹${(Math.round(n * 100) / 100).toLocaleString("en-IN")}`;
 
+type Acc = { sku_id: string; description: string; quantity: number };
+type AccRow = Acc & { on: boolean; fromSale?: boolean };
+
 type Lookup =
-  | { kind: "ours"; asset: { id: string; serial_number: string; description: string | null }; previous_sale: { sale_date: string; customer_name: string | null; sale_total: number; payment_account: string | null } | null }
+  | { kind: "ours"; asset: { id: string; serial_number: string; description: string | null }; previous_sale: { sale_date: string; customer_name: string | null; sale_total: number; payment_account: string | null } | null; previous_accessories?: Acc[] }
   | { kind: "new" }
   | { kind: "blocked"; reason: string };
 
@@ -43,11 +48,15 @@ export function TradeInDialog({ sale, onClose, onSaved }: { sale: TradeInSale; o
   const [date, setDate] = useState(() => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }));
   const [condition, setCondition] = useState("");
   const [cameWith, setCameWith] = useState("");
+  // Accessories handed back with it (charger, bag...): ticked ones go back into stock.
+  const [accRows, setAccRows] = useState<AccRow[]>([]);
+  const [accSearch, setAccSearch] = useState("");
+  const [accResults, setAccResults] = useState<any[]>([]);
   const [idType, setIdType] = useState("");
   const [idLast4, setIdLast4] = useState("");
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
-  const [saved, setSaved] = useState<{ id: string; number: string } | null>(null);
+  const [saved, setSaved] = useState<{ id: string; number: string; accessories: number; failed: number } | null>(null);
 
   const total = Number(sale.sale_total) || 0;
   const paid = Number(sale.amount_paid) || 0;
@@ -59,7 +68,13 @@ export function TradeInDialog({ sale, onClose, onSaved }: { sale: TradeInSale; o
     setChecking(true);
     try {
       const res = await apiFetch(`/api/trade-ins/lookup?serial=${encodeURIComponent(clean)}`);
-      setLookup(res.ok ? await res.json() : { kind: "blocked", reason: "Could not check this serial." });
+      const found: Lookup = res.ok ? await res.json() : { kind: "blocked", reason: "Could not check this serial." };
+      setLookup(found);
+      // What went out with it on its last sale is what usually comes back: pre-tick it.
+      if (found.kind === "ours") setAccRows((rows) => {
+        const prev = (found.previous_accessories || []).filter((a) => !rows.some((r) => r.sku_id === a.sku_id)).map((a) => ({ ...a, on: true, fromSale: true }));
+        return [...rows, ...prev];
+      });
     } finally {
       setChecking(false);
     }
@@ -75,6 +90,24 @@ export function TradeInDialog({ sale, onClose, onSaved }: { sale: TradeInSale; o
     return () => clearTimeout(t);
   }, [modelSearch, lookup, model]);
 
+  useEffect(() => {
+    if (!accSearch.trim()) { setAccResults([]); return; }
+    const t = setTimeout(async () => {
+      const res = await apiFetch(`/api/sku-master?category=${NON_SERIALIZED_CATEGORIES.join(",")}&search=${encodeURIComponent(accSearch)}`);
+      const data = await res.json().catch(() => []);
+      setAccResults(Array.isArray(data) ? data.slice(0, 8) : []);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [accSearch]);
+
+  const addAcc = (s: any) => {
+    setAccRows((rows) => rows.some((r) => r.sku_id === s.id)
+      ? rows.map((r) => (r.sku_id === s.id ? { ...r, on: true } : r))
+      : [...rows, { sku_id: s.id, description: s.sku_description || s.full_sku_code, quantity: 1, on: true }]);
+    setAccSearch("");
+  };
+  const setAcc = (id: string, patch: Partial<AccRow>) => setAccRows((rows) => rows.map((r) => (r.sku_id === id ? { ...r, ...patch } : r)));
+
   const submit = async (confirmOverpayment = false) => {
     setError("");
     if (!serial.trim()) { setError("Enter the old laptop's serial number."); return; }
@@ -87,6 +120,7 @@ export function TradeInDialog({ sale, onClose, onSaved }: { sale: TradeInSale; o
       body: JSON.stringify({
         sale_id: sale.id, serial_number: serial.trim(), sku_id: model?.id, value: amount, trade_in_date: date,
         condition_notes: condition || undefined, accessories_included: cameWith || undefined,
+        accessories_returned: accRows.filter((r) => r.on && r.quantity > 0).map((r) => ({ sku_id: r.sku_id, quantity: r.quantity })),
         id_proof_type: idType || undefined, id_proof_last4: idLast4 || undefined, notes: notes || undefined,
         confirm_overpayment: confirmOverpayment || undefined,
       }),
@@ -98,7 +132,7 @@ export function TradeInDialog({ sale, onClose, onSaved }: { sale: TradeInSale; o
     }
     if (data.error_code === "model_required") setLookup({ kind: "new" });
     if (!res.ok) { setError(data.error || "Could not save the trade-in."); return; }
-    setSaved({ id: data.id, number: data.trade_in_number });
+    setSaved({ id: data.id, number: data.trade_in_number, accessories: Number(data.accessories_returned) || 0, failed: Number(data.accessories_failed) || 0 });
     onSaved();
   };
   const { run, pending } = useAsyncAction(submit);
@@ -108,7 +142,9 @@ export function TradeInDialog({ sale, onClose, onSaved }: { sale: TradeInSale; o
       <SimpleModal isOpen onClose={onClose} title="Trade-in saved">
         <p className="text-sm">
           <span className="font-medium">{saved.number}</span>: {rupees(amount)} is now recorded on this sale as a trade-in payment, and the old laptop is in stock as QC pending.
+          {saved.accessories > 0 && ` ${saved.accessories} accessor${saved.accessories === 1 ? "y" : "ies"} that came with it ${saved.accessories === 1 ? "is" : "are"} back in stock too.`}
         </p>
+        {saved.failed > 0 && <p className="text-sm text-destructive mt-2">{saved.failed} accessor{saved.failed === 1 ? "y" : "ies"} could not be put back into stock. Add {saved.failed === 1 ? "it" : "them"} on the Accessories page.</p>}
         <p className="text-sm text-muted-foreground mt-2">Print the buyback slip and get it signed by the customer.</p>
         <div className="flex justify-end gap-2 mt-4">
           <Button variant="outline" onClick={onClose}>Done</Button>
@@ -135,7 +171,7 @@ export function TradeInDialog({ sale, onClose, onSaved }: { sale: TradeInSale; o
         <div>
           <label className="block font-medium mb-1">Old laptop&apos;s serial number</label>
           <div className="flex gap-2">
-            <Input value={serial} onChange={(e) => { setSerial(e.target.value); setLookup(null); setModel(null); }} onBlur={() => check()} placeholder="e.g. 5CG1117D8K" className="uppercase" />
+            <Input value={serial} onChange={(e) => { setSerial(e.target.value); setLookup(null); setModel(null); setAccRows((rows) => rows.filter((r) => !r.fromSale)); }} onBlur={() => check()} placeholder="e.g. 5CG1117D8K" className="uppercase" />
             <Button variant="outline" onClick={() => check()} disabled={checking || !serial.trim()} loading={checking}>Check</Button>
           </div>
           {lookup?.kind === "ours" && (
@@ -194,8 +230,34 @@ export function TradeInDialog({ sale, onClose, onSaved }: { sale: TradeInSale; o
           <Input value={condition} onChange={(e) => setCondition(e.target.value)} placeholder="e.g. working, scratches on lid, battery weak" />
         </div>
         <div>
-          <label className="block font-medium mb-1">Came with</label>
-          <Input value={cameWith} onChange={(e) => setCameWith(e.target.value)} placeholder="e.g. charger, bag" />
+          <label className="block font-medium mb-1">Came back with it (goes back into stock)</label>
+          {accRows.length > 0 && (
+            <div className="rounded-md border divide-y mb-2">
+              {accRows.map((r) => (
+                <div key={r.sku_id} className="flex items-center gap-2 px-2 py-1.5">
+                  <Checkbox checked={r.on} onCheckedChange={(v) => setAcc(r.sku_id, { on: v === true })} aria-label={r.description} />
+                  <span className={`flex-1 min-w-0 truncate ${r.on ? "" : "text-muted-foreground line-through"}`}>{r.description}</span>
+                  <Input type="number" min={1} max={20} value={r.quantity} onChange={(e) => setAcc(r.sku_id, { quantity: Math.max(1, Math.min(20, Math.floor(Number(e.target.value) || 1))) })} className="w-16 text-right tabular-nums" aria-label="Quantity" disabled={!r.on} />
+                </div>
+              ))}
+            </div>
+          )}
+          {lookup?.kind === "ours" && accRows.length > 0 && <p className="text-xs text-muted-foreground -mt-1 mb-2">Ticked from what went out with it on its last sale. Untick anything the customer kept.</p>}
+          <Input value={accSearch} onChange={(e) => setAccSearch(e.target.value)} placeholder="Add a charger, bag... (search accessories)" />
+          {accResults.length > 0 && (
+            <div className="mt-1 rounded-md border divide-y max-h-48 overflow-y-auto">
+              {accResults.map((s) => (
+                <button key={s.id} type="button" className="block w-full text-left px-2 py-1.5 hover:bg-muted" onClick={() => addAcc(s)}>
+                  {s.sku_description || s.full_sku_code}
+                  <span className="text-xs text-muted-foreground"> · {s.full_sku_code}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        <div>
+          <label className="block font-medium mb-1">Anything else with it (note only)</label>
+          <Input value={cameWith} onChange={(e) => setCameWith(e.target.value)} placeholder="e.g. original box" />
         </div>
         <div className="grid grid-cols-2 gap-2">
           <div>

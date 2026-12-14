@@ -588,7 +588,7 @@ Append-only punch-event log. A correction is a new row plus a void on the old on
 
 Row-per-action audit trail across every module -- distinct from the unrelated activities/"Activity Hub" task system. Written via lib/audit-log.ts logAuditEvent(). References field_corrections rows (via field_correction_ids) for update-type events rather than duplicating field-diff storage.
 
-~10,083 rows (estimate)
+~10,530 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1061,7 +1061,7 @@ Short WhatsApp links to a PI/quotation PDF (digitalbluez.com/d/<code>). Service 
 
 ## driver_library
 
-~25 rows (estimate)
+~32 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1472,7 +1472,7 @@ Acknowledges a doc_series_gap number as one that was genuinely raised and cancel
 
 Heading-level chunks of a kb_chapters row, for search-hit highlighting/deep-linking within a chapter.
 
-~694 rows (estimate)
+~696 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1673,7 +1673,7 @@ Singleton config for the marketing content generator (brand voice, default CTA/c
 
 ## notifications
 
-~1,621 rows (estimate)
+~1,813 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2059,7 +2059,7 @@ Blocks writes dated on or before locked_through_date for a module. Enforced in t
 
 ## qc_agent_sessions
 
-~78 rows (estimate)
+~80 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2721,7 +2721,7 @@ Owner-requested restart/shutdown of the self-hosted ProDesk, polled and executed
 
 ## server_metrics
 
-~36,681 rows (estimate)
+~40,649 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -3034,6 +3034,7 @@ Shift timings, grace, half/full-day worked-minute thresholds and weekly offs. A 
 | voided_at | timestamp with time zone | yes |  |  |  |
 | voided_by | uuid | yes |  | FK -> profiles.id |  |
 | void_reason | text | yes |  |  |  |
+| accessories_returned | jsonb | no | `'[]'::jsonb` |  |  |
 
 ## uploaded_documents
 
@@ -3184,7 +3185,7 @@ Shift timings, grace, half/full-day worked-minute thresholds and weekly offs. A 
 
 Anonymous real-visitor Core Web Vitals from both apps (POST /api/vitals). Summarised by ops_web_vitals_summary() for the daily health report. 30-day retention.
 
-~6,659 rows (estimate)
+~5,734 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -3200,7 +3201,7 @@ Anonymous real-visitor Core Web Vitals from both apps (POST /api/vitals). Summar
 
 ## website_health_checks
 
-~4,320 rows (estimate)
+~4,457 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|

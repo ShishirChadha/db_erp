@@ -17,6 +17,9 @@ import { istToday } from '@/lib/attendance'
 //     accounts, so it can never be mistaken for money received).
 // A laptop that was never ours becomes a new stock row (from_trade_in), kept
 // out of the "needs PO" queue since there is no vendor to raise one with.
+// Accessories that come back with it (charger, bag -- owner, 2026-12-14) go
+// back into stock too, quantity-only like any accessory, and are listed in
+// trade_ins.accessories_returned so undoing the trade-in takes them out again.
 
 export const TRADE_IN_ACCOUNT = 'Trade-in'
 export const ID_PROOF_TYPES = ['Aadhaar', 'PAN', 'Driving licence', 'Voter ID', 'Passport', 'Other'] as const
@@ -32,6 +35,8 @@ export interface TradeInInput {
   trade_in_date?: string | null
   condition_notes?: string | null
   accessories_included?: string | null
+  /** Accessories handed back with the laptop: each goes back into stock. */
+  accessories_returned?: { sku_id: string; quantity?: number }[] | null
   id_proof_type?: string | null
   id_proof_last4?: string | null
   notes?: string | null
@@ -46,9 +51,33 @@ export type TradeInLookup =
       kind: 'ours'
       asset: { id: string; sku_id: string; serial_number: string; status: string; qc_status: string | null; description: string | null; trade_in_value: number | null; traded_in_at: string | null }
       previous_sale: { id: string; sale_date: string; customer_id: string | null; customer_name: string | null; sale_total: number; payment_account: string | null } | null
+      /** What went out with it on that sale (bundled or sold alongside) -- likely to come back with it. */
+      previous_accessories: ReturnedAccessory[]
     }
   | { kind: 'new' }
   | { kind: 'blocked'; reason: string }
+
+export type ReturnedAccessory = { sku_id: string; quantity: number; description: string }
+
+// The accessories that left with a unit on its sale: the sale's own bundled
+// list (bundled_accessories) plus accessory rows sold alongside it
+// (bundled_with_sale_id). Descriptions only, never cost.
+async function accessoriesOfSale(saleId: string): Promise<ReturnedAccessory[]> {
+  const [{ data: sale }, { data: loose }] = await Promise.all([
+    supabaseAdmin.from('sales').select('bundled_accessories').eq('id', saleId).maybeSingle(),
+    supabaseAdmin.from('sales').select('accessory_id, accessory_quantity').eq('bundled_with_sale_id', saleId).eq('is_deleted', false),
+  ])
+  const qty = new Map<string, number>()
+  const add = (id: unknown, q: unknown) => {
+    if (typeof id !== 'string' || !id) return
+    qty.set(id, (qty.get(id) || 0) + Math.max(1, Math.floor(Number(q) || 1)))
+  }
+  for (const b of Array.isArray(sale?.bundled_accessories) ? sale!.bundled_accessories : []) add((b as any)?.accessory_id, (b as any)?.quantity)
+  for (const r of loose || []) add(r.accessory_id, r.accessory_quantity)
+  if (!qty.size) return []
+  const { data: skus } = await supabaseAdmin.from('sku_master').select('id, sku_description, full_sku_code').in('id', [...qty.keys()])
+  return (skus || []).map((k: any) => ({ sku_id: k.id, quantity: qty.get(k.id) || 1, description: k.sku_description || k.full_sku_code }))
+}
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 const rupees = (n: number) => `₹${round2(n).toLocaleString('en-IN')}`
@@ -80,6 +109,7 @@ export async function lookupTradeInSerial(serialRaw: string): Promise<TradeInLoo
     .maybeSingle()
   return {
     kind: 'ours',
+    previous_accessories: sale ? await accessoriesOfSale(sale.id) : [],
     asset: {
       id: a.id, sku_id: a.sku_id, serial_number: a.serial_number, status: a.status, qc_status: a.qc_status,
       description: a.sku_master?.sku_description ?? null,
@@ -89,7 +119,7 @@ export async function lookupTradeInSerial(serialRaw: string): Promise<TradeInLoo
   }
 }
 
-export async function createTradeIn(input: TradeInInput, actor: Actor): Promise<{ ok: true; id: string; trade_in_number: string } | Fail> {
+export async function createTradeIn(input: TradeInInput, actor: Actor): Promise<{ ok: true; id: string; trade_in_number: string; accessories_returned: number; accessories_failed: number } | Fail> {
   const value = round2(Number(input.value))
   if (!(value > 0)) return { ok: false, status: 400, error: 'Enter the trade-in value (more than ₹0).' }
   const date = input.trade_in_date || istToday()
@@ -100,6 +130,24 @@ export async function createTradeIn(input: TradeInInput, actor: Actor): Promise<
   if (idType && !(ID_PROOF_TYPES as readonly string[]).includes(idType)) return { ok: false, status: 400, error: `ID proof type must be one of: ${ID_PROOF_TYPES.join(', ')}.` }
   const serial = (input.serial_number || '').trim()
   if (!serial) return { ok: false, status: 400, error: 'The old laptop\'s serial number is required.' }
+
+  // Accessories coming back with it: accessory SKUs only, 1-20 each.
+  const accQty = new Map<string, number>()
+  for (const a of input.accessories_returned || []) {
+    const q = Math.floor(Number(a?.quantity ?? 1))
+    if (!a?.sku_id || !(q >= 1 && q <= 20)) return { ok: false, status: 400, error: 'Each returned accessory needs a quantity of 1 to 20.' }
+    accQty.set(a.sku_id, (accQty.get(a.sku_id) || 0) + q)
+  }
+  let accessories: ReturnedAccessory[] = []
+  if (accQty.size) {
+    const { data: accSkus } = await supabaseAdmin.from('sku_master').select('id, sku_description, full_sku_code, category').in('id', [...accQty.keys()])
+    if ((accSkus || []).length !== accQty.size) return { ok: false, status: 400, error: 'A returned accessory was not found in the catalogue.' }
+    const notAcc = (accSkus || []).find((k: any) => !NON_SERIALIZED_CATEGORIES.includes(k.category))
+    if (notAcc) return { ok: false, status: 400, error: `${notAcc.sku_description || notAcc.full_sku_code} is not an accessory -- a laptop comes back as its own trade-in.` }
+    accessories = (accSkus || []).map((k: any) => ({ sku_id: k.id, quantity: accQty.get(k.id)!, description: k.sku_description || k.full_sku_code }))
+  }
+  // The slip's "came with" line: the ticked accessories, then anything typed as a note.
+  const accessoriesText = [...accessories.map((a) => (a.quantity > 1 ? `${a.quantity} x ` : '') + a.description), input.accessories_included?.trim()].filter(Boolean).join(', ') || null
 
   const { data: sale } = await supabaseAdmin
     .from('sales')
@@ -202,7 +250,7 @@ export async function createTradeIn(input: TradeInInput, actor: Actor): Promise<
       previous_sale_id: lookup.kind === 'ours' ? lookup.previous_sale?.id ?? null : null,
       previous_qc_status: lookup.kind === 'ours' ? lookup.asset.qc_status : null,
       sale_id: sale.id, value, payment_account: sale.payment_account,
-      condition_notes: conditionNotes, accessories_included: input.accessories_included?.trim() || null,
+      condition_notes: conditionNotes, accessories_included: accessoriesText,
       id_proof_type: idType, id_proof_last4: last4, notes: input.notes?.trim() || null,
       entered_by: actor.id, created_at: createdAt,
     })
@@ -230,6 +278,10 @@ export async function createTradeIn(input: TradeInInput, actor: Actor): Promise<
   }
   await supabaseAdmin.from('trade_ins').update({ sale_payment_id: payment.id }).eq('id', tradeIn.id)
 
+  // ---- 4. accessories that came back with it go into stock (quantity only)
+  const returned = await returnAccessories(accessories, tradeInNumber, serial, actor.id)
+  if (returned.length) await supabaseAdmin.from('trade_ins').update({ accessories_returned: returned }).eq('id', tradeIn.id)
+
   await logAuditEvent({
     actor: { id: actor.id, email: actor.email ?? undefined, role: actor.role as any },
     actionType: 'create',
@@ -240,7 +292,21 @@ export async function createTradeIn(input: TradeInInput, actor: Actor): Promise<
     metadata: { sale_id: sale.id, asset_id: assetId, was_our_unit: lookup.kind === 'ours', value, entity: sale.payment_account },
   })
 
-  return { ok: true, id: tradeIn.id, trade_in_number: tradeInNumber }
+  return { ok: true, id: tradeIn.id, trade_in_number: tradeInNumber, accessories_returned: returned.length, accessories_failed: accessories.length - returned.length }
+}
+
+// +quantity for each accessory (trigger-synced into quantity_in_stock); returns
+// those actually recorded, so the trade-in only lists what undo can reverse.
+async function returnAccessories(list: ReturnedAccessory[], tradeInNumber: string, serial: string, actorId: string): Promise<ReturnedAccessory[]> {
+  const done: ReturnedAccessory[] = []
+  for (const a of list) {
+    const { error } = await supabaseAdmin.from('stock_movements').insert({
+      sku_id: a.sku_id, movement_type: 'adjustment', quantity_change: a.quantity,
+      notes: `Trade-in ${tradeInNumber} -- came back with ${serial}`, created_by: actorId,
+    })
+    if (!error) done.push(a)
+  }
+  return done
 }
 
 // Owner-only undo: only while the unit is still with us and hasn't been sold
@@ -280,6 +346,13 @@ export async function voidTradeIn(id: string, actor: Actor, reason: string): Pro
     sku_id: asset.sku_id, movement_type: 'adjustment', quantity_change: -1,
     notes: `Trade-in ${t.trade_in_number} undone -- ${reason}`, created_by: actor.id,
   })
+
+  for (const a of (Array.isArray(t.accessories_returned) ? t.accessories_returned : []) as ReturnedAccessory[]) {
+    await supabaseAdmin.from('stock_movements').insert({
+      sku_id: a.sku_id, movement_type: 'adjustment', quantity_change: -Math.abs(Number(a.quantity) || 1),
+      notes: `Trade-in ${t.trade_in_number} undone (came back with it) -- ${reason}`, created_by: actor.id,
+    })
+  }
 
   await supabaseAdmin.from('trade_ins').update({ voided_at: new Date().toISOString(), voided_by: actor.id, void_reason: reason }).eq('id', id)
   await logAuditEvent({

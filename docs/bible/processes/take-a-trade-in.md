@@ -13,6 +13,7 @@ sources:
   - apps/erp/app/dashboard/trade-ins/**
   - apps/erp/lib/assistant/trade-in.ts
   - supabase/migrations/20261123_trade_ins.sql
+  - supabase/migrations/20261214b_trade_in_accessories.sql
 updated: 2026-12-14
 ---
 
@@ -72,10 +73,16 @@ already be GST-filed.
    - **New to us**: pick its model from the catalogue (add it in SKU Master
      first if it's missing). A new stock record is created.
    - **Blocked**: the serial is already in our stock, rented, or on two records.
-4. Enter the **trade-in value**, date, condition, what came with it (charger,
-   bag), and the customer's ID type with only its **last 4 characters**
-   (never the full Aadhaar/PAN number).
-5. Save, then **Print buyback slip**: two copies, the customer signs one for
+4. Enter the **trade-in value**, date, condition, and the customer's ID type
+   with only its **last 4 characters** (never the full Aadhaar/PAN number).
+5. **Came back with it** (2026-12-14): tick the accessories the customer handed
+   back. For a laptop we sold, the list is **pre-ticked** with what went out
+   with it on its last sale (bundled adapter, bag, mouse...); untick anything
+   the customer kept, change a quantity, or search to add another accessory.
+   Ticked accessories go **back into stock** (+quantity, like any accessory).
+   Anything that isn't a stock item (e.g. the original box) goes in
+   "Anything else with it" as a note.
+6. Save, then **Print buyback slip**: two copies, the customer signs one for
    our file. It carries their declaration that the laptop is theirs to sell.
 
 If the trade-in plus what's already paid would exceed the sale total, you're
@@ -83,6 +90,10 @@ asked to confirm (it is almost always a typo).
 
 ## What it does, exactly
 
+- **Accessories that came back** get a +quantity stock entry each ("Trade-in
+  TRD-… -- came back with <serial>") and are listed on the trade-in
+  (`trade_ins.accessories_returned`). The slip's "came with" line lists them,
+  plus any note.
 - **The old laptop** goes to **QC pending**, stock +1. Its cost for its next
   sale is the trade-in value (`asset_ledger.trade_in_value`). Its original
   purchase cost (`cost_price`) is untouched, so a PO attached later for the
@@ -103,7 +114,12 @@ Owner, Trade-ins page → **Undo** (with a reason). It works only while the
 laptop is still with us and hasn't been sold again; void that later sale
 first if it has. Undo removes the Trade-in payment from the sale, and either
 puts the unit back to **sold** (if it was ours) or takes it out of stock (if
-it was new to us).
+it was new to us). Accessories that came back with it are taken out of stock
+again.
+
+Forgot to tick an accessory that came back? The owner can undo the trade-in and
+take it again with the box ticked, or add the accessory on the Accessories page
+with a note naming the trade-in.
 
 A Trade-in payment can't be edited or deleted on its own, and a sale with a
 trade-in can't be voided until the trade-in is undone — the payment, the
