@@ -75,6 +75,13 @@ interface ChapterListItem {
   updated_at: string
 }
 
+// Words people type around a search that say nothing about the feature.
+const SEARCH_FILLER = new Set([
+  'what', 'is', 'the', 'a', 'an', 'of', 'to', 'how', 'do', 'i', 'we', 'in', 'for', 'and', 'or', 'on', 'my',
+  'process', 'steps', 'step', 'procedure', 'way', 'guide', 'help', 'about', 'can', 'does', 'it', 'this',
+  'kaise', 'kya', 'hai', 'kare', 'karna', 'karte', 'ka', 'ki', 'ke', 'me', 'mein',
+])
+
 export default function HelpCenterPage() {
   const [chapters, setChapters] = useState<ChapterListItem[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -101,11 +108,19 @@ export default function HelpCenterPage() {
   // replacement"), in either word order. Every typed word must appear
   // somewhere across title/summary/keywords; found this the hard way when
   // real content existed but a two-word search came up empty.
-  const qWords = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  // Question words ("what is the process of trade in", "kaise kare") are
+  // dropped so they can't sink a match, and hyphens/spaces are ignored inside
+  // words so "tradein", "trade in" and "trade-in" all find the same chapter.
+  const squash = (t: string) => t.toLowerCase().replace(/[-_]/g, '')
+  const allWords = query.trim().toLowerCase().split(/[\s?,.!]+/).filter(Boolean)
+  const meaningful = allWords.filter((w) => !SEARCH_FILLER.has(w))
+  const qWords = (meaningful.length ? meaningful : allWords).map(squash)
   const matches = (c: ChapterListItem) => {
     if (qWords.length === 0) return true
-    const haystack = `${c.title} ${c.summary} ${c.keywords.join(' ')}`.toLowerCase()
-    return qWords.every((w) => haystack.includes(w))
+    const raw = `${c.slug} ${c.title} ${c.summary} ${c.keywords.join(' ')}`
+    const haystack = squash(raw)
+    const joined = haystack.replace(/\s+/g, '')
+    return qWords.every((w) => haystack.includes(w) || joined.includes(w))
   }
 
   const modules = useMemo(

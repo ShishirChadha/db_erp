@@ -1,6 +1,6 @@
 ---
 slug: take-a-trade-in
-title: Taking a customer's old laptop in part-payment (trade-in / upgrade)
+title: Trade-in / upgrade (customer's old laptop in part-payment)
 kind: process
 audience: [owner, manager, employee]
 module: sales-invoicing
@@ -13,7 +13,7 @@ sources:
   - apps/erp/app/dashboard/trade-ins/**
   - apps/erp/lib/assistant/trade-in.ts
   - supabase/migrations/20261123_trade_ins.sql
-updated: 2026-11-23
+updated: 2026-12-14
 ---
 
 ## What this is
