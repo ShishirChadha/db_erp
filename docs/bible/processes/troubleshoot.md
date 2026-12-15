@@ -5,7 +5,7 @@ kind: process
 audience: [owner, manager, employee]
 module: repairs-replacements-rma
 routes: [/dashboard/troubleshoot, '/qc-test/[code]', '/q/[code]', /q/go, /mac]
-keywords: [troubleshoot, repair, customer laptop, camera not working, no sound, wifi not working, driver, fix, hardware fault, diagnose, repair job]
+keywords: [troubleshoot, repair, customer laptop, camera not working, no sound, wifi not working, driver, fix, hardware fault, diagnose, repair job, type what you want, claude, ai, solution bank, powershell script, install chrome, excel only]
 sources:
   - apps/erp/app/dashboard/troubleshoot/page.tsx
   - apps/erp/lib/qc-agent/troubleshoot.ts
@@ -15,7 +15,16 @@ sources:
   - apps/erp/app/api/qc-agent/sessions/[id]/save-to-job/route.ts
   - apps/erp/app/api/qc-agent/[code]/fix/route.ts
   - apps/erp/components/qc-agent/UpdatePanels.tsx
-updated: 2026-12-14
+  - apps/erp/lib/qc-agent/intents.ts
+  - apps/erp/lib/qc-agent/assistant.ts
+  - apps/erp/components/qc-agent/AskBox.tsx
+  - apps/erp/app/api/qc-agent/sessions/[id]/ask/route.ts
+  - apps/erp/app/api/qc-agent/sessions/[id]/ask/[askId]/route.ts
+  - apps/erp/app/api/qc-agent/[code]/ask-result/route.ts
+  - apps/erp/app/api/qc-agent/[code]/recheck/route.ts
+  - supabase/migrations/20261215_troubleshoot_assistant.sql
+  - supabase/migrations/20261215b_troubleshoot_follow_up.sql
+updated: 2026-12-15
 ---
 
 ## What this is
@@ -51,9 +60,53 @@ part to suspect. Nothing is stocked in, QC'd or merged.
    only if blank. **Save and finish** also ends the run. A walk-in run can be
    attached to a job first.
 
+## Type what you want: suggestions, solution bank, Claude (2026-12-15)
+
+At the top of Troubleshoot (before Start, and on a running run) there's a box:
+**type what you want**, e.g. "camera not working", "install chrome and excel
+only", "laptop very slow after update".
+
+1. **Suggestions while you type.** Matching sentences appear under the box.
+   Picking one costs nothing; it's the same as pressing the buttons:
+   - installs (Chrome; Microsoft 365, or only the apps you named, e.g. "Excel
+     only"; Windows updates; drivers; activate Windows) go to the computer as
+     one request and install in the background;
+   - complaints ("Camera not working"…) are added to the diagnosis cards;
+   - "Do Auto Check" points to New Entry → Auto Check (it's its own run).
+   Words the rules recognise when you just press **Send** are handled the same
+   way, also free.
+2. **Your own words** (nothing matched) go to the **solution bank** first: fixes
+   that worked before on a computer, matched on the words and the maker/model.
+   A saved solution shows how often it worked, with a button to run it. Free.
+3. **Claude** only when the bank has nothing, or when you press **Ask Claude**.
+   It reads the scan (serials, MAC addresses, Wi-Fi names and user names are
+   removed first) and answers with what's wrong, the part if it's hardware,
+   steps for you, and fixes it may only pick from the run's own whitelist.
+   About ₹1–4 per answer (Claude Sonnet 5.5); the cost shows on each answer.
+   Limits: 60 answers a day for the whole shop, 8 per run.
+4. **PowerShell fix by Claude (only if ticked).** Tick "it may also write a
+   PowerShell fix" and Claude can write a script: a fix, or, when the scan isn't
+   enough, a **read-only check** that only prints what it needs. **Nothing runs
+   until the owner or someone who can edit Repair Jobs reads it, ticks "I have
+   read this script" and presses Approve and run.** Before that, the ERP refuses
+   scripts that touch disks/partitions, boot or BitLocker, backups, downloads,
+   hidden code, user accounts, passwords, antivirus/firewall, the customer's
+   files or system folders, add something to startup or scheduled tasks, or
+   restart the computer. On the computer it runs once, from memory (never saved
+   to disk), after a restore point when System Protection is on, and is stopped
+   after 10 minutes. What it printed shows under it. **Ask Claude what to do
+   next** sends that output back to Claude for the actual fix.
+5. **"Did it fix the problem?" Yes / No.** Yes saves what was done (the fixes
+   that ran, the approved script, or the steps) into the solution bank, so the
+   next computer with the same problem gets it free. No counts against a saved
+   solution; one that fails more than it works stops being offered. The owner
+   can remove a wrong solution (Remove on it).
+
+From a pen drive: option 6 on the menu does the same (see **pen-drive**).
+
 ## What it can fix (the whitelist)
 
-The script runs only these, and only ones the diagnosis proposed:
+The script runs only these (plus a PowerShell fix a person approved, above), and only ones the diagnosis proposed:
 - switch a disabled device on;
 - reinstall a device (remove + rescan);
 - allow camera / microphone in Windows privacy settings;

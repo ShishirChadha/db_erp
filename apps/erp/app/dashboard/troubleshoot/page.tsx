@@ -19,6 +19,8 @@ import { CopyLine, LenovoPanel, WindowsUpdatePanel, type LenovoBox, type Windows
 import { macCommand, publicOrigin, windowsCommand } from '@/lib/qc-agent/origin'
 import { FEATURES, featuresFromText, type FeatureKey } from '@/lib/qc-agent/troubleshoot-features'
 import type { Card } from '@/lib/qc-agent/troubleshoot'
+import { AskBox, SuggestInput, type AskContext } from '@/components/qc-agent/AskBox'
+import { INTENT_BY_ID, parseRequest } from '@/lib/qc-agent/intents'
 
 interface Job { id: string; job_number: string; problem_description?: string | null; customer_device_description?: string | null; customer_device_serial?: string | null; customers?: { customer_name?: string | null; phone?: string | null } | null }
 interface TView {
@@ -32,7 +34,7 @@ interface TView {
   troubleshoot: {
     repair_job_id: string | null; complaints: string[]; cards: Card[]; saved_to_job_at: string | null
     fix_run: { at: string; state: 'running' | 'done'; progress?: string | null; results: { id: string; result: string }[]; reboot_required?: boolean } | null
-  } | null
+  } & AskContext | null
 }
 interface OpenRun { id: string; code: string; created_at: string; manufacturer: string | null; model: string | null; serial: string | null; repair_job_id: string | null; source?: string | null }
 
@@ -60,6 +62,21 @@ function TroubleshootPage() {
   const [stress, setStress] = useState(false)
   const [starting, setStarting] = useState(false)
   const [open, setOpen] = useState<OpenRun[]>([])
+  // Typed requests made before the run exists: sent to it right after Start.
+  const [pending, setPending] = useState<{ text: string; intent_ids?: string[] }[]>([])
+  const [allowScript, setAllowScript] = useState(false)
+  const takeRequest = (ids: string[], text: string) => {
+    const label = text || ids.map((i) => INTENT_BY_ID[i]?.text).filter(Boolean).join(' + ')
+    const run = ids.map((i) => INTENT_BY_ID[i]?.run).find(Boolean)
+    if (run === 'auto_check' || run === 'check_only') {
+      if (confirm('Auto Check (QC / check without stock entry) is its own run. Open New Entry → Auto Check?')) router.push('/dashboard/entry/auto-check')
+      return
+    }
+    const feats = ids.map((i) => INTENT_BY_ID[i]?.feature).filter(Boolean) as FeatureKey[]
+    if (feats.length) setComplaints((s) => new Set([...s, ...feats]))
+    // Installs (and unknown words) go to the run once it starts.
+    if (!ids.length || ids.some((i) => INTENT_BY_ID[i]?.install)) setPending((p) => [...p, ids.length ? { text: label, intent_ids: ids } : { text: label }])
+  }
   const discardRun = async (o: OpenRun) => {
     if (!confirm(`Discard ${o.code}? The computer's troubleshoot run stops. Nothing already fixed is undone.`)) return
     const res = await apiFetch(`/api/qc-agent/sessions/${o.id}`, { method: 'DELETE' })
@@ -92,6 +109,9 @@ function TroubleshootPage() {
       const res = await apiFetch('/api/qc-agent/sessions', { method: 'POST', body: JSON.stringify({ mode: 'troubleshoot', complaints: Array.from(complaints), stress, repair_job_id: job?.id || undefined }) })
       const body = await res.json()
       if (!res.ok) throw new Error(body.error || 'Could not start')
+      for (const p of pending) {
+        await apiFetch(`/api/qc-agent/sessions/${body.id}/ask`, { method: 'POST', body: JSON.stringify({ ...p, allow_script: allowScript }) }).catch(() => null)
+      }
       router.replace(`/dashboard/troubleshoot?s=${body.id}`)
     } catch (e: any) { toast.error(e.message) } finally { setStarting(false) }
   }
@@ -125,6 +145,30 @@ function TroubleshootPage() {
           ) : (
             <p className="text-sm text-muted-foreground">For a customer&apos;s laptop or desktop. You can attach this to a repair job afterwards, or start it from the job itself (Repair Jobs → Troubleshoot).</p>
           )}
+          <div className="space-y-2">
+            <div className="text-sm font-medium">Type what you want <span className="font-normal text-muted-foreground">(suggestions are free; your own words go to the solution bank, then Claude)</span></div>
+            <SuggestInput
+              onPick={(ids, text) => takeRequest(ids, text)}
+              onSubmit={(text) => { const p = parseRequest(text); takeRequest(p.ids, text) }}
+            />
+            {pending.length > 0 && (
+              <div className="rounded border bg-muted/40 p-2 text-sm space-y-1">
+                <div className="text-xs text-muted-foreground">Sent to the computer when you press Start:</div>
+                {pending.map((p, i) => (
+                  <div key={i} className="flex items-center justify-between gap-2">
+                    <span>“{p.text}”{!p.intent_ids && <span className="text-xs text-muted-foreground"> (solution bank / Claude)</span>}</span>
+                    <button type="button" onClick={() => setPending((l) => l.filter((_, k) => k !== i))} className="text-xs text-destructive hover:underline">Remove</button>
+                  </div>
+                ))}
+                {pending.some((p) => !p.intent_ids) && (
+                  <label className="flex items-start gap-2 text-xs pt-1">
+                    <Checkbox checked={allowScript} onCheckedChange={(v) => setAllowScript(!!v)} className="mt-0.5" />
+                    <span>Claude may also write a PowerShell fix (it runs only after someone approves it)</span>
+                  </label>
+                )}
+              </div>
+            )}
+          </div>
           <div>
             <div className="text-sm font-medium mb-2">What&apos;s the complaint? <span className="font-normal text-muted-foreground">(pick none to check everything)</span></div>
             <div className="flex flex-wrap gap-2">
@@ -230,6 +274,8 @@ function RunView({ view, onRefresh, canEditJobs }: { view: TView; onRefresh: () 
         )}
         {ended && <p className="text-sm text-muted-foreground">This run has ended{view.status === 'completed' ? ' (saved to the repair job)' : ' (code expired)'}.</p>}
       </div>
+
+      <AskBox sessionId={view.id} ctx={t} connected={view.script_connected} ended={ended} onRefresh={onRefresh} />
 
       {(view as any).options?.auto_fix && (
         <p className="text-xs text-muted-foreground">Started from a shop pen drive: the safe fixes run by themselves once the scans finish. Network reset and Windows updates still need you to press Fix.</p>

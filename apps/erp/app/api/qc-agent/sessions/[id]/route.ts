@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase/service'
-import { getSessionUser, hasPageAccess } from '@/lib/auth/session'
+import { getSessionUser, hasPageAccess, isOwner, canEditPage } from '@/lib/auth/session'
+import { ASK_COLUMNS, aiCallsToday, AI_DAILY_LIMIT } from '@/lib/qc-agent/assistant'
 import { agentCommand, isExpired, SESSION_COLUMNS, AUTO_CHECK_PAGES, canSeeRun } from '@/lib/qc-agent/session'
 import { evaluateSession, type SessionRow } from '@/lib/qc-agent/evaluate'
 import { diagnose, qcFixCards } from '@/lib/qc-agent/troubleshoot'
@@ -64,7 +65,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const row = data as SessionRow
   if (!canSeeRun(user, row)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
 
-  const evaluation = await evaluateSession(row)
+  const isTs = row.options?.mode === 'troubleshoot'
+  const [evaluation, asksRes, aiToday] = await Promise.all([
+    evaluateSession(row),
+    isTs ? supabaseAdmin.from('troubleshoot_asks').select(ASK_COLUMNS).eq('session_id', row.id).order('created_at', { ascending: true }).limit(50) : Promise.resolve({ data: [] as any[] }),
+    isTs ? aiCallsToday() : Promise.resolve(0),
+  ])
   const liveAgeMs = row.live_at ? Date.now() - new Date(row.live_at).getTime() : null
 
   return NextResponse.json({
@@ -88,6 +94,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
           cards: diagnose({ report: row.hardware_report, background: row.background_results, interactive: row.interactive_results, live: row.live, complaints: row.options?.complaints, platform: platformOf(row.hardware_report) }),
           fix_run: row.background_results?.fix_run ?? null,
           saved_to_job_at: (row.options as any)?.saved_to_job_at ?? null,
+          // Typed requests on this run (bank / Claude answers, scripts) -- lib/qc-agent/assistant.ts
+          asks: asksRes.data || [],
+          can_approve_scripts: isOwner(user) || canEditPage(user, 'repair_jobs'),
+          is_owner: isOwner(user),
+          ai_left_today: Math.max(0, AI_DAILY_LIMIT - aiToday),
         }
       : null,
     // Auto Check: features to offer "Try to fix" for, and the fix in progress.

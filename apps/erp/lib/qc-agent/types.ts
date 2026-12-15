@@ -243,7 +243,11 @@ export interface InteractiveResults {
   usb_ports_declared?: number | null
   // A request for the script on the laptop (e.g. step the brightness). The
   // script remembers the last `at` it ran, so this is never cleared.
-  command?: { name: 'brightness_sweep' | 'recheck' | 'lenovo_install' | 'fix'; at: string; scan_updates?: boolean; install_drivers?: boolean; maker?: boolean; activate?: boolean; decrypt?: boolean; install_office?: 'home' | 'business'; ids?: string[]
+  command?: { name: 'brightness_sweep' | 'recheck' | 'lenovo_install' | 'fix' | 'ai_script'; at: string; scan_updates?: boolean; install_drivers?: boolean; maker?: boolean; activate?: boolean; decrypt?: boolean; install_office?: 'home' | 'business'; ids?: string[]
+    /** Typed requests (2026-12-15): Chrome, Office with only these apps, Windows' own updates. */
+    install_chrome?: boolean; office_apps?: string[]; install_updates?: boolean
+    /** ai_script: the troubleshoot_asks row and the PowerShell a person approved. */
+    ask_id?: string; script?: string
     /** The script session that took this install / fix (live route): another session -- the
      *  laptop restarted mid-install -- never gets it again. */
     taken_by?: string } | null
@@ -289,4 +293,8 @@ export interface SessionOptions {
   /** asset_id came from the review screen's "Already entered without a serial? It's
    *  this one" pick, not from the unit's page -- so it can be undone. */
   picked_unit?: boolean
+  /** A typed request is waiting for the laptop's scans before the bank / Claude look at it (live route). */
+  ask_waiting?: boolean
+  /** The last typed-request answer, printed once in the laptop's window (pen-drive runs). */
+  notice?: { at: string; text: string } | null
 }

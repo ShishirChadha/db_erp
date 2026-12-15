@@ -6,6 +6,7 @@ import type { SessionRow } from '@/lib/qc-agent/evaluate'
 import { diagnose, proposedFixes, qcFixCards } from '@/lib/qc-agent/troubleshoot'
 import { isAllowedFix } from '@/lib/qc-agent/troubleshoot-features'
 import { deviceKind, platformOf } from '@/lib/qc-agent/parse'
+import { commandBusy } from '@/lib/qc-agent/assistant'
 
 // POST { ids } -- run Troubleshoot fixes on the customer's computer. Only ids
 // the server's own diagnosis proposes right now AND the fix whitelist allows
@@ -21,6 +22,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!row || !canSeeRun(user, row)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   if (row.status === 'completed' || isExpired(row)) return NextResponse.json({ error: 'This run has ended.' }, { status: 409 })
 
+  if (row.interactive_results?.command?.name === 'ai_script' && commandBusy(row)) {
+    return NextResponse.json({ error: 'An approved script is running on the computer. Try again when it finishes.' }, { status: 409 })
+  }
   const running = row.background_results?.fix_run
   if (running?.state === 'running' && Date.now() - new Date(running.at).getTime() < 30 * 60_000) {
     return NextResponse.json({ error: 'Fixes are already running on the computer.' }, { status: 409 })

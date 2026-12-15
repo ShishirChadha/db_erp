@@ -21,6 +21,11 @@
 // What stays by design: the DB account, the shop Wi-Fi profile (owner), and the
 // self-removing Chrome-default policy until the next sign-in.
 //
+// SELF-UPDATING (2026-12-15): when the ERP can be reached it runs the ERP's
+// newest copy of this script instead of the stick's (DB_FL_LATEST stops a loop),
+// so sticks made from now on never go stale. Sticks made before this need one
+// last "Update a pen drive".
+//
 // Windows PowerShell 5.1, ASCII, no backticks, no dollar-brace.
 
 const FIRSTLOGON = String.raw`
@@ -37,6 +42,28 @@ function NoAutoSignIn {
     Set-ItemProperty $wl -Name AutoAdminLogon -Value '0' -ErrorAction SilentlyContinue
     Remove-ItemProperty $wl -Name DefaultPassword -ErrorAction SilentlyContinue
     Remove-ItemProperty $wl -Name AutoLogonCount -ErrorAction SilentlyContinue
+  }
+}
+
+# DB-FIRSTLOGON-V1
+# The stick's copy of this script is from the day the stick was made. When the
+# ERP can be reached (LAN, or the shop Wi-Fi from the stick), run the ERP's
+# newest version instead (owner, 2026-12-15) -- so a change here reaches every
+# pen drive without re-making it. Offline: this copy carries on as before.
+if (-not $env:DB_FL_LATEST) {
+  $env:DB_FL_LATEST = '1'
+  $wifi0 = Join-Path $S 'wifi.xml'
+  if (Test-Path $wifi0) {
+    try { $n0 = ([xml](Get-Content $wifi0 -Raw)).WLANProfile.name; netsh wlan add profile ('filename=' + $wifi0) user=all | Out-Null; netsh wlan connect ('name=' + $n0) | Out-Null } catch {}
+  }
+  Say 'Checking the ERP for the newest setup steps...' DarkGray
+  $latest = $null
+  for ($i = 0; $i -lt 4 -and -not $latest; $i++) {
+    try { $latest = '' + (Invoke-WebRequest -Uri ($Base + '/q/usb-files/firstlogon.ps1') -UseBasicParsing -TimeoutSec 8).Content } catch { $latest = $null; Start-Sleep 3 }
+  }
+  if ($latest -and $latest.Contains('# DB-FIRSTLOGON-V1')) {
+    & ([scriptblock]::Create($latest))
+    return
   }
 }
 

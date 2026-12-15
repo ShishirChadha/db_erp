@@ -95,7 +95,13 @@ export type OfficeKind = keyof typeof OFFICE_PRODUCTS
  * laptop (installs offline from those files). Not activated: the customer
  * signs in with their own Microsoft 365 account.
  */
-export function officeXml(kind: OfficeKind): string {
+// Every app the Office Deployment Tool can leave out. `apps` (2026-12-15, the
+// typed request "excel only") keeps just those; the rest are excluded.
+const ODT_APPS = ['Access', 'Excel', 'OneNote', 'Outlook', 'PowerPoint', 'Publisher', 'Teams', 'Word', 'OneDrive'] as const
+
+export function officeXml(kind: OfficeKind, apps?: readonly string[] | null): string {
+  const keep = new Set((apps || []).map((a) => a.toLowerCase()))
+  const drop = keep.size ? ODT_APPS.filter((a) => !keep.has(a.toLowerCase())) : []
   return `<Configuration>
   <Add OfficeClientEdition="64" Channel="Current">
     <Product ID="${OFFICE_PRODUCTS[kind].id}">
@@ -103,7 +109,7 @@ export function officeXml(kind: OfficeKind): string {
       <ExcludeApp ID="Groove" />
       <ExcludeApp ID="Lync" />
       <ExcludeApp ID="Bing" />
-    </Product>
+${drop.map((a) => `      <ExcludeApp ID="${a}" />\n`).join('')}    </Product>
   </Add>
   <Property Name="AUTOACTIVATE" Value="0" />
   <Property Name="FORCEAPPSHUTDOWN" Value="TRUE" />

@@ -1,4 +1,5 @@
 import { FEATURES } from './troubleshoot-features'
+import { INTENTS, FILLER_WORDS } from './intents'
 import { usefulCommandsText } from './commands'
 
 // The fixed Windows line, the same for every laptop:
@@ -25,6 +26,14 @@ const GO_SCRIPT = String.raw`
 & {
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 $Base = '__BASE__'
+# DB-GO-V1 -- a pen drive's db\go.ps1 is from the day the stick was made: when
+# the ERP answers, run its newest menu instead (2026-12-15). Once per window.
+if (-not $env:DB_GO_LATEST) {
+  $env:DB_GO_LATEST = '1'
+  $latest = $null
+  try { $latest = '' + (Invoke-WebRequest -Uri ($Base + '/q/go') -UseBasicParsing -TimeoutSec 8).Content } catch {}
+  if ($latest -and $latest.Contains('# DB-GO-V1')) { Invoke-Expression $latest; return }
+}
 try { $host.UI.RawUI.WindowTitle = 'DB Auto Check' } catch {}
 $isAdmin = $false
 try { $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) } catch {}
@@ -58,12 +67,67 @@ if ($usbKey) {
   $canBoot = Test-Path -LiteralPath (Join-Path $usbRoot 'efi\boot\bootx64.efi')
   if ($canBoot) { Write-Host '    4  Restart from this pen drive (to install Windows fresh)' }
   Write-Host '    5  Set up this laptop without Auto Check (pick: Microsoft 365, Chrome, Windows updates, drivers)'
+  Write-Host '    6  Type what you want  (e.g. "camera not working", "install chrome and excel only")' -ForegroundColor Cyan
   Write-Host '    0  Use a 6-letter code from the ERP instead'
   Write-Host ''
   $purpose = $null
   while ($null -eq $purpose) {
     $a = ('' + (Read-Host '  Choose a number')).Trim()
-    if ($a -eq '1') { $purpose = 'entry' } elseif ($a -eq '2') { $purpose = 'check' } elseif ($a -eq '3') { $purpose = 'troubleshoot' } elseif ($a -eq '4' -and $canBoot) { $purpose = 'boot' } elseif ($a -eq '5') { $purpose = 'setup' } elseif ($a -eq '0') { $purpose = '' }
+    if ($a -eq '1') { $purpose = 'entry' } elseif ($a -eq '2') { $purpose = 'check' } elseif ($a -eq '3') { $purpose = 'troubleshoot' } elseif ($a -eq '4' -and $canBoot) { $purpose = 'boot' } elseif ($a -eq '5') { $purpose = 'setup' } elseif ($a -eq '6') { $purpose = 'typed' } elseif ($a -eq '0') { $purpose = '' }
+  }
+  # Option 6 (2026-12-15): type it in your own words. Sentences that match are
+  # suggested (picking one costs nothing: same steps as options 1-5). Words that
+  # match nothing (0) go to the ERP: the solution bank first, then Claude.
+  # Installs run here first; a problem then starts a troubleshoot run.
+  $complaints = @()
+  $after = $null; $preset = $false; $askText = ''; $tsAll = $false; $allowScript = $false; $typed = $false
+  $wOff = $false; $wChr = $false; $wUpd = $false; $wDrv = $false; $wAct = $false; $offApps = ''
+  if ($purpose -eq 'typed') {
+    $typed = $true
+    $intents = @(__INTENTS__)
+    $fill = @(__FILLER__)
+    $t = ''
+    while (-not $t) { $t = ('' + (Read-Host '  What do you want? Type it')).Trim() }
+    $tw = @(($t.ToLower() -split '[^a-z0-9]+') | Where-Object { $_.Length -gt 1 -and $fill -notcontains $_ })
+    $sc = @()
+    foreach ($it in $intents) {
+      $p = $it.Split('~')
+      $sv = 0
+      if ($t -match $p[3]) { $sv += 3 }
+      foreach ($w in @(($p[2].ToLower() -split '[^a-z0-9]+') | Where-Object { $_.Length -gt 1 -and $fill -notcontains $_ })) { if ($tw -contains $w) { $sv += 1 } }
+      if ($sv -gt 0) { $sc += [pscustomobject]@{ p = $p; s = $sv } }
+    }
+    $sug = @($sc | Sort-Object s -Descending | Select-Object -First 7)
+    $picked = @()
+    if ($sug.Count) {
+      Write-Host ''
+      Write-Host '  Did you mean (type one or more numbers, e.g. 1 or 1,3):'
+      for ($i = 0; $i -lt $sug.Count; $i++) { Write-Host ('    ' + ($i + 1) + '  ' + $sug[$i].p[2]) }
+      Write-Host '    0  None of these - send my words to the ERP (saved solutions, then Claude)'
+      $a = '' + (Read-Host '  Numbers')
+      foreach ($n in ($a -split '[^0-9]+')) { if ($n -ne '') { $k = [int]$n; if ($k -ge 1 -and $k -le $sug.Count) { $picked += ,$sug[$k - 1].p } } }
+    }
+    if (-not $picked.Count) { $askText = $t; $after = 'troubleshoot' }
+    $names = @()
+    foreach ($o in @('Word', 'Excel', 'PowerPoint', 'Outlook', 'OneNote', 'Access', 'Publisher', 'Teams')) { if ($t -match ('\b' + $o + '\b') -or ($o -eq 'PowerPoint' -and $t -match '\bppt\b|power point')) { $names += $o } }
+    foreach ($p in $picked) {
+      if ($p[1] -eq 'install') {
+        $preset = $true
+        if ($p[0] -like 'install_office*') { $wOff = $true; if ($p[4]) { $offApps = $p[4] } elseif ($names.Count -and -not $offApps) { $offApps = ($names -join ',') } }
+        if ($p[0] -eq 'install_chrome') { $wChr = $true }
+        if ($p[0] -eq 'install_updates') { $wUpd = $true }
+        if ($p[0] -eq 'install_drivers') { $wDrv = $true }
+        if ($p[0] -eq 'activate') { $wAct = $true }
+      } elseif ($p[1] -eq 'complaint') { $complaints += $p[5]; if (-not $after) { $after = 'troubleshoot' } }
+      elseif ($p[0] -eq 'auto_check') { $after = 'entry' }
+      elseif ($p[0] -eq 'check_only') { if ($after -ne 'entry') { $after = 'check' } }
+      elseif ($p[0] -eq 'troubleshoot') { if (-not $after) { $after = 'troubleshoot' }; $tsAll = $true }
+    }
+    if ($askText) {
+      $a = ('' + (Read-Host '  If no saved fix fits, may Claude also write a PowerShell fix? It only runs after someone approves it in the ERP. Y/N')).Trim().ToUpper()
+      $allowScript = ($a -eq 'Y')
+    }
+    if ($preset) { $purpose = 'setup' } else { $purpose = $after; $after = $null }
   }
   # Option 5 (2026-12-13): get a laptop ready WITHOUT Auto Check -- a repair, or
   # one already tested. Pick any of Microsoft 365 (not activated), Chrome,
@@ -72,19 +136,23 @@ if ($usbKey) {
   if ($purpose -eq 'setup') {
     if (-not $isAdmin) { Write-Host '  Needs Terminal (Admin) / PowerShell (Admin). Open it as Admin and run the line again.' -ForegroundColor Red; return }
     $ProgressPreference = 'SilentlyContinue'
-    Write-Host ''
-    Write-Host '  What should this laptop get? (no Auto Check, nothing goes into the ERP)' -ForegroundColor Cyan
-    Write-Host '    1  Microsoft 365 (not activated - the customer signs in)'
-    Write-Host '    2  Google Chrome'
-    Write-Host '    3  Windows updates (can take 30-60 minutes)'
-    Write-Host '    4  Drivers (Windows Update + HP / Lenovo / Dell, never BIOS)'
-    Write-Host ''
-    $a = '' + (Read-Host '  Type the numbers, e.g.  1 2 3  (just Enter = all four)')
-    $pick = @([regex]::Matches($a, '[1-4]') | ForEach-Object { $_.Value })
-    if (-not $a.Trim()) { $pick = @('1', '2', '3', '4') }
-    if (-not $pick.Count) { Write-Host '  Nothing chosen.'; return }
-    $wOff = $pick -contains '1'; $wChr = $pick -contains '2'; $wUpd = $pick -contains '3'; $wDrv = $pick -contains '4'
-    $names = @(); if ($wOff) { $names += 'Microsoft 365' }; if ($wChr) { $names += 'Chrome' }; if ($wUpd) { $names += 'Windows updates' }; if ($wDrv) { $names += 'drivers' }
+    if (-not $preset) {
+      Write-Host ''
+      Write-Host '  What should this laptop get? (no Auto Check, nothing goes into the ERP)' -ForegroundColor Cyan
+      Write-Host '    1  Microsoft 365 (not activated - the customer signs in)'
+      Write-Host '    2  Google Chrome'
+      Write-Host '    3  Windows updates (can take 30-60 minutes)'
+      Write-Host '    4  Drivers (Windows Update + HP / Lenovo / Dell, never BIOS)'
+      Write-Host ''
+      $a = '' + (Read-Host '  Type the numbers, e.g.  1 2 3  (just Enter = all four)')
+      $pick = @([regex]::Matches($a, '[1-4]') | ForEach-Object { $_.Value })
+      if (-not $a.Trim()) { $pick = @('1', '2', '3', '4') }
+      if (-not $pick.Count) { Write-Host '  Nothing chosen.'; return }
+      $wOff = $pick -contains '1'; $wChr = $pick -contains '2'; $wUpd = $pick -contains '3'; $wDrv = $pick -contains '4'
+    }
+    $offLabel = 'Microsoft 365'
+    if ($offApps) { $offLabel = 'Office (' + ($offApps -replace ',', ', ') + ' only)' }
+    $names = @(); if ($wOff) { $names += $offLabel }; if ($wChr) { $names += 'Chrome' }; if ($wUpd) { $names += 'Windows updates' }; if ($wDrv) { $names += 'drivers' }; if ($wAct) { $names += 'Windows activation' }
     Write-Host ('  Doing: ' + ($names -join ', ') + '. Keep this window open, the laptop online and on the charger.') -ForegroundColor Cyan
     Write-Host ''
     if ($wChr) {
@@ -118,7 +186,10 @@ if ($usbKey) {
       New-Item -ItemType Directory -Force -Path $od | Out-Null
       $src = Join-Path $usbRoot 'db\office'
       try {
-        if (Test-Path (Join-Path $src 'office.xml')) { Copy-Item (Join-Path $src 'office.xml') $od -Force } else { Invoke-WebRequest -Uri ($Base + '/q/usb-files/office.xml?kind=home') -OutFile (Join-Path $od 'office.xml') -UseBasicParsing }
+        $okind = 'home'
+        try { if ((Get-Content (Join-Path $src 'office.xml') -Raw -ErrorAction Stop) -match 'O365BusinessRetail') { $okind = 'business' } } catch {}
+        if ($offApps) { Invoke-WebRequest -Uri ($Base + '/q/usb-files/office.xml?kind=' + $okind + '&apps=' + $offApps) -OutFile (Join-Path $od 'office.xml') -UseBasicParsing }
+        elseif (Test-Path (Join-Path $src 'office.xml')) { Copy-Item (Join-Path $src 'office.xml') $od -Force } else { Invoke-WebRequest -Uri ($Base + '/q/usb-files/office.xml?kind=home') -OutFile (Join-Path $od 'office.xml') -UseBasicParsing }
         if (Test-Path (Join-Path $src 'setup.exe')) { Copy-Item (Join-Path $src 'setup.exe') $od -Force } else { Invoke-WebRequest -Uri 'https://officecdn.microsoft.com/pr/wsus/setup.exe' -OutFile (Join-Path $od 'setup.exe') -UseBasicParsing }
         Write-Host '  Microsoft 365 is installing in the background (10-20 minutes, downloads from Microsoft)...'
         $offP = Start-Process (Join-Path $od 'setup.exe') -ArgumentList @('/configure', 'office.xml') -WorkingDirectory $od -WindowStyle Hidden -PassThru
@@ -133,13 +204,20 @@ if ($usbKey) {
       Set-Location ($env:SystemDrive + '\')
       Remove-Item $od -Recurse -Force -ErrorAction SilentlyContinue
       $done = $false
-      foreach ($pf in @($env:ProgramFiles, [Environment]::GetEnvironmentVariable('ProgramFiles(x86)'))) { if ($pf -and (Test-Path (Join-Path $pf 'Microsoft Office\root\Office16\WINWORD.EXE'))) { $done = $true } }
-      if ($done) { Write-Host '  Microsoft 365 is installed (Word, Excel, PowerPoint, Outlook). The customer signs in to activate.' -ForegroundColor Green }
+      foreach ($pf in @($env:ProgramFiles, [Environment]::GetEnvironmentVariable('ProgramFiles(x86)'))) { foreach ($ex in @('WINWORD.EXE', 'EXCEL.EXE', 'POWERPNT.EXE', 'OUTLOOK.EXE', 'ONENOTE.EXE', 'MSACCESS.EXE', 'MSPUB.EXE')) { if ($pf -and (Test-Path (Join-Path $pf ('Microsoft Office\root\Office16\' + $ex)))) { $done = $true } } }
+      if ($done) { Write-Host ('  ' + $offLabel + ' is installed. The customer signs in to activate.') -ForegroundColor Green }
       else { Write-Host '  Microsoft 365 did not install. Check the internet and try again; the reason is in the newest .log in C:\Windows\Temp.' -ForegroundColor Yellow }
+    }
+    if ($wAct) {
+      Write-Host '  Activating Windows with the key built into the BIOS...'
+      & cscript.exe //nologo (Join-Path $env:SystemRoot 'System32\slmgr.vbs') /ato | Out-Null
+      & cscript.exe //nologo (Join-Path $env:SystemRoot 'System32\slmgr.vbs') /xpr
     }
     Write-Host ''
     Write-Host '  Finished. Restart the laptop if it said so above.' -ForegroundColor Green
-    return
+    if (-not $after) { return }
+    $purpose = $after
+    Write-Host ''
   }
   # Option 4: start this laptop from the pen drive ONCE (to install Windows fresh).
   # Windows tells the firmware to use the pen drive for the next start only
@@ -177,8 +255,7 @@ if ($usbKey) {
     return
   }
   if ($purpose) {
-    $complaints = @()
-    if ($purpose -eq 'troubleshoot') {
+    if ($purpose -eq 'troubleshoot' -and -not $typed) {
       Write-Host ''
       Write-Host '  What is wrong? Type the numbers, e.g. 8 or 1,3'
       for ($i = 0; $i -lt $features.Count; $i++) { Write-Host ('    ' + ($i + 1) + '  ' + $features[$i].Split('|')[1]) }
@@ -194,11 +271,12 @@ if ($usbKey) {
     try { $macs = (@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object { "$($_.InterfaceDescription)" -notmatch 'USB|Bluetooth|Virtual' } | ForEach-Object { $m = "$($_.PermanentAddress)"; if (-not $m) { $m = "$($_.MacAddress)" }; $m }) -join ',') } catch {}
     try { $sn = '' + (Get-CimInstance Win32_BIOS -ErrorAction Stop).SerialNumber } catch { try { $sn = '' + (Get-WmiObject Win32_BIOS).SerialNumber } catch {} }
     try { $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop; $mf = '' + $cs.Manufacturer; $md = '' + $cs.Model } catch { try { $cs = Get-WmiObject Win32_ComputerSystem; $mf = '' + $cs.Manufacturer; $md = '' + $cs.Model } catch {} }
-    $body = @{ key = $usbKey; purpose = $purpose; serial = $sn.Trim(); manufacturer = $mf.Trim(); model = $md.Trim(); complaints = ($complaints -join ','); macs = $macs } | ConvertTo-Json -Compress
+    $body = @{ key = $usbKey; purpose = $purpose; serial = $sn.Trim(); manufacturer = $mf.Trim(); model = $md.Trim(); complaints = ($complaints -join ','); macs = $macs; ask = $askText; all = $tsAll; allow_script = $allowScript } | ConvertTo-Json -Compress
     while (-not $c) {
       try {
         $r = Invoke-RestMethod -Method Post -Uri ($Base + '/q/usb/start') -ContentType 'application/json' -Body $body -UseBasicParsing -TimeoutSec 30
         $c = '' + $r.code
+        if ($askText) { Write-Host '  Your words were sent to the ERP. Its answer appears here once the scans finish (and on the run page in the ERP).' -ForegroundColor Cyan }
       } catch {
         $msg = ''
         try { $msg = '' + ($_.ErrorDetails.Message | ConvertFrom-Json).error } catch {}
@@ -235,8 +313,14 @@ const safe = (base: string) => base.replace(/['"%^&|<>]/g, '')
 // The troubleshoot menu, as PowerShell 'key|Label' strings (ASCII only).
 const featureList = () => FEATURES.map((f) => `'${f.key}|${f.label.replace(/[^\x20-\x7E]/g, '').replace(/'/g, '')}'`).join(',')
 
+// The typed-request suggestions (lib/qc-agent/intents.ts), as PowerShell
+// 'id~kind~text~regex~officeApps~feature' strings (ASCII only).
+const ascii = (x: string) => x.replace(/[^\x20-\x7E]/g, '').replace(/['~]/g, '')
+const intentList = () => INTENTS.map((i) => `'${[i.id, i.kind, ascii(i.text), i.words.replace(/'/g, ''), (i.officeApps || []).join(','), i.feature || ''].join('~')}'`).join(',')
+const fillerList = () => [...FILLER_WORDS].map((w) => `'${w}'`).join(',')
+
 export function buildGoScript(base: string): string {
-  return crlf(GO_SCRIPT.replace('__BASE__', safe(base)).replace('__FEATURES__', featureList()))
+  return crlf(GO_SCRIPT.replace('__BASE__', safe(base)).replace('__FEATURES__', featureList()).replace('__INTENTS__', intentList()).replace('__FILLER__', fillerList()))
 }
 
 /**
@@ -270,6 +354,7 @@ export function buildLineTxt(base: string): string {
     '  3  Troubleshoot a problem (fixes what it safely can by itself)',
     '  4  Restart from this pen drive (install Windows fresh - erases the laptop)',
     '  5  Set up without Auto Check: pick Microsoft 365, Chrome, Windows updates, drivers',
+    '  6  Type what you want, e.g. "camera not working" or "install chrome and excel only"',
     '  0  Type a 6-letter code from the ERP instead',
     '',
   ].join('\r\n') + usefulCommandsText()

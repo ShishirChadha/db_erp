@@ -5,7 +5,7 @@ kind: process
 audience: [owner, manager, employee]
 module: live-stock-qc
 routes: [/q/go, /q/usb/start, '/q/pendrive/[ticket]/[os]', '/q/usb-files/[name]', /dashboard/entry/pen-drive, '/qc-test/[code]', /dashboard/entry/auto-check, /dashboard/troubleshoot, /dashboard/settings]
-keywords: [pen drive, usb, key, auto check, check only, troubleshoot, brightness, fix by itself, no code]
+keywords: [pen drive, usb, key, auto check, check only, troubleshoot, brightness, fix by itself, no code, type what you want, option 6, update a pen drive, self-updating]
 sources:
   - apps/erp/lib/qc-agent/usb-keys.ts
   - apps/erp/app/q/usb/start/route.ts
@@ -30,7 +30,8 @@ sources:
   - apps/erp/app/q/drivers/route.ts
   - apps/erp/lib/qc-agent/usb/config-files.ts
   - apps/erp/app/q/usb-files/[name]/route.ts
-updated: 2026-12-14
+  - apps/erp/lib/qc-agent/intents.ts
+updated: 2026-12-15
 ---
 
 ## What this is
@@ -293,13 +294,38 @@ public, fixed script the checklist uses. Installers are deleted afterwards. One
 round of Windows updates can leave more for after a restart; run it again if
 Windows Update still shows some.
 
+**Option 6, "Type what you want"** (2026-12-15): type it in your own words
+("camera not working", "install chrome and excel only", "do autocheck"). It
+lists the matching sentences: type their numbers (e.g. `1,3`). Picking costs
+nothing:
+- installs run here, exactly as option 5 (Office with only the apps named);
+- a problem then starts a troubleshoot run (as option 3, safe fixes by itself);
+- "Do Auto Check" / "Just check" start options 1 / 2.
+
+`0` = none of these: the words go to the ERP with a troubleshoot run. Once the
+scans finish, the solution bank (then Claude) answers. The answer prints in the
+laptop's window and shows on the run in the ERP. Claude's safe whitelisted fixes
+run by themselves; a PowerShell fix never does: it waits for approval in the
+ERP. See **troubleshoot**.
+
+## Pen drives update themselves (2026-12-15)
+
+The menu (`db\go.ps1`) and the first-sign-in script (`firstlogon.ps1`) on a
+stick are copies from the day it was made. Both now first ask the ERP for their
+newest version (the first sign-in joins the shop Wi-Fi to do so) and run that.
+With no internet they carry on with the stick's copy. So a change to them
+reaches every stick without re-making it.
+
+**Sticks made before 15 Dec 2026 need one last Update a pen drive** to get this.
+After that, updating is needed only for the big Windows files or the key.
+
 ## Starting from the pen drive without typing (2026-12-05)
 
 Windows ignores autorun on USB drives (it stopped USB viruses), so nothing can
 start by itself. Instead, the pen drive carries **DB Auto Check.cmd** at its top
 level: **right-click it → Run as administrator**, and the usual menu opens (1 QC
 entry, 2 check only, 3 troubleshoot, 4 restart from the pen drive, 5 set up
-without Auto Check).
+without Auto Check, 6 type what you want).
 
 It doesn't elevate itself and doesn't run downloaded code itself. It only starts
 `db\go.ps1`, the same script as the typed line. That's unlike the launcher

@@ -90,25 +90,28 @@ Defines the spec schema captured per `sku_master.category`. Source of truth for 
 {
   "fields": [
     {
-      "name": "b",
+      "name": "brand",
       "type": "text",
       "label": "Brand",
       "required": false
     },
     {
-      "name": "m",
+      "name": "model",
       "type": "text",
       "label": "Laptop Model number",
       "required": false
     },
     {
-      "name": "c",
+      "name": "battery_model",
       "type": "text",
       "label": "Battery Model Number",
       "required": false
     }
   ],
-  "variant_fields": []
+  "variant_fields": [
+    "model",
+    "battery_model"
+  ]
 }
 ```
 

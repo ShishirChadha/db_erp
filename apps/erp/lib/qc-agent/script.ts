@@ -1645,6 +1645,13 @@ try {
 
     $live = [ordered]@{ usb = $usb; monitors_active = $mons; ethernet_up = $lan; on_ac = $onAc; battery_percent = $pct }
     $resp = Post ('/api/qc-agent/' + $Code + '/live') ([ordered]@{ live = $live; background = $bgObj; run = $RunId }) 1
+    # The answer to a request typed on the pen drive (or in the ERP for this run).
+    if ($resp -and $resp.notice -and "$($resp.notice.at)" -ne $lastNotice) {
+      $lastNotice = "$($resp.notice.at)"
+      Say ''
+      Say ('  ' + $resp.notice.text) Cyan
+      Say ''
+    }
 
     if ($stage -ne $lastStage) {
       if ($stage -eq 'heat') { Say '  RAM test done. Heat test running...' }
@@ -1670,6 +1677,40 @@ try {
         Ensure-Rejoin
         $fixJob = Start-Job -ScriptBlock { param($t, $ids, $b, $c, $w, $l) & ([scriptblock]::Create($t)) $ids $b $c $w $l } -ArgumentList $fixScanText, @($resp.command.ids), $Base, $Code, $wuScanText, $lenScanText
       }
+      # A PowerShell fix written by Claude that a person READ AND APPROVED in the
+      # ERP (2026-12-15). Runs once, from memory (never saved to disk), after a
+      # restore point when System Protection is already on; stopped after 10
+      # minutes; what it printed goes back to the ERP.
+      if ($resp.command.name -eq 'ai_script' -and -not $aiJob) {
+        $aiAsk = "$($resp.command.ask_id)"
+        if (-not $isAdmin) {
+          [void](Post ('/api/qc-agent/' + $Code + '/ask-result') ([ordered]@{ ask_id = $aiAsk; state = 'done'; ok = $false; output = ''; error = 'PowerShell is not running as Administrator, so the fix was not run.' }))
+          Collect | Out-Null
+          [void](Post ('/api/qc-agent/' + $Code + '/recheck') $holder.r)
+        } else {
+          Say '  Running the fix approved in the ERP...'
+          $aiStart = Get-Date
+          $aiJob = Start-Job -ScriptBlock {
+            param($t)
+            $ProgressPreference = 'SilentlyContinue'
+            $rp = 'not made'
+            try {
+              $rk = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore'
+              $had = (Get-ItemProperty $rk -ErrorAction SilentlyContinue).SystemRestorePointCreationFrequency
+              Set-ItemProperty $rk -Name SystemRestorePointCreationFrequency -Value 0 -Type DWord -ErrorAction Stop
+              try { Checkpoint-Computer -Description 'Before DB fix' -RestorePointType MODIFY_SETTINGS -ErrorAction Stop; $rp = 'made' } catch { $rp = 'not made (System Protection is off?)' }
+              if ($null -eq $had) { Remove-ItemProperty $rk -Name SystemRestorePointCreationFrequency -ErrorAction SilentlyContinue } else { Set-ItemProperty $rk -Name SystemRestorePointCreationFrequency -Value $had -Type DWord }
+            } catch { $rp = 'not made' }
+            $out = ''
+            $ok = $true
+            $err = $null
+            try { $out = (& ([scriptblock]::Create($t)) *>&1 | Out-String -Width 160) } catch { $ok = $false; $err = $_.Exception.Message }
+            if ($out.Length -gt 5800) { $out = $out.Substring($out.Length - 5800) }
+            [ordered]@{ ok = $ok; output = $out; restore_point = $rp; error = $err }
+          } -ArgumentList ([string]$resp.command.script)
+          [void](Post ('/api/qc-agent/' + $Code + '/ask-result') ([ordered]@{ ask_id = $aiAsk; state = 'running' }))
+        }
+      }
       if ($resp.command.name -eq 'recheck') {
         Say '  Checking again (asked from the ERP)...'
         # Windows Update first (it may install drivers), then re-read everything.
@@ -1690,7 +1731,7 @@ try {
         if ($resp.command.install_office -and $isAdmin -and -not $offJob) {
           Say '  Installing Microsoft 365 in the background (10-20 minutes, downloads from Microsoft). Keep this window open.'
           $offJob = Start-Job -ScriptBlock {
-            param($b, $kind)
+            param($b, $kind, $apps)
             $ProgressPreference = 'SilentlyContinue'
             try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
             $od = 'C:\ProgramData\DBOfficeSetup'
@@ -1700,14 +1741,45 @@ try {
             try {
               New-Item -ItemType Directory -Force -Path $od | Out-Null
               Invoke-WebRequest -Uri 'https://officecdn.microsoft.com/pr/wsus/setup.exe' -OutFile (Join-Path $od 'setup.exe') -UseBasicParsing
-              Invoke-WebRequest -Uri ($b + '/q/usb-files/office.xml?kind=' + $kind) -OutFile (Join-Path $od 'office.xml') -UseBasicParsing
+              $oq = '?kind=' + $kind
+              if ($apps) { $oq += '&apps=' + $apps }
+              Invoke-WebRequest -Uri ($b + '/q/usb-files/office.xml' + $oq) -OutFile (Join-Path $od 'office.xml') -UseBasicParsing
               $p = Start-Process (Join-Path $od 'setup.exe') -ArgumentList @('/configure', 'office.xml') -WorkingDirectory $od -Wait -PassThru -WindowStyle Hidden
               $msg = 'installer exit code ' + $p.ExitCode
             } catch { $msg = 'failed: ' + $_.Exception.Message }
             Set-Location ($env:SystemDrive + '\')
             Remove-Item $od -Recurse -Force -ErrorAction SilentlyContinue
             $msg
-          } -ArgumentList $Base, ([string]$resp.command.install_office)
+          } -ArgumentList $Base, ([string]$resp.command.install_office), (@($resp.command.office_apps) -join ',')
+        }
+        # Typed requests (2026-12-15): Google Chrome (only an installer signed by
+        # Google) and Windows' own updates, both in the BACKGROUND so the laptop
+        # keeps reporting; re-checked when each finishes. Nothing is left behind.
+        if ($resp.command.install_chrome -and $isAdmin -and -not $chrJob) {
+          Say '  Installing Google Chrome in the background...'
+          $chrJob = Start-Job -ScriptBlock {
+            $ProgressPreference = 'SilentlyContinue'
+            try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
+            foreach ($cr in @($env:ProgramFiles, [Environment]::GetEnvironmentVariable('ProgramFiles(x86)'))) { if ($cr -and (Test-Path (Join-Path $cr 'Google\Chrome\Application\chrome.exe'))) { return 'already installed' } }
+            $msiName = 'googlechromestandaloneenterprise64.msi'
+            if (-not [Environment]::Is64BitOperatingSystem) { $msiName = 'googlechromestandaloneenterprise.msi' }
+            $cm = Join-Path $env:TEMP 'dbchrome-setup.msi'
+            $msg = 'failed'
+            try {
+              Invoke-WebRequest -Uri ('https://dl.google.com/dl/chrome/install/' + $msiName) -OutFile $cm -UseBasicParsing -ErrorAction Stop
+              $sig = Get-AuthenticodeSignature -FilePath $cm
+              if ("$($sig.Status)" -eq 'Valid' -and "$($sig.SignerCertificate.Subject)" -match 'Google') {
+                $mp = Start-Process -FilePath 'msiexec.exe' -ArgumentList ('/i "' + $cm + '" /qn /norestart') -Wait -PassThru
+                $msg = 'installer exit code ' + $mp.ExitCode
+              } else { $msg = 'not signed by Google, so not installed' }
+            } catch { $msg = 'failed: ' + $_.Exception.Message }
+            Remove-Item $cm -Force -ErrorAction SilentlyContinue
+            $msg
+          }
+        }
+        if ($resp.command.install_updates -and $isAdmin -and -not $updJob) {
+          Say '  Installing Windows updates in the background (30-60 minutes; keep it on the charger and online)...'
+          $updJob = Start-Job -ScriptBlock { param($t) & ([scriptblock]::Create($t)) $false $true } -ArgumentList $wuScanText
         }
         # Activation with the key built into the BIOS.
         if ($resp.command.decrypt) { DriveEncryptionOff }
@@ -1736,6 +1808,37 @@ try {
       Say ('  Microsoft 365 install finished (' + $om + '). The ERP screen updates in a moment.') Green
       Collect | Out-Null
       [void](Post ('/api/qc-agent/' + $Code + '/recheck') $holder.r)
+    }
+    if ($chrJob -and $chrJob.State -ne 'Running') {
+      $cmsg = @(Receive-Job $chrJob) | Select-Object -Last 1
+      Remove-Job $chrJob -Force
+      $chrJob = $null
+      Say ('  Google Chrome: ' + $cmsg) Green
+      Collect | Out-Null
+      [void](Post ('/api/qc-agent/' + $Code + '/recheck') $holder.r)
+    }
+    if ($updJob -and $updJob.State -ne 'Running') {
+      $ur = @(Receive-Job $updJob) | Select-Object -Last 1
+      Remove-Job $updJob -Force
+      $updJob = $null
+      $okN = @($ur.installed | Where-Object { $_.ok }).Count
+      if ($ur.error) { Say ('  Windows updates: ' + $ur.error) Yellow } else { Say ('  Windows updates finished: ' + $okN + ' installed.') Green }
+      if ($ur.reboot_required) { Say '  Restart the computer to finish the updates, then run the line again.' Yellow }
+      Collect | Out-Null
+      if ($ur) { $holder.r.windows_update_scan = $ur }
+      [void](Post ('/api/qc-agent/' + $Code + '/recheck') $holder.r)
+    }
+    if ($aiJob -and ($aiJob.State -ne 'Running' -or ((Get-Date) - $aiStart).TotalMinutes -gt 10)) {
+      $ar = $null
+      if ($aiJob.State -eq 'Running') { Stop-Job $aiJob; $ar = [ordered]@{ ok = $false; output = ''; restore_point = ''; error = 'Stopped after 10 minutes.' } }
+      else { $ar = @(Receive-Job $aiJob) | Select-Object -Last 1 }
+      Remove-Job $aiJob -Force
+      $aiJob = $null
+      if (-not $ar) { $ar = [ordered]@{ ok = $false; output = ''; restore_point = ''; error = 'The fix returned nothing.' } }
+      [void](Post ('/api/qc-agent/' + $Code + '/ask-result') ([ordered]@{ ask_id = $aiAsk; state = 'done'; ok = [bool]$ar.ok; output = ('' + $ar.output); restore_point = ('' + $ar.restore_point); error = $ar.error }))
+      Collect | Out-Null
+      [void](Post ('/api/qc-agent/' + $Code + '/recheck') $holder.r)
+      Say '  The approved fix finished. The ERP shows what it printed.' Green
     }
     # Fixes finished: report them, then re-read the facts they changed.
     if ($fixJob -and $fixJob.State -ne 'Running') {
@@ -1766,6 +1869,7 @@ try {
 } finally {
   Q { Stop-Job $job; Remove-Job $job -Force }
   Q { if ($offJob) { Remove-Job $offJob -Force } }
+  Q { foreach ($j in @($chrJob, $updJob, $aiJob)) { if ($j) { Stop-Job $j; Remove-Job $j -Force } } }
   Q { Remove-Item $bgFile -Force }
   Q { Remove-Item ($bgFile + '.tmp') -Force }
   Q { Remove-Item $diskPath -Force }

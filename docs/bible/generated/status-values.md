@@ -238,6 +238,12 @@ Every CHECK constraint in `public` -- this is where asset status, PO status, pay
 | trade_ins | id_proof_last4 | trade_ins_id_proof_last4_check | `CHECK (((id_proof_last4 IS NULL) OR (id_proof_last4 ~ '^[A-Za-z0-9]{4}$'::text)))` |
 | trade_ins | payment_account | trade_ins_payment_account_check | `CHECK ((payment_account = ANY (ARRAY['Digitalbluez'::text, 'Techtenth'::text, 'Cash'::text])))` |
 | trade_ins | value | trade_ins_value_check | `CHECK ((value > (0)::numeric))` |
+| troubleshoot_asks | outcome | troubleshoot_asks_outcome_check | `CHECK ((outcome = ANY (ARRAY['worked'::text, 'not_worked'::text])))` |
+| troubleshoot_asks | script_state | troubleshoot_asks_script_state_check | `CHECK ((script_state = ANY (ARRAY['proposed'::text, 'approved'::text, 'running'::text, 'done'::text, 'failed'::text])))` |
+| troubleshoot_asks | source | troubleshoot_asks_source_check | `CHECK ((source = ANY (ARRAY['erp'::text, 'usb'::text])))` |
+| troubleshoot_asks | status | troubleshoot_asks_status_check | `CHECK ((status = ANY (ARRAY['waiting_scan'::text, 'thinking'::text, 'answered'::text, 'failed'::text])))` |
+| troubleshoot_solutions | kind | troubleshoot_solutions_kind_check | `CHECK ((kind = ANY (ARRAY['fixes'::text, 'script'::text, 'advice'::text])))` |
+| troubleshoot_solutions | source | troubleshoot_solutions_source_check | `CHECK ((source = ANY (ARRAY['rules'::text, 'claude'::text, 'technician'::text])))` |
 | uploaded_documents | doc_kind | uploaded_documents_doc_kind_check | `CHECK ((doc_kind = ANY (ARRAY['vendor_invoice'::text, 'bank_statement'::text])))` |
 | uploaded_documents | extraction_status | uploaded_documents_extraction_status_check | `CHECK ((extraction_status = ANY (ARRAY['pending'::text, 'probed'::text, 'parsed'::text, 'needs_review'::text, 'ai_pending_approval'::text, 'failed'::text, 'confirmed'::text])))` |
 | uploaded_documents | extraction_tier | uploaded_documents_extraction_tier_check | `CHECK ((extraction_tier = ANY (ARRAY['0_probe'::text, '1_template'::text, '2_ai'::text, '3_manual'::text])))` |

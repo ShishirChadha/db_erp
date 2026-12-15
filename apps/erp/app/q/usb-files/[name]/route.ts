@@ -30,7 +30,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ name
     case 'chrome-assoc.xml': return text(CHROME_ASSOC_XML)
     case 'office.xml': {
       const kind: OfficeKind = req.nextUrl.searchParams.get('kind') === 'business' ? 'business' : 'home'
-      return text(officeXml(kind))
+      // ?apps=Excel,Word -> just those apps (the typed request "excel only").
+      const apps = (req.nextUrl.searchParams.get('apps') || '').split(',').map((a) => a.trim()).filter((a) => /^[A-Za-z]{2,12}$/.test(a))
+      return text(officeXml(kind, apps))
     }
     default: return new Response('Not found', { status: 404 })
   }

@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextRequest, NextResponse, after } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase/service'
 import { liveSessionByCode, readJsonLimited } from '@/lib/qc-agent/session'
 import type { LiveSnapshot, BackgroundResults } from '@/lib/qc-agent/types'
@@ -6,6 +6,9 @@ import { diagnose, proposedFixes } from '@/lib/qc-agent/troubleshoot'
 import { isAutoSafeFix } from '@/lib/qc-agent/troubleshoot-features'
 import { platformOf } from '@/lib/qc-agent/parse'
 import { recordInstalledDrivers } from '@/lib/qc-agent/driver-library'
+import { processAsk } from '@/lib/qc-agent/assistant'
+
+export const maxDuration = 90
 
 // POST -- the script's heartbeat every ~3 s while the laptop is being tested:
 // what is plugged in right now + the background tests' progress. Answers with
@@ -65,14 +68,21 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ cod
   // must not run it again -- a second BIOS flash and restart. That install is
   // closed as interrupted instead; Check again shows what is installed now.
   const runId = typeof parsed.body.run === 'string' ? parsed.body.run.slice(0, 40) : null
-  if (cmd && !cmdDone && runId && (cmd.name === 'lenovo_install' || cmd.name === 'fix')) {
+  if (cmd && !cmdDone && runId && (cmd.name === 'lenovo_install' || cmd.name === 'fix' || cmd.name === 'ai_script')) {
     if (!cmd.taken_by) {
       update.interactive_results = { ...(row.interactive_results || {}), command: { ...cmd, taken_by: runId } }
     } else if (cmd.taken_by !== runId) {
       command = null
+      // An approved script is never run a second time after a restart.
+      if (cmd.name === 'ai_script' && cmd.ask_id) {
+        update.interactive_results = { ...(row.interactive_results || {}), command: null }
+        await supabaseAdmin.from('troubleshoot_asks')
+          .update({ script_state: 'failed', script_result: { ok: false, error: 'The computer restarted or reconnected before the script reported back. It was not run again; check the computer, then press Check again.' } })
+          .eq('id', cmd.ask_id).in('script_state', ['approved', 'running'])
+      }
       const key = cmd.name === 'fix' ? 'fix_run' : 'lenovo_install'
       const bgNow = (update.background_results ?? row.background_results ?? {}) as Record<string, any>
-      const cur = bgNow[key]
+      const cur = cmd.name === 'ai_script' ? null : bgNow[key]
       if (cur && cur.at === cmd.at && cur.state === 'running') {
         update.background_results = {
           ...bgNow,
@@ -100,8 +110,20 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ cod
     }
   }
 
+  // A typed request with unknown words waits for the scans; once they are done
+  // the bank / Claude look at it after this answer (Claude takes 5-20 s).
+  const scansDone = newBg?.stage === 'done' || platformOf(row.hardware_report) === 'mac'
+  let wake: string[] = []
+  if (opts.ask_waiting && scansDone && row.hardware_report) {
+    update.options = { ...((update.options as object) || opts), ask_waiting: false }
+    const { data: claimed } = await supabaseAdmin.from('troubleshoot_asks')
+      .update({ status: 'thinking' }).eq('session_id', row.id).eq('status', 'waiting_scan').select('id')
+    wake = (claimed || []).map((a: any) => a.id)
+  }
+
   const { error } = await supabaseAdmin.from('qc_agent_sessions').update(update).eq('id', row.id)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (wake.length) after(async () => { for (const a of wake) await processAsk(a) })
 
   // Maker drivers the background step just installed OK -> the driver library
   // (only when its results first appear, not on every 3-second heartbeat).
@@ -115,5 +137,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ cod
     command,
     page_finished: !!row.interactive_results?.finished,
     stop: false,
+    // The latest typed-request answer, printed once in the laptop's window.
+    notice: opts.notice ?? null,
   })
 }
