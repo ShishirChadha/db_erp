@@ -447,8 +447,9 @@ function AttachPoControl({ skuId, backlogQty, defaultVendorId, onDone }: { skuId
 // and the action controls (Receive/Sell/Adjust/Attach PO/Archive) live in the detail
 // pane's toolbar instead, matching how PurchaseOrderListItem/CustomerListItem keep
 // the compact row minimal and put everything actionable in the detail pane.
-function AccessoryListItem({ sku, active, onOpen }: {
+function AccessoryListItem({ sku, categoryLabel, active, onOpen }: {
   sku: AccessorySku
+  categoryLabel: string
   active: boolean
   onOpen: () => void
 }) {
@@ -470,8 +471,9 @@ function AccessoryListItem({ sku, active, onOpen }: {
             {sku.selling_price_default ? `₹${sku.selling_price_default.toFixed(2)}` : '—'}
           </span>
         </div>
-        <p className="text-xs text-muted-foreground truncate mt-0.5">
-          {sku.full_sku_code} — {sku.category}{sku.brand ? ` · ${sku.brand}` : ''}
+        <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1.5 min-w-0">
+          <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-medium text-foreground">{categoryLabel}</span>
+          <span className="truncate">{sku.brand ? `${sku.brand} · ` : ''}{sku.full_sku_code}</span>
         </p>
         <div className="flex items-center justify-between gap-2 mt-1.5">
           <span className="text-xs text-muted-foreground whitespace-nowrap">In stock: {sku.quantity_in_stock}</span>
@@ -638,6 +640,8 @@ function AccessoriesPage() {
   }, [skus])
 
   const activeSku = useMemo(() => skus.find((s) => s.id === activeSkuId) ?? null, [skus, activeSkuId])
+  // Category code -> its Settings name ("BAT" -> "Battery"), shown under each SKU.
+  const categoryLabels = useMemo(() => new Map(templates.map((t) => [t.category, t.display_name || t.category])), [templates])
 
   return (
     <div className="p-4 flex flex-col h-full">
@@ -694,6 +698,7 @@ function AccessoriesPage() {
                 <AccessoryListItem
                   key={s.id}
                   sku={s}
+                  categoryLabel={categoryLabels.get(s.category) || s.category}
                   active={s.id === activeSkuId}
                   onOpen={() => setActiveSkuId(s.id)}
                 />

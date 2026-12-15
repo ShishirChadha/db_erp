@@ -32,7 +32,7 @@ function slugify(label: string) {
     .replace(/^_+|_+$/g, '')
 }
 
-const emptyNewField = { label: '', name: '', type: 'text' as TemplateField['type'], required: false, options: '', optionsCategory: '', useCustomOptions: false, variant: false, showIfField: '' }
+const emptyNewField = { label: '', name: '', nameEdited: false, type: 'text' as TemplateField['type'], required: false, options: '', optionsCategory: '', useCustomOptions: false, variant: false, showIfField: '' }
 
 // Owner-only editor for `sku_category_templates` -- the schema that drives every
 // SKU spec form (New SKU, Stock Intake's inline create, PO wizard's create-new-SKU
@@ -349,13 +349,15 @@ export default function SkuCategoryTemplatesManager() {
                 <div className="flex flex-wrap gap-2">
                   <input
                     value={newField.label}
-                    onChange={(e) => setNewField((f) => ({ ...f, label: e.target.value, name: f.name || slugify(e.target.value) }))}
+                    // The machine name follows the whole label ("Brand" -> brand) until someone types
+                    // in the name box themselves. It used to freeze on the first keystroke ("b").
+                    onChange={(e) => setNewField((f) => ({ ...f, label: e.target.value, name: f.nameEdited ? f.name : slugify(e.target.value) }))}
                     placeholder="Label"
                     className="border p-1 rounded text-sm flex-1 min-w-[120px]"
                   />
                   <input
                     value={newField.name}
-                    onChange={(e) => setNewField((f) => ({ ...f, name: slugify(e.target.value) }))}
+                    onChange={(e) => setNewField((f) => ({ ...f, name: slugify(e.target.value), nameEdited: e.target.value !== '' }))}
                     placeholder="machine_name"
                     className="border p-1 rounded text-sm font-mono w-40"
                   />
