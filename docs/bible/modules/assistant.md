@@ -50,7 +50,7 @@ sources:
   - apps/erp/lib/assistant/permissions.ts
   - apps/erp/app/api/assistant/avatar/route.ts
   - apps/erp/lib/assistant/stock-in.ts
-updated: 2026-12-13
+updated: 2026-12-18
 ---
 
 ## What it is
@@ -538,6 +538,11 @@ and her next listen started while the "stop" or "Hey DB" listener was still
 closing, so Chrome aborted hers at once. Now anything that takes the mic stops
 every other listener and waits until each has fully ended (2026-12-04). Chatter
 she heard and ignored no longer counts as the mic stopping.
+Tapping **Confirm** (or a chip, or typing) while she is still talking or
+listening stops her at once, and only the newest reply goes on to listen again.
+Two overlapping replies used to fight over the phone's mic and speaker, so she
+kept stopping (2026-12-18). On phones the mic opens 0.6 s after her voice ends,
+because Android aborts a recogniser started while it still holds the speaker.
 
 **Ignoring other people:** each listen measures how loud the speech was (raw mic
 level). Speech quieter than the *Ignore far-away voices* level (off/low/medium/high),

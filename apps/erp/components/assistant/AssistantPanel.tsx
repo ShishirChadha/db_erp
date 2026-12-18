@@ -473,6 +473,12 @@ function AssistantConversation({ config, wakeKey, quietWake, wakeActive, wakeNot
   // silent = an automatic retry after nothing was heard: no chime, so a mic
   // that keeps stopping can never turn into a stream of beeps (2026-11-28).
   const silentListen = useRef(false)
+  // Gap between her voice ending and the mic opening. Phones need longer:
+  // Android still holds the speaker's audio focus for a moment, and a
+  // recogniser started inside it is aborted at once.
+  const AFTER_SPEECH_MS = isPhoneAudio() ? 600 : 200
+  // Which send() is the latest; an older one stops after speaking.
+  const sendGen = useRef(0)
   // When the current listen began, and how many in a row ended almost at once.
   const listenStarted = useRef(0)
   const quickEnds = useRef(0)
@@ -505,6 +511,17 @@ function AssistantConversation({ config, wakeKey, quietWake, wakeActive, wakeNot
   const send = useCallback(async (text: string, spoken: { language: string | null } | null = null, confirmActionId?: string) => {
     const attached = photoRef.current
     if ((!text.trim() && !attached) || busy) return
+    // A newer message (a tapped Confirm, a chip, typed text) takes over: she
+    // stops talking and listening, and the older reply must not go on to
+    // listen again. Without this, tapping Confirm while she was still
+    // speaking left two replies fighting over the phone's mic and speaker --
+    // her next listen cut her own voice off and Android aborted the mic,
+    // over and over ("she kept stopping", 2026-12-18).
+    const gen = ++sendGen.current
+    if (retryTimer.current) { clearTimeout(retryTimer.current); retryTimer.current = null }
+    const v0 = voiceRef.current
+    if (v0?.speaking) v0.stopSpeaking()
+    if (!spoken && v0?.listening) v0.cancel()
     // "Hi DB", "sun rahi ho?", "thank you", "bye": a fixed line, no AI call.
     const kind = config.instantReplies && !attached ? instantKind(text, config.wakePhrases) : null
     if (kind) {
@@ -515,8 +532,9 @@ function AssistantConversation({ config, wakeKey, quietWake, wakeActive, wakeNot
       setEntries((prev) => [...prev, { role: 'owner', text, at: now }, { role: 'db', text: line, at: now, instant: true }])
       const v = voiceRef.current
       if (v && voiceOn) { setSaying(line); await v.speak(line, undefined, true); setSaying('') }
+      if (gen !== sendGen.current) return // a newer message took over
       if (endAfterReply.current) { endAfterReply.current = false; endConvo(true); return }
-      if (convoRef.current) { lastHeard.current = Date.now(); listenAgain(200) }
+      if (convoRef.current) { lastHeard.current = Date.now(); listenAgain(AFTER_SPEECH_MS) }
       return
     }
     setError(null)
@@ -586,8 +604,9 @@ function AssistantConversation({ config, wakeKey, quietWake, wakeActive, wakeNot
     // "…" = she decided the words were not meant for her (room chatter): stay quiet.
     const ignored = /^[.…\s]*$/.test(reply)
     if (v && voiceOn && reply.trim() && !ignored) { setSaying(reply); await v.speak(reply); setSaying('') }
+    if (gen !== sendGen.current) return // a newer message took over
     if (endAfterReply.current) { endAfterReply.current = false; endConvo(true); return }
-    if (convoRef.current) { lastHeard.current = Date.now(); listenAgain(200) }
+    if (convoRef.current) { lastHeard.current = Date.now(); listenAgain(AFTER_SPEECH_MS) }
   }, [busy, threadId, voiceOn, endConvo, listenAgain, config, openPage])
 
   // Card buttons and suggestion chips: typed text, plus the card id on Confirm.
