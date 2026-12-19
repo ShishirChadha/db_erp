@@ -224,6 +224,9 @@ export interface LiveSnapshot {
   ethernet_up?: boolean | null
   on_ac?: boolean | null
   battery_percent?: number | null
+  /** Microsoft 365 right now (Windows script, 2026-12-19): the report's office
+   *  block is a snapshot from the start, so the review screen follows this one. */
+  office?: { installed: boolean; installing: boolean } | null
   // Kept by the server across snapshots (never sent by the script), so a port
   // that was tested and then unplugged still counts.
   usb_seen?: { path: string; name?: string }[]

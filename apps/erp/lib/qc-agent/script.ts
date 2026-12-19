@@ -647,10 +647,20 @@ $rbKeys = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto 
 # Microsoft 365 / Office (Click-to-Run): installed? still installing? and, if
 # neither, the last lines of the Office installer's own log (why it failed).
 $c2r = Q { Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration' }
-$offInstalled = $false
-foreach ($pf in @($env:ProgramFiles, [Environment]::GetEnvironmentVariable('ProgramFiles(x86)'))) { if ($pf -and (Test-Path (Join-Path $pf 'Microsoft Office\root\Office16\WINWORD.EXE'))) { $offInstalled = $true } }
-$offBusy = $false
-foreach ($pr in @(Get-Process -Name setup -ErrorAction SilentlyContinue)) { if ("$($pr.Path)" -like '*DBOffice*') { $offBusy = $true } }
+# Any Office app counts (an "Excel only" install has no Word). Cheap, so the
+# live loop asks again every few seconds while Office is still installing.
+function OfficeInstalled {
+  foreach ($pf in @($env:ProgramFiles, [Environment]::GetEnvironmentVariable('ProgramFiles(x86)'))) {
+    foreach ($ex in @('WINWORD.EXE', 'EXCEL.EXE', 'POWERPNT.EXE', 'OUTLOOK.EXE', 'ONENOTE.EXE', 'MSACCESS.EXE', 'MSPUB.EXE')) { if ($pf -and (Test-Path (Join-Path $pf ('Microsoft Office\root\Office16\' + $ex)))) { return $true } }
+  }
+  return $false
+}
+function OfficeBusy {
+  foreach ($pr in @(Get-Process -Name setup -ErrorAction SilentlyContinue)) { if ("$($pr.Path)" -like '*DBOffice*') { return $true } }
+  return $false
+}
+$offInstalled = OfficeInstalled
+$offBusy = OfficeBusy
 $offErr = $null
 if (-not $offInstalled -and -not $offBusy) {
   $lg = Get-ChildItem @((Join-Path $env:SystemRoot 'Temp'), $env:TEMP) -Filter '*.log' -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^[A-Za-z0-9-]+-\d{8}-\d{4}[a-z]?\.log$' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
@@ -1611,6 +1621,8 @@ function Sweep {
   if ($null -ne $was) { Q { Invoke-CimMethod -InputObject $methods -MethodName WmiSetBrightness -Arguments @{ Timeout = [uint32]1; Brightness = [byte]$was } | Out-Null } }
 }
 
+$offNowInstalled = $offInstalled
+$offNowBusy = $offBusy
 try {
   while ((Get-Date) -lt $deadline) {
     $bgObj = Q { Get-Content $bgFile -Raw -ErrorAction Stop | ConvertFrom-Json }
@@ -1643,7 +1655,13 @@ try {
     } else { $discharge = $null }
     if ($bgObj -and $backup) { $bgObj | Add-Member -NotePropertyName backup -NotePropertyValue $backup -Force }
 
-    $live = [ordered]@{ usb = $usb; monitors_active = $mons; ethernet_up = $lan; on_ac = $onAc; battery_percent = $pct }
+    # Microsoft 365 installing in the background: say when it finishes, so the
+    # review screen turns green without Check again. Once installed, stop asking.
+    if (-not $offNowInstalled) {
+      $offNowInstalled = OfficeInstalled
+      $offNowBusy = $(if ($offNowInstalled) { $false } else { OfficeBusy })
+    }
+    $live = [ordered]@{ usb = $usb; monitors_active = $mons; ethernet_up = $lan; on_ac = $onAc; battery_percent = $pct; office = [ordered]@{ installed = $offNowInstalled; installing = $offNowBusy } }
     $resp = Post ('/api/qc-agent/' + $Code + '/live') ([ordered]@{ live = $live; background = $bgObj; run = $RunId }) 1
     # The answer to a request typed on the pen drive (or in the ERP for this run).
     if ($resp -and $resp.notice -and "$($resp.notice.at)" -ne $lastNotice) {
@@ -1737,7 +1755,7 @@ try {
             $od = 'C:\ProgramData\DBOfficeSetup'
             $msg = 'done'
             # Already there (e.g. installed while the laptop was not reporting): just confirm.
-            foreach ($pf in @($env:ProgramFiles, [Environment]::GetEnvironmentVariable('ProgramFiles(x86)'))) { if ($pf -and (Test-Path (Join-Path $pf 'Microsoft Office\root\Office16\WINWORD.EXE'))) { return 'already installed' } }
+            foreach ($pf in @($env:ProgramFiles, [Environment]::GetEnvironmentVariable('ProgramFiles(x86)'))) { foreach ($ex in @('WINWORD.EXE', 'EXCEL.EXE', 'POWERPNT.EXE', 'OUTLOOK.EXE')) { if ($pf -and (Test-Path (Join-Path $pf ('Microsoft Office\root\Office16\' + $ex)))) { return 'already installed' } } }
             try {
               New-Item -ItemType Directory -Force -Path $od | Out-Null
               Invoke-WebRequest -Uri 'https://officecdn.microsoft.com/pr/wsus/setup.exe' -OutFile (Join-Path $od 'setup.exe') -UseBasicParsing

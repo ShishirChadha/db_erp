@@ -15,7 +15,7 @@ sources:
   - apps/erp/app/api/qc-agent/**
   - apps/erp/lib/qc-agent/**
   - apps/erp/components/qc-agent/**
-updated: 2026-12-13
+updated: 2026-12-19
 ---
 
 ## What this is
@@ -479,7 +479,7 @@ BIOS key once online.
 
 **Microsoft 365 installed** (2026-12-04) is a QC row on Windows laptops:
 - **Installed**: shows the version.
-- **Installing**: still installing in the background.
+- **Installing**: still installing in the background. The laptop checks every few seconds, so the row turns green by itself when the install ends (2026-12-19), with no Check again needed. Any Office app counts as installed, so an "Excel only" install passes too.
 - **Not installed**: shows the Office installer's own last error lines.
 
 **Check again** installs it, taking 10–20 minutes, in the pen drive's edition

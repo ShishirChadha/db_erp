@@ -431,8 +431,14 @@ function featureDrivers(def: CheckDef, input: RuleInput, r: HardwareReport): Ver
 }
 
 // Microsoft 365 (installed by the pen drive's first sign-in, or by Check again).
-function office(def: CheckDef, r: HardwareReport): Verdict {
-  const o = r.office
+function office(def: CheckDef, r: HardwareReport, live: LiveSnapshot | null): Verdict {
+  // The report is read once at the start (and on Check again); the laptop says
+  // every few seconds whether Office is still installing, so follow that too --
+  // otherwise "installing" stays on screen after it finished.
+  const now = live?.office
+  const o = now && r.office && !r.office.installed
+    ? { ...r.office, installed: now.installed, installing: now.installed ? false : now.installing, error: now.installing ? null : r.office.error }
+    : r.office
   if (!o) return v(def, 'unknown', 'This run did not look for Microsoft 365 (older script). Press Check again to look — and install it if missing.')
   if (o.installed) return v(def, 'pass', `Installed${o.version ? ` (version ${o.version})` : ''}${o.products ? ` — ${o.products}` : ''}. Not activated until the customer signs in.`)
   if (o.installing) return v(def, 'pending', 'Microsoft 365 is installing in the background (10–20 minutes)…')
@@ -640,7 +646,7 @@ export function evaluateChecks(input: RuleInput): Verdict[] {
       case 'drivers': return drivers(def, r, input.background, input.options, input.device)
       case 'feature_drivers': return featureDrivers(def, input, r)
       case 'windows_updates': return windowsUpdates(def, r, input.background)
-      case 'office': return office(def, r)
+      case 'office': return office(def, r, input.live)
       case 'original_parts': return originalParts(def, r)
       case 'battery_health': return batteryHealthRule(def, r)
       case 'wifi': return wifi(def, r, input.device)

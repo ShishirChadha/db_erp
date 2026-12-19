@@ -43,6 +43,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ cod
     ethernet_up: typeof inc.ethernet_up === 'boolean' ? inc.ethernet_up : null,
     on_ac: typeof inc.on_ac === 'boolean' ? inc.on_ac : null,
     battery_percent: typeof inc.battery_percent === 'number' ? inc.battery_percent : null,
+    office: inc.office && typeof inc.office === 'object' ? { installed: inc.office.installed === true, installing: inc.office.installing === true } : null,
     usb_seen: seen.slice(0, 20),
     ethernet_seen_up: !!prev.ethernet_seen_up || inc.ethernet_up === true,
     monitors_max: Math.max(prev.monitors_max || 0, typeof inc.monitors_active === 'number' ? inc.monitors_active : 0),
