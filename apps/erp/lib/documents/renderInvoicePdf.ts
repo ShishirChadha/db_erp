@@ -96,6 +96,10 @@ export async function renderInvoicePdf(invoiceId: string): Promise<RenderedInvoi
     .single()
 
   const isGst = !!entity?.is_gst_registered
+  // A credit note uses the same layout as the tax invoice (as Zoho's does), with its
+  // own title, the invoice it reduces in the meta strip (Rule 53(1A)), its reason,
+  // and "Total Credits".
+  const isCreditNote = invoice.invoice_type === 'credit_note'
   const branding = await fetchEntityBranding(entity)
   const bank = entity?.bank_details as Record<string, string> | null
 
@@ -116,7 +120,7 @@ export async function renderInvoicePdf(invoiceId: string): Promise<RenderedInvoi
   // Private Limited" next to a 20-22pt bold "TAX INVOICE"/"PROFORMA INVOICE"
   // title is exactly the case a fixed guess got wrong (their horizontal zones
   // genuinely overlapped), so the reserved gap is measured via getTextWidth.
-  const titleText = isGst ? 'TAX INVOICE' : 'BILL OF SUPPLY'
+  const titleText = isCreditNote ? 'CREDIT NOTE' : isGst ? 'TAX INVOICE' : 'BILL OF SUPPLY'
   doc.setFontSize(20)
   doc.setFont('helvetica', 'bold')
   const titleWidth = doc.getTextWidth(titleText)
@@ -156,17 +160,37 @@ export async function renderInvoicePdf(invoiceId: string): Promise<RenderedInvoi
 
   // ---------- Meta strip: #/Date left, Place of Supply right, boxed ----------
   const metaY = headerBottom + 4
-  const metaH = 14
+  const metaH = isCreditNote ? 20 : 14
   doc.rect(margin, metaY, contentW, metaH)
   doc.line(margin + contentW * 0.55, metaY, margin + contentW * 0.55, metaY + metaH)
   doc.setFontSize(9)
   doc.setFont('helvetica', 'bold')
+  if (isCreditNote) {
+    const rx = margin + contentW * 0.55 + 4
+    doc.text('Credit Note#', margin + 3, metaY + 5.5)
+    doc.text('Credit Date', margin + 3, metaY + 11)
+    doc.text('Invoice#', rx, metaY + 5.5)
+    doc.text('Invoice Date', rx, metaY + 11)
+    doc.setFont('helvetica', 'normal')
+    doc.text(`: ${invoice.invoice_number}`, margin + 27, metaY + 5.5)
+    doc.text(`: ${invoice.invoice_date}`, margin + 27, metaY + 11)
+    doc.text(`: ${invoice.original_invoice_number || '-'}`, rx + 24, metaY + 5.5)
+    doc.text(`: ${invoice.original_invoice_date || '-'}`, rx + 24, metaY + 11)
+    if (invoice.place_of_supply) {
+      const label = STATE_CODE_TO_NAME[invoice.place_of_supply] || invoice.place_of_supply
+      doc.setFont('helvetica', 'bold')
+      doc.text('Place Of Supply', margin + 3, metaY + 16.5)
+      doc.setFont('helvetica', 'normal')
+      doc.text(`: ${label} (${invoice.place_of_supply})`, margin + 27, metaY + 16.5)
+    }
+  } else {
   doc.text('#', margin + 3, metaY + 5.5)
   doc.text('Date', margin + 3, metaY + 11)
   doc.setFont('helvetica', 'normal')
   doc.text(`: ${invoice.invoice_number}`, margin + 16, metaY + 5.5)
   doc.text(`: ${invoice.invoice_date}`, margin + 16, metaY + 11)
-  if (invoice.place_of_supply) {
+  }
+  if (!isCreditNote && invoice.place_of_supply) {
     const label = STATE_CODE_TO_NAME[invoice.place_of_supply] || invoice.place_of_supply
     doc.setFont('helvetica', 'bold')
     doc.text('Place Of Supply', margin + contentW * 0.55 + 4, metaY + 8.5)
@@ -302,7 +326,7 @@ export async function renderInvoicePdf(invoiceId: string): Promise<RenderedInvoi
   const totalsY = (doc as any).lastAutoTable.finalY
   autoTable(doc, {
     startY: totalsY,
-    body: [['Total', money(invoice.grand_total)]],
+    body: [[isCreditNote ? 'Total Credits' : 'Total', money(invoice.grand_total)]],
     margin: { left: rightX, right: margin },
     tableWidth: rightW,
     theme: 'grid',
@@ -364,8 +388,10 @@ export async function renderInvoicePdf(invoiceId: string): Promise<RenderedInvoi
     leftY += lines.length * lineHeight + 3.5
   }
 
+  if (isCreditNote && invoice.credit_note_reason) writeBlock('Reason', invoice.credit_note_reason)
   if (invoice.notes) writeBlock('Notes', invoice.notes)
-  if (bank?.bank_name) {
+  // Bank details invite a payment; a credit note is money owed back, not due.
+  if (bank?.bank_name && !isCreditNote) {
     writeBlock('Bank Details',
       `A/C Holder: ${bank.account_holder_name || ''}\nBank: ${bank.bank_name}\nA/c No.: ${bank.account_number || ''}\nIFSC: ${bank.ifsc_code || ''}`
     )
@@ -396,6 +422,6 @@ export async function renderInvoicePdf(invoiceId: string): Promise<RenderedInvoi
   return {
     buffer: doc.output('arraybuffer'),
     invoice,
-    filename: `Invoice_${filenameSafe(invoice.customer_name)}_${invoice.invoice_number.replace(/\//g, '-')}.pdf`,
+    filename: `${isCreditNote ? 'CreditNote' : 'Invoice'}_${filenameSafe(invoice.customer_name)}_${invoice.invoice_number.replace(/\//g, '-')}.pdf`,
   }
 }

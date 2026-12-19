@@ -23,6 +23,7 @@ sources:
   - apps/erp/lib/recon/gst-2b-matcher.ts
   - apps/erp/lib/period-lock.ts
   - apps/erp/app/api/credit-notes/route.ts
+  - apps/erp/app/dashboard/invoices/credit-note/new/page.tsx
   - apps/erp/app/api/sales-entry/route.ts
   - apps/erp/lib/sales-cart.ts
   - apps/erp/lib/gst-returns.ts
@@ -35,7 +36,7 @@ sources:
   - apps/erp/app/api/gst/news/route.ts
   - apps/erp/app/api/gst/news/run/route.ts
   - apps/erp/app/dashboard/gst/gst-news-panel.tsx
-updated: 2026-12-13
+updated: 2026-12-19
 ---
 
 ## The single reporting dispatcher
@@ -502,12 +503,42 @@ forgets this does not fail loudly — it reports the credit note as *additional*
 supply, which is how 3B initially over-reported by the credit amount before
 being fixed.
 
-One credit note per invoice (`credit_note_of_invoice_id`, 409 on a second).
-A partial reversal is a smaller credit note, not a second one — two would
-double-reduce the supply. On a partial, tax is re-derived from the credited
-quantity rather than copied, so it cannot carry the full invoice's tax. The
-number is minted only after every line validates, so a bad request never burns
-a real credit-note number — the same rule the invoice path follows.
+**Where it is made:** Invoices → **New Credit Note** (`/dashboard/invoices/credit-note/new`,
+owner-only), or **Issue credit note** on an invoice, which opens the same form with that
+invoice loaded. It credits either:
+- **an invoice in the ERP** — its lines are copied, with a credit quantity per line
+  (all = full credit, less = partial); `credit_note_of_invoice_id` links it; or
+- **an invoice issued before the ERP mirrored Zoho** — original invoice number, date
+  and (optional) total typed in, customer picked or created, place of supply, and the
+  lines entered by hand (description, HSN, qty, taxable rate, GST %). The tax head comes
+  from place of supply vs the entity's state. A number that *is* in the ERP is refused
+  (`original_in_erp`) so its lines can't be retyped differently.
+
+Either way `original_invoice_number`/`original_invoice_date` are stored (Rule 53(1A)
+needs them on the document) and printed on the PDF.
+
+**Numbering follows the entity's invoicing mode** (`business_profiles.invoicing_mode`).
+While the entity invoices in Zoho (`external`) the note is created in Zoho and its
+number typed in, stored verbatim with `source = 'imported_zoho'`, and no counter moves;
+in `erp` mode `next_document_number(..., 'credit_note', fy)` mints it only after every
+check passes, so a bad request never burns a number.
+
+**Checks** (`POST /api/credit-notes`): not dated before the invoice; dated no later than
+**30 November after the end of the invoice's financial year** (CGST Act s.34(2) — the
+annual return date, if earlier, is the owner's to watch); the total of every credit
+note against the same invoice never exceeds it (`over_credit`) — so several partial
+notes are allowed, never more than was invoiced; number ≤ 16 characters, letters,
+digits, `/` and `-`, unused; and the period lock. Tax on a partial is re-derived from
+the credited quantity, never copied.
+
+**PDF** (`lib/documents/renderInvoicePdf.ts`): the tax-invoice layout (Zoho's), titled
+**CREDIT NOTE**, meta strip Credit Note# / Credit Date / Invoice# / Invoice Date / Place of
+Supply, the reason, **Total Credits**, and no bank details. The Invoices list shows
+credit notes with a badge and a "Credit notes only" filter.
+
+A registered buyer must accept the note in the portal's IMS and reverse their ITC;
+until then the supplier's liability isn't reduced. The note is reported in the
+month it is dated, not the invoice's month.
 
 Owner-only, and it respects the period lock: issuing one into a locked period
 is refused. This is the correct remedy for an invoiced sale that has to be

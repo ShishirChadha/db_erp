@@ -47,11 +47,14 @@ function InvoiceListItem({ inv, active, onOpen }: { inv: any; active: boolean; o
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-2">
           <span className="font-medium text-sm text-foreground truncate">{inv.customer_name || "—"}</span>
-          <span className="text-sm font-medium tabular-nums whitespace-nowrap text-foreground">₹{inv.grand_total?.toFixed(2)}</span>
+          <span className="text-sm font-medium tabular-nums whitespace-nowrap text-foreground">{inv.invoice_type === "credit_note" ? "−" : ""}₹{inv.grand_total?.toFixed(2)}</span>
         </div>
         <div className="flex items-baseline justify-between gap-2 mt-0.5">
           <p className="text-xs text-muted-foreground truncate">
             {inv.invoice_number}
+            {inv.invoice_type === "credit_note" && (
+              <Badge variant="outline" className="ml-1.5 text-[10px] border-warning/50 text-warning">Credit note</Badge>
+            )}
             {inv.source === "imported_zoho" && (
               <Badge variant="outline" className="ml-1.5 text-[10px]">Imported</Badge>
             )}
@@ -121,6 +124,8 @@ function InvoicesPage() {
   }, [searchInput]);
   useEffect(() => { setSearchInput(searchTerm); }, [searchTerm]);
   const [statusFilter, setStatusFilterUrl] = useUrlState("status", "all");
+  const [typeFilter, setTypeFilterUrl] = useUrlState("type", "all");
+  const setTypeFilter = useCallback((v: string) => setTypeFilterUrl(v, "push"), [setTypeFilterUrl]);
   const setStatusFilter = useCallback((v: string) => setStatusFilterUrl(v, "push"), [setStatusFilterUrl]);
   const [dateFrom, setDateFromUrl] = useUrlState("date_from", "");
   const setDateFrom = useCallback((v: string) => setDateFromUrl(v, "push"), [setDateFromUrl]);
@@ -171,6 +176,8 @@ function InvoicesPage() {
     if (statusFilter && statusFilter !== "all") {
       query = query.eq("status", statusFilter);
     }
+    if (typeFilter === "credit_note") query = query.eq("invoice_type", "credit_note");
+    else if (typeFilter === "sales") query = query.neq("invoice_type", "credit_note");
     if (dateFrom) query = query.gte("invoice_date", dateFrom);
     if (dateTo) query = query.lte("invoice_date", dateTo);
 
@@ -190,13 +197,13 @@ function InvoicesPage() {
       setActiveInvoiceId((prev) => (prev && rows.some((r: any) => r.id === prev)) ? prev : (isDesktop ? (rows[0]?.id ?? null) : null));
     }
     setLoading(false);
-  }, [searchTerm, statusFilter, dateFrom, dateTo, showDeleted, page, PAGE_SIZE, supabase]);
+  }, [searchTerm, statusFilter, typeFilter, dateFrom, dateTo, showDeleted, page, PAGE_SIZE, supabase]);
 
   // Any filter change invalidates the current page's meaning -- reset to page 1,
   // silently (via `replace`) so the reset never becomes its own Back-undoable
   // step. Guarded by a ref so a freshly loaded/refreshed filtered URL with
   // page>1 doesn't get page stomped on mount.
-  const filterKey = JSON.stringify([searchTerm, statusFilter, dateFrom, dateTo, showDeleted]);
+  const filterKey = JSON.stringify([searchTerm, statusFilter, typeFilter, dateFrom, dateTo, showDeleted]);
   const prevFilterKeyRef = useRef(filterKey);
   useEffect(() => {
     if (filterKey !== prevFilterKeyRef.current) {
@@ -239,6 +246,9 @@ function InvoicesPage() {
           <Button variant="outline" onClick={() => router.push("/dashboard/invoices/import")}>
             Import Historical Invoice
           </Button>
+          <Button variant="outline" onClick={() => router.push("/dashboard/invoices/credit-note/new")}>
+            New Credit Note
+          </Button>
           <Button onClick={() => router.push("/dashboard/invoices/new")}>
             <Plus className="mr-2 h-4 w-4" /> New Invoice
           </Button>
@@ -262,6 +272,14 @@ function InvoicesPage() {
             <SelectItem value="void">Void</SelectItem>
           </SelectContent>
         </Select>
+        <Select value={typeFilter} onValueChange={setTypeFilter}>
+          <SelectTrigger className="w-auto"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Invoices &amp; credit notes</SelectItem>
+            <SelectItem value="sales">Invoices only</SelectItem>
+            <SelectItem value="credit_note">Credit notes only</SelectItem>
+          </SelectContent>
+        </Select>
         <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="w-auto" title="From date" />
         <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="w-auto" title="To date" />
         <Input
@@ -274,9 +292,9 @@ function InvoicesPage() {
           <Checkbox id="showDeleted" checked={showDeleted} onCheckedChange={(v) => setShowDeleted(!!v)} />
           <Label htmlFor="showDeleted">Show deleted records</Label>
         </div>
-        {(statusFilter !== "all" || dateFrom || dateTo || searchInput) && (
+        {(statusFilter !== "all" || typeFilter !== "all" || dateFrom || dateTo || searchInput) && (
           <button
-            onClick={() => { setStatusFilter("all"); setDateFrom(""); setDateTo(""); setSearchInput(""); setSearchTerm(""); }}
+            onClick={() => { setStatusFilter("all"); setTypeFilter("all"); setDateFrom(""); setDateTo(""); setSearchInput(""); setSearchTerm(""); }}
             className="text-sm text-muted-foreground underline self-center"
           >
             Clear filters
