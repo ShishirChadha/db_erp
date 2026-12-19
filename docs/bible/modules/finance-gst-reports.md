@@ -194,7 +194,7 @@ read it).
 | 5 | Zoho tax-head match | unresolved CGST/SGST/IGST or place-of-supply difference | no register, or upload predates the head comparison |
 | 6 | Review & approve GSTR-1 | figures changed after filing | not approved / data changed since approval |
 | 7 | File GSTR-1 & lock sales | figures changed after filing | approved but not filed, or filed but sales not locked |
-| 8 | Purchases & ITC (GSTR-2B) | ITC marked claimed for a purchase not in 2B | no 2B upload, open lines, unsigned RCM warnings |
+| 8 | Purchases & ITC (GSTR-2B) | ITC marked claimed for a purchase not in 2B | no 2B upload, open lines, unsigned RCM warnings — unless skipped |
 | 9 | Review & approve GSTR-3B | 3.1 does not tie to GSTR-1, or GSTR-1 changed after filing | GSTR-1 not filed yet, or not approved |
 | 10 | File GSTR-3B | figures changed after filing | approved but not filed, or purchases not locked |
 
@@ -206,7 +206,11 @@ the filed GSTR-1) and step 8 green; filing 3B needs an approval.
 **Sign-off** (steps 2, 3, 4, 8 only) is for warning-level items: owner + note +
 a **fingerprint** of exactly the items reviewed (`gst_step_signoffs`). A new item
 later changes the fingerprint, so the step returns to yellow with no extra
-mechanism. A blocker can never be signed off. Uninvoiced sales are yellow, not red
+mechanism. A blocker can never be signed off. Step 8 can be **skipped** the same
+way (owner + note, "Skip step"; owner decision 2026-12-19): the sign-off covers a
+missing 2B upload, undecided 2B lines and RCM warnings, and its fingerprint holds the
+2B import id and the open line ids, so a new upload or a newly undecided line reopens
+it. ITC claimed for a purchase missing from 2B (red) can never be skipped. Uninvoiced sales are yellow, not red
 (a decision): s.31 CGST requires the invoice at delivery rather than payment, so the
 panel says so, but a sign-off with a reason (e.g. goods not yet delivered) is allowed.
 

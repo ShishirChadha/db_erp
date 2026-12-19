@@ -204,8 +204,10 @@ function StepTiles({ steps, current, onSelect, periodFrom }: {
   )
 }
 
-function SignOffBox({ step, entity, period, itemsPending, onChanged }: {
+function SignOffBox({ step, entity, period, itemsPending, onChanged, skip }: {
   step: Step; entity: string; period: { from: string; to: string }; itemsPending: boolean; onChanged: () => void
+  // Step 8 wording: skipping is a whole-step decision, not a review of listed warnings.
+  skip?: boolean
 }) {
   const [note, setNote] = useState('')
   const [err, setErr] = useState('')
@@ -236,7 +238,7 @@ function SignOffBox({ step, entity, period, itemsPending, onChanged }: {
     return (
       <div className="rounded-md border border-success/40 bg-success/10 p-3 text-sm flex items-start justify-between gap-3">
         <div>
-          <p className="font-medium text-success">Signed off{step.signed_off_at ? ` · ${new Date(step.signed_off_at).toLocaleDateString('en-IN')}` : ''}</p>
+          <p className="font-medium text-success">{skip ? 'Skipped' : 'Signed off'}{step.signed_off_at ? ` · ${new Date(step.signed_off_at).toLocaleDateString('en-IN')}` : ''}</p>
           <p className="text-muted-foreground text-xs mt-0.5">{step.signed_off_note}</p>
         </div>
         <Button size="sm" variant="ghost" onClick={undo}>Undo</Button>
@@ -246,14 +248,16 @@ function SignOffBox({ step, entity, period, itemsPending, onChanged }: {
   if (!itemsPending) return null
   return (
     <div className="rounded-md border p-3 space-y-2">
-      <p className="text-sm font-medium">Reviewed the items above?</p>
+      <p className="text-sm font-medium">{skip ? 'Skip this step?' : 'Reviewed the items above?'}</p>
       <p className="text-xs text-muted-foreground">
-        Record why they are acceptable. If a new item appears later, this step goes back to pending on its own.
+        {skip
+          ? 'Undecided GSTR-2B lines stay as they are -- the portal takes ITC from GSTR-2B itself. Note why you are skipping. A new 2B upload or a newly undecided line brings this step back.'
+          : 'Record why they are acceptable. If a new item appears later, this step goes back to pending on its own.'}
       </p>
       {err && <p className="text-xs text-destructive">{err}</p>}
       <div className="flex flex-wrap gap-2">
-        <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reason / what you checked" className="max-w-md" />
-        <Button size="sm" disabled={busy || !note.trim()} onClick={signOff}>Sign off</Button>
+        <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder={skip ? 'Why skip (e.g. 3B filed with ITC as per 2B)' : 'Reason / what you checked'} className="max-w-md" />
+        <Button size="sm" disabled={busy || !note.trim()} onClick={signOff}>{skip ? 'Skip step' : 'Sign off'}</Button>
       </div>
     </div>
   )
@@ -1065,7 +1069,7 @@ export default function GstClient() {
               {rowsFor(n).length > 0 && <ExceptionTable rows={rowsFor(n)} entity={entity} onChanged={load} />}
               {rowsFor(n).length === 0 && n !== 8 && <p className="text-sm text-success">Nothing to fix here.</p>}
               {n === 4 && <Reconcile data={completeness2} gstin={readiness?.entity?.gstin ?? null} from={period.from} />}
-              <SignOffBox step={s} entity={entity} period={period} itemsPending={s.warnings > 0} onChanged={load} />
+              <SignOffBox step={s} entity={entity} period={period} itemsPending={n === 8 ? s.status === 'yellow' : s.warnings > 0} skip={n === 8} onChanged={load} />
             </>
           )}
 
