@@ -682,6 +682,42 @@ $r.power = [ordered]@{ on_ac = ("$($ps.PowerLineStatus)" -eq 'Online'); percent 
 $holder.r = $r
 }
 
+# Opens the test page on this laptop -- at the start, and again when the ERP
+# asks for some checks to be tested again ("Test again", 2026-12-19).
+function OpenTestPage {
+  $url = $Base + '/qc-test/' + $Code
+  $roots = @($env:ProgramFiles, (Q { (Get-Item 'Env:ProgramFiles(x86)').Value }), $env:LOCALAPPDATA) | Where-Object { $_ }
+  function FindExe($rel) { foreach ($p in $roots) { $f = Join-Path $p $rel; if (Test-Path $f) { return $f } }; return $null }
+  function MajorOf($exe) { try { return [int](((Get-Item $exe).VersionInfo.ProductVersion -split '[.]')[0]) } catch { return 0 } }
+  $skipFirstRun = @('--no-first-run', '--no-default-browser-check')
+  $opened = $null
+  $chromeExe = FindExe 'Google\Chrome\Application\chrome.exe'
+  $edgeExe = FindExe 'Microsoft\Edge\Application\msedge.exe'
+  if ($chromeExe -and (MajorOf $chromeExe) -ge 111) {
+    Q { Start-Process -FilePath $chromeExe -ArgumentList ($skipFirstRun + $url) }; $opened = 'Chrome'
+  } elseif ($edgeExe) {
+    $ev = MajorOf $edgeExe
+    if ($ev -gt 0 -and $ev -lt 111) {
+      Say ('  Edge ' + $ev + ' on this laptop is too old for the test page. Updating Edge first (1-3 minutes)...') Yellow
+      $upd = FindExe 'Microsoft\EdgeUpdate\MicrosoftEdgeUpdate.exe'
+      if ($upd) {
+        $pr = Q { Start-Process -FilePath $upd -ArgumentList '/ua /installsource scheduler' -PassThru }
+        if ($pr) { [void]$pr.WaitForExit(180000) }
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        while ((MajorOf $edgeExe) -lt 111 -and $sw.Elapsed.TotalSeconds -lt 120) { Start-Sleep -Seconds 5 }
+      }
+      $ev = MajorOf $edgeExe
+      if ($ev -lt 111) { Say ('  Edge is still version ' + $ev + '. If the page stays blank, install Google Chrome and open the address below.') Yellow }
+      else { Say ('  Edge updated to ' + $ev + '.') Green }
+    }
+    Q { Start-Process -FilePath $edgeExe -ArgumentList ($skipFirstRun + $url) }; $opened = 'Edge'
+  } else {
+    Q { Start-Process $url }; $opened = 'the default browser'
+  }
+  Say ('  Opened in ' + $opened + '. Do the steps on that page. Keep this window open.')
+  Say ('  If no page opened, type this address in Chrome or Edge:  ' + $url)
+}
+
 if ($Reconnect) {
   # Run again after the script stopped: the tests already finished, so just
   # reconnect the live link (USB, charger, screens) -- re-sending the hardware
@@ -715,37 +751,7 @@ Say '[2/3] Opening the test page in the browser...'
 # welcome screen on first launch instead of the link. So: Chrome if it's
 # installed; otherwise update an old Edge with its own updater, then open it
 # past the welcome screen. The address is always printed as a fallback.
-$url = $Base + '/qc-test/' + $Code
-$roots = @($env:ProgramFiles, (Q { (Get-Item 'Env:ProgramFiles(x86)').Value }), $env:LOCALAPPDATA) | Where-Object { $_ }
-function FindExe($rel) { foreach ($p in $roots) { $f = Join-Path $p $rel; if (Test-Path $f) { return $f } }; return $null }
-function MajorOf($exe) { try { return [int](((Get-Item $exe).VersionInfo.ProductVersion -split '[.]')[0]) } catch { return 0 } }
-$skipFirstRun = @('--no-first-run', '--no-default-browser-check')
-$opened = $null
-$chromeExe = FindExe 'Google\Chrome\Application\chrome.exe'
-$edgeExe = FindExe 'Microsoft\Edge\Application\msedge.exe'
-if ($chromeExe -and (MajorOf $chromeExe) -ge 111) {
-  Q { Start-Process -FilePath $chromeExe -ArgumentList ($skipFirstRun + $url) }; $opened = 'Chrome'
-} elseif ($edgeExe) {
-  $ev = MajorOf $edgeExe
-  if ($ev -gt 0 -and $ev -lt 111) {
-    Say ('  Edge ' + $ev + ' on this laptop is too old for the test page. Updating Edge first (1-3 minutes)...') Yellow
-    $upd = FindExe 'Microsoft\EdgeUpdate\MicrosoftEdgeUpdate.exe'
-    if ($upd) {
-      $pr = Q { Start-Process -FilePath $upd -ArgumentList '/ua /installsource scheduler' -PassThru }
-      if ($pr) { [void]$pr.WaitForExit(180000) }
-      $sw = [Diagnostics.Stopwatch]::StartNew()
-      while ((MajorOf $edgeExe) -lt 111 -and $sw.Elapsed.TotalSeconds -lt 120) { Start-Sleep -Seconds 5 }
-    }
-    $ev = MajorOf $edgeExe
-    if ($ev -lt 111) { Say ('  Edge is still version ' + $ev + '. If the page stays blank, install Google Chrome and open the address below.') Yellow }
-    else { Say ('  Edge updated to ' + $ev + '.') Green }
-  }
-  Q { Start-Process -FilePath $edgeExe -ArgumentList ($skipFirstRun + $url) }; $opened = 'Edge'
-} else {
-  Q { Start-Process $url }; $opened = 'the default browser'
-}
-Say ('  Opened in ' + $opened + '. Do the steps on that page. Keep this window open.')
-Say ('  If no page opened, type this address in Chrome or Edge:  ' + $url)
+OpenTestPage
 
 }
 
@@ -1336,7 +1342,9 @@ $wuScan = {
         if ($install) { if (-not $u.EulaAccepted) { try { $u.AcceptEula() } catch {} }; [void]$coll.Add($u) }
       } else {
         $o.software += $item
-        if ($installSoftware) { if (-not $u.EulaAccepted) { try { $u.AcceptEula() } catch {} }; [void]$coll.Add($u) }
+        # Never a feature update (a new Windows version: hours, done by hand) or an optional preview.
+        $optional = ("$($u.Title)" -match 'Feature update to Windows|Upgrade to Windows|Preview') -or ($cats -match 'Upgrades')
+        if ($installSoftware -and -not $optional) { if (-not $u.EulaAccepted) { try { $u.AcceptEula() } catch {} }; [void]$coll.Add($u) }
       }
     }
     if (($install -or $installSoftware) -and $coll.Count -gt 0) {
@@ -1442,10 +1450,16 @@ $fixScan = {
 $fixScanText = $fixScan.ToString()
 
 $bgScript = {
-  param($csharp, $bgFile, $heatTest, $diskPath, $installDrivers, $isAdmin, $wuScanText, $lenScanText, $stress)
+  param($csharp, $bgFile, $heatTest, $diskPath, $installDrivers, $isAdmin, $wuScanText, $lenScanText, $stress, $stages)
   $ErrorActionPreference = 'SilentlyContinue'
   Add-Type -AssemblyName System.Windows.Forms
-  $bg = [ordered]@{ stage = 'ram'; stage_progress = 0 }
+  # "Test again" from the ERP: only these tests (ram / heat / disk); the ERP keeps
+  # every other result of the run. None given = the whole run.
+  $only = @($stages | Where-Object { $_ })
+  $all = ($only.Count -eq 0)
+  $first = 'ram'
+  if (-not $all) { $first = $only[0] }
+  $bg = [ordered]@{ stage = $first; stage_progress = 0 }
   function Save {
     $tmp = $bgFile + '.tmp'
     ConvertTo-Json -InputObject $bg -Depth 6 -Compress | Set-Content -Path $tmp -Encoding UTF8
@@ -1461,6 +1475,7 @@ $bgScript = {
   if (-not $stress) {
     $bg.ram = @{ skipped = $true }; $bg.heat = @{ skipped = $true }; $bg.disk = @{ skipped_reason = 'not run in Troubleshoot' }
   } else {
+  if ($all -or $only -contains 'ram') {
   # RAM: about 70% of the free memory, capped at 24 GB, for 4 minutes.
   $freeKb = [double](Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory
   $target = [long][math]::Min($freeKb * 1024 * 0.7, 24GB)
@@ -1468,9 +1483,11 @@ $bgScript = {
   while ($null -eq [DbQc]::RamResult) { Start-Sleep -Seconds 2; $bg.stage_progress = [DbQc]::Progress; Save }
   $rr = [DbQc]::RamResult
   $bg.ram = [ordered]@{ tested_mb = $rr[0]; passes = $rr[1]; errors = $rr[2]; seconds = $rr[3]; error = [DbQc]::Error }
+  }
 
   # Heat: every core at full load for 3 minutes; the speed held at the end
   # (as % of base clock) shows whether it slows itself down when hot.
+  if ($all -or $only -contains 'heat') {
   $bg.stage = 'heat'; $bg.stage_progress = 0
   if (-not $heatTest) {
     $bg.heat = @{ skipped = $true }
@@ -1499,7 +1516,9 @@ $bgScript = {
     }
     [DbQc]::StopBurn = $true
   }
+  }
 
+  if ($all -or $only -contains 'disk') {
   # Disk: 2 GB written and read back past the cache (less if the disk is nearly full).
   $bg.stage = 'disk'; $bg.stage_progress = 0; Save
   $free = [double](Get-PSDrive -Name ($env:SystemDrive.TrimEnd(':'))).Free
@@ -1514,6 +1533,8 @@ $bgScript = {
     $bg.disk = [ordered]@{ mb = $dr[0]; write_mbps = $dr[1]; read_mbps = $dr[2]; mismatches = $dr[3]; io_errors = $dr[4]; error = [DbQc]::Error }
   }
   }
+  }
+  if (-not $all) { $bg.stage = 'done'; $bg.stage_progress = 100; Save; return }
   # Windows Update: one search for everything pending. Drivers are installed
   # when the option is on; firmware / BIOS updates NEVER are (a BIOS flash on
   # the next restart must be a person's decision -- a power cut bricks the
@@ -1550,7 +1571,7 @@ if (-not $Reconnect) {
     if ($HeatTest) { Say '  Keep the charger plugged in during the heat test.' }
   } else { Say '[3/3] Checking drivers and updates in the background...' }
   if ($isAdmin) { Say '  Then: Windows Update check (a few minutes, needs internet).' }
-  $job = Start-Job -ScriptBlock $bgScript -ArgumentList $csharp, $bgFile, $HeatTest, $diskPath, $InstallDrivers, $isAdmin, $wuScanText, $lenScanText, $Stress
+  $job = Start-Job -ScriptBlock $bgScript -ArgumentList $csharp, $bgFile, $HeatTest, $diskPath, $InstallDrivers, $isAdmin, $wuScanText, $lenScanText, $Stress, @()
 }
 
 function UsbNow {
@@ -1573,6 +1594,9 @@ $lastCommand = ''
 $lenJob = $null
 $offJob = $null
 $fixJob = $null
+$chrJob = $null
+$updJob = $null
+$aiJob = $null
 $discharge = $null
 $backup = $null
 # Runs until the check is saved (410) or the code expires.
@@ -1661,7 +1685,7 @@ try {
       $offNowInstalled = OfficeInstalled
       $offNowBusy = $(if ($offNowInstalled) { $false } else { OfficeBusy })
     }
-    $live = [ordered]@{ usb = $usb; monitors_active = $mons; ethernet_up = $lan; on_ac = $onAc; battery_percent = $pct; office = [ordered]@{ installed = $offNowInstalled; installing = $offNowBusy } }
+    $live = [ordered]@{ usb = $usb; monitors_active = $mons; ethernet_up = $lan; on_ac = $onAc; battery_percent = $pct; office = [ordered]@{ installed = $offNowInstalled; installing = $offNowBusy }; updates_installing = [bool]$updJob }
     $resp = Post ('/api/qc-agent/' + $Code + '/live') ([ordered]@{ live = $live; background = $bgObj; run = $RunId }) 1
     # The answer to a request typed on the pen drive (or in the ERP for this run).
     if ($resp -and $resp.notice -and "$($resp.notice.at)" -ne $lastNotice) {
@@ -1731,6 +1755,18 @@ try {
       }
       if ($resp.command.name -eq 'recheck') {
         Say '  Checking again (asked from the ERP)...'
+        # "Test again" (2026-12-19): run just these background tests again, and/or
+        # open the test page for the hands-on checks picked in the ERP.
+        $again = @($resp.command.stages | Where-Object { $_ -eq 'ram' -or $_ -eq 'heat' -or $_ -eq 'disk' })
+        if ($again.Count -gt 0) {
+          if ($job -and $job.State -eq 'Running') { Say '  The background tests are still running; the ERP shows their results when they finish.' Yellow }
+          else {
+            if ($job) { Q { Remove-Job $job -Force } }
+            Say ('  Testing again: ' + ($again -join ', ') + '. Keep the charger plugged in.')
+            $job = Start-Job -ScriptBlock $bgScript -ArgumentList $csharp, $bgFile, $HeatTest, $diskPath, $false, $isAdmin, $wuScanText, $lenScanText, $true, $again
+          }
+        }
+        if ($resp.command.open_page) { Say '  Opening the test page for the checks picked in the ERP...'; OpenTestPage }
         # Windows Update first (it may install drivers), then re-read everything.
         $scan = $null
         if ($resp.command.scan_updates -and $isAdmin) {

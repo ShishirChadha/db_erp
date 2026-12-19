@@ -34,6 +34,7 @@ import { ReviewFixPanel, type FixRunBox } from '@/components/qc-agent/QcFixPanel
 import { UsefulCommands } from '@/components/qc-agent/UsefulCommands'
 import type { Card } from '@/lib/qc-agent/troubleshoot'
 import type { Evaluation } from '@/lib/qc-agent/evaluate'
+import { RetestButton } from '@/components/qc-agent/RetestDialog'
 import type { Verdict } from '@/lib/qc-agent/rules'
 
 interface SessionView {
@@ -53,6 +54,9 @@ interface SessionView {
   script_connected: boolean
   background: { stage: string | null; stage_progress: number | null }
   page_finished: boolean
+  /** "Test again": the checks picked in the ERP (the laptop's test page shows only these). */
+  retest: { keys: string[]; at: string } | null
+  platform: 'windows' | 'mac' | null
   asset_id: string | null
   evaluation: Evaluation | null
 }
@@ -205,6 +209,17 @@ function AutoCheckPage() {
             <Link className="underline" href="/dashboard/live-stock">Go to Live Stock</Link>
             <button type="button" className="underline" onClick={() => { savedRef.current = false; router.replace('/dashboard/entry/auto-check') }}>Check the next laptop</button>
           </div>
+          {/* Replaced a part after QC? Test just those checks again on a new code for the same unit. */}
+          {(view.asset_id || view.options.asset_id) && view.platform === 'windows' && view.evaluation && (
+            <div className="pt-1">
+              <RetestButton
+                sessionId={view.id}
+                verdicts={view.evaluation.verdicts}
+                saved
+                onDone={(r) => { savedRef.current = false; router.replace(`/dashboard/entry/auto-check?s=${r.id}`) }}
+              />
+            </div>
+          )}
         </div>
       </Shell>
     )
@@ -224,7 +239,7 @@ function AutoCheckPage() {
   return (
     <Shell another>
       <Review
-        key={`${view.id}:${view.options.asset_id || ''}`}
+        key={`${view.id}:${view.options.asset_id || ''}:${view.retest?.at || ''}`}
         view={view}
         canSaveQc={hasPageAccess(['live_stock', 'stock'])}
         canStockIn={hasPageAccess('new_entry')}
@@ -871,6 +886,17 @@ function Review({ view, canSaveQc, canStockIn, onSaved, onRefresh }: { view: Ses
           <h2 className="text-lg font-semibold">QC</h2>
           <span className="text-xs text-muted-foreground">{decisions.filter(({ d }) => d).length} of {decisions.length} settled{reviewSaved ? ' · your answers are saved as you go' : ''}</span>
         </div>
+        {view.platform === 'windows' && (
+          <div className="flex flex-wrap items-center gap-2 mb-2 text-xs text-muted-foreground">
+            <RetestButton sessionId={view.id} verdicts={verdicts} onDone={() => onRefresh()} />
+            {view.retest && (
+              <span>
+                Testing again: {view.retest.keys.map((k) => verdicts.find((v) => v.key === k)?.label || k).join(', ')}.
+                {!view.script_connected && ' Start the laptop and run the same line again (top of this screen); it reconnects and tests only these.'}
+              </span>
+            )}
+          </div>
+        )}
         <VerdictList
           verdicts={verdicts}
           overrides={overrides}

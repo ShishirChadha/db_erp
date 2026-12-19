@@ -396,9 +396,19 @@ export default function QcTestPage() {
       const stockOnly = new Set(['locks', 'physical', 'cosmetic', 'fan'])
       return list.filter((s) => !stockOnly.has(s.id) && (!wanted || wanted.has(s.id)))
     }
+    // "Test again" from the ERP (2026-12-19): only the steps of the checks picked there.
+    const again = state?.interactive.retest?.keys
+    if (again?.length) {
+      const only = list.filter((s) => s.keys.some((k) => again.includes(k)))
+      if (only.length) return only
+    }
     return list
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [m, device, isMac, answers, state?.interactive.cosmetic, state?.script_connected, state?.background.stage, state?.options.heat_test, live, screenMarks, chargerMsg])
+  }, [m, device, isMac, answers, state?.interactive.cosmetic, state?.interactive.retest?.at, state?.script_connected, state?.background.stage, state?.options.heat_test, live, screenMarks, chargerMsg])
+
+  // A new "Test again" starts the page from its first step.
+  const retestAt = state?.interactive.retest?.at
+  useEffect(() => { if (retestAt) setStep(0) }, [retestAt])
 
   const isDone = (s: Step) => s.keys.every((k) => k.startsWith('cosmetic:') ? !!state?.interactive.cosmetic?.[k.slice(9)] : !!answers[k])
   const remaining = steps.filter((s) => !isDone(s))

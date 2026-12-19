@@ -44,6 +44,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ cod
     on_ac: typeof inc.on_ac === 'boolean' ? inc.on_ac : null,
     battery_percent: typeof inc.battery_percent === 'number' ? inc.battery_percent : null,
     office: inc.office && typeof inc.office === 'object' ? { installed: inc.office.installed === true, installing: inc.office.installing === true } : null,
+    updates_installing: inc.updates_installing === true,
     usb_seen: seen.slice(0, 20),
     ethernet_seen_up: !!prev.ethernet_seen_up || inc.ethernet_up === true,
     monitors_max: Math.max(prev.monitors_max || 0, typeof inc.monitors_active === 'number' ? inc.monitors_active : 0),
@@ -51,10 +52,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ cod
 
   const update: Record<string, unknown> = { live, live_at: new Date().toISOString() }
   // The laptop's background file doesn't carry the Lenovo install status (that
-  // arrives on /lenovo), so keep it across live updates.
+  // arrives on /lenovo), so keep it across live updates. Laid over the results
+  // so far: "Test again" re-runs only some tests, and the rest stay. (A full run
+  // starts from nothing -- /report clears them -- and its file only grows.)
   if (parsed.body.background && typeof parsed.body.background === 'object') {
     const prevBg = (row.background_results || {}) as Record<string, unknown>
-    update.background_results = { ...parsed.body.background, ...(prevBg.lenovo_install ? { lenovo_install: prevBg.lenovo_install } : {}), ...(prevBg.fix_run ? { fix_run: prevBg.fix_run } : {}) }
+    update.background_results = { ...prevBg, ...parsed.body.background, ...(prevBg.lenovo_install ? { lenovo_install: prevBg.lenovo_install } : {}), ...(prevBg.fix_run ? { fix_run: prevBg.fix_run } : {}) }
   }
 
   // A command the script already finished (its re-read came back with

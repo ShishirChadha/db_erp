@@ -385,14 +385,21 @@ function drivers(def: CheckDef, r: HardwareReport, bg: BackgroundResults | null,
   // A laptop that died mid-install must not block the save forever.
   const lenRunning = bg?.lenovo_install?.state === 'running' && Date.now() - Date.parse(bg.lenovo_install.at) < 30 * 60_000
   if (lenRunning) return v(def, 'pending', `${lead}Installing maker updates on the laptop…`)
-  if (d?.reboot_required || r.windows_update?.reboot_pending || bg?.lenovo_install?.reboot_required) return v(def, 'warn', `${lead}Restart the laptop to finish installing, then reconnect it and press Check again (or run Auto Test from the unit's page).`)
-  if (basic) return v(def, 'warn', `${lead}No display driver (Microsoft Basic Display Adapter): brightness and external screens won't work properly. Install the graphics driver from the maker's site and re-check.`)
-  if (lenLeft.length) return v(def, 'warn', `${lead}${lenLeft.length} ${maker} driver(s) available, not installed: ${lenLeft.map((p) => p.title).slice(0, 4).join('; ')}. Tick them in the ${maker} updates box and press Install.`)
+  // "All devices working" is about Device Manager (2026-12-19): every device has a
+  // working driver, a real display driver, brightness control. A restart still
+  // waiting after an install, or maker extras that didn't install (their
+  // installers often refuse a model the catalog lists), no longer block it --
+  // each Check again re-installed and asked for a restart again, so it never passed.
+  const restart = !!(d?.reboot_required || r.windows_update?.reboot_pending || bg?.lenovo_install?.reboot_required)
+  const restartNote = restart ? ' Restart once before packing, to finish the installs.' : ''
+  if (basic) return v(def, 'warn', `${lead}No display driver (Microsoft Basic Display Adapter): brightness and external screens won't work properly.${restart ? ' Restart first (a graphics driver may be waiting for it), then Check again.' : " Install the graphics driver from the maker's site and re-check."}`)
   const brightness = fresh ? d!.brightness_control_after : r.display?.brightness_control
   if (device === 'laptop' && brightness === false) {
     return v(def, 'warn', `${lead}Windows has no brightness control for the built-in screen, so Fn + brightness won't work. Usually a restart after a graphics-driver install fixes it; otherwise the maker's hotkey/graphics driver is missing. Restart, then Check again.`)
   }
-  if (!bad.length) return v(def, 'pass', `${lead}Every device in Device Manager is working.`)
+  const leftNote = lenLeft.length ? ` ${lenLeft.length} more ${maker} driver(s) on offer (${lenLeft.map((p) => p.title).slice(0, 3).join('; ')}${lenLeft.length > 3 ? '…' : ''}) — optional; the Maker updates box below installs them.` : ''
+  if (!bad.length) return v(def, 'pass', `${lead}Every device in Device Manager is working.${leftNote}${restartNote}`)
+  if (restart && bad.every((x) => x.code === 14)) return v(def, 'warn', `${lead}${bad.length} device(s) wait for a restart to start working. Restart the laptop, run the same line again (it reconnects), then press Check again.`)
   const list = bad.slice(0, 6).map((d) => `${d.name || 'Unknown device'}${d.code ? ` (code ${d.code})` : ''}`).join('; ')
   const core = bad.some((d) => /processor|display|system|memory/i.test(d.class || ''))
   return v(def, 'warn', `${lead}${bad.length} device(s) not working: ${list}${bad.length > 6 ? '…' : ''}. ${core ? 'Includes a core device — check carefully. ' : ''}Install drivers and re-check, or mark fail.`)
@@ -445,34 +452,51 @@ function office(def: CheckDef, r: HardwareReport, live: LiveSnapshot | null): Ve
   return v(def, 'warn', `Not installed.${o.error ? ` Office installer said: ${o.error}.` : ''} Press Check again to install it (10–20 minutes, laptop online), or mark N/A if it is sold without Microsoft 365.`)
 }
 
-function windowsUpdates(def: CheckDef, r: HardwareReport, bg: BackgroundResults | null): Verdict {
+// Updates that don't make Windows "out of date" (2026-12-19): Defender's virus
+// definitions (new several times a day; Windows fetches them by itself), the
+// malware removal tool, optional previews, and feature updates (a new version
+// of Windows, hours to install) -- except on a Windows 10 older than 22H2, which
+// gets no security updates at all.
+const WIN10_LAST_BUILD = 19045
+const isNoiseUpdate = (u: { title: string; categories?: string }) =>
+  /Security Intelligence Update|Definition Update|Malicious Software Removal Tool|\bPreview\b|Feature update to Windows|Upgrade to Windows/i.test(u.title)
+  || /Definition Updates|Upgrades/i.test(u.categories || '')
+const isFeatureUpdate = (u: { title: string; categories?: string }) => /Feature update to Windows|Upgrade to Windows/i.test(u.title) || /\bUpgrades\b/i.test(u.categories || '')
+
+function windowsUpdates(def: CheckDef, r: HardwareReport, bg: BackgroundResults | null, live: LiveSnapshot | null): Verdict {
+  if (live?.updates_installing) return v(def, 'pending', 'Installing Windows updates on the laptop in the background (30–60 minutes; keep it on the charger and online)…')
   // A "Check again" search is newer than the background one.
   const scan = (r.rechecked_at && r.windows_update_scan) || bg?.drivers
   const restart = !!r.windows_update?.reboot_pending || (!r.rechecked_at && !!bg?.drivers?.reboot_required)
+  const restartNote = restart ? ' Restart once before packing, to finish installing.' : ''
+  const build = Number(r.os?.build || 0)
+  const oldWin10 = /Windows 10/i.test(r.os?.caption || '') && build > 0 && build < WIN10_LAST_BUILD
+  const oldNote = oldWin10 ? `Windows 10 build ${build} is an old version that gets no security updates. Install version 22H2 (Settings → Windows Update → Feature update, about 1 hour), or reinstall from the pen drive.` : ''
   if (!scan) {
     if (!r.is_admin) return v(def, 'unknown', 'Needs an Admin PowerShell to search Windows Update. Decide by hand: Settings → Windows Update.')
-    if (restart) return v(def, 'warn', 'A restart is waiting to finish installing updates.')
-    if (bg?.stage === 'done') return v(def, 'unknown', 'Windows Update was not searched in this run. Press Check again to search now.')
+    if (oldWin10) return v(def, 'warn', oldNote)
+    if (bg?.stage === 'done') return v(def, 'unknown', `Windows Update was not searched in this run. Press Check again to search now.${restartNote}`)
     return v(def, 'pending', 'Windows Update is searched after the disk test.')
   }
   if ((scan as any).skipped_reason) return v(def, 'unknown', `Windows Update not searched: ${(scan as any).skipped_reason}.`)
   // Checks started before 2026-12-01 saved no `searched` flag: a result without an error was a search.
   const searched = scan.searched ?? !scan.error
   if (scan.error || !searched) return v(def, 'unknown', `Windows Update could not be searched${scan.error ? `: ${scan.error}` : ''}. Check the internet, then Check again.`)
-  const sw = scan.software || []
-  const security = sw.filter((u) => /security/i.test(`${u.categories} ${u.title}`) || !!u.severity)
+  // An install's result lists what it found before installing: what installed OK is no longer pending.
+  const done = new Set((scan.installed || []).filter((i) => i.ok).map((i) => i.title))
+  const sw = (scan.software || []).filter((u) => !done.has(u.title))
+  const counted = sw.filter((u) => !isNoiseUpdate(u))
+  const ignored = sw.filter((u) => isNoiseUpdate(u) && !isFeatureUpdate(u))
+  const security = counted.filter((u) => /security/i.test(`${u.categories} ${u.title}`) || !!u.severity)
+  const other = counted.filter((u) => !security.includes(u))
   const bits: string[] = []
+  if (oldWin10) bits.push(oldNote.replace(/\.$/, ''))
   if (security.length) bits.push(`${security.length} security update(s): ${security.slice(0, 3).map((u) => u.title).join('; ')}${security.length > 3 ? '…' : ''}`)
-  const other = sw.filter((u) => !security.includes(u))
   if (other.length) bits.push(`${other.length} other update(s): ${other.slice(0, 3).map((u) => u.title).join('; ')}${other.length > 3 ? '…' : ''}`)
-  const drv = (scan.found || []).filter((u) => !(scan.installed || []).some((i) => i.ok && i.title === u.title))
-  if (drv.length) bits.push(`${drv.length} driver(s) not installed`)
-  if (scan.firmware?.length) bits.push(`BIOS/firmware available (not installed automatically): ${scan.firmware.map((f) => f.title).join('; ')}`)
-  if (restart) bits.push('a restart is waiting to finish installing updates')
-  if (!sw.length && !drv.length && !restart) {
-    return v(def, 'pass', `No pending Windows updates.${scan.firmware?.length ? ` (${bits.join('; ')}.)` : ''}`)
-  }
-  return v(def, 'warn', `${bits.join(' · ')}. Run Windows Update (Settings → Windows Update), restart, then Check again — or mark it as you see fit.`)
+  const fw = scan.firmware?.length ? ` BIOS/firmware available (not installed automatically): ${scan.firmware.map((f) => f.title).join('; ')}.` : ''
+  const skipped = ignored.length ? ` Not counted: ${ignored.length} optional update(s) (virus definitions, previews, removal tool).` : ''
+  if (!bits.length) return v(def, 'pass', `No important Windows updates waiting.${restartNote}${skipped}${fw}`)
+  return v(def, 'warn', `${bits.join(' · ')}.${restartNote} Press Check again to install them on the laptop in the background${oldWin10 ? ' (the version upgrade is done by hand)' : ''}, or mark it as you see fit.${fw}`)
 }
 
 function originalParts(def: CheckDef, r: HardwareReport): Verdict {
@@ -519,7 +543,7 @@ function batteryHealthRule(def: CheckDef, r: HardwareReport): Verdict {
   if (pct == null) return v(def, 'unknown', `Battery capacity not reported by Windows${b.problems ? ` (${b.problems})` : ''}. ${r.windows_update?.reboot_pending ? 'A restart is waiting to finish installing updates/drivers — restart, then re-check. ' : ''}Otherwise fix the battery driver or check it with another tool, then press Check again.`)
   const units = batteryUnits(r)
   const bits = units.length > 1
-    ? [units.map((u) => `${u.label}: ${u.pct}%${u.cycles != null ? `, ${u.cycles} cycles` : ''}`).join(' · '), `judged on the weaker (${pct}%)`]
+    ? [units.map((u) => `${u.label}: ${u.pct}%${u.cycles != null ? `, ${u.cycles} cycles` : ''}`).join(' · '), `judged on the main battery, ${units[0].label} (${pct}%)`]
     : [`${pct}% of original capacity`]
   if (units.length <= 1 && b.cycles != null) bits.push(`${b.cycles} cycles`)
   const maxCycles = units.length > 1 ? Math.max(...units.map((u) => u.cycles ?? 0)) : b.cycles
@@ -529,7 +553,18 @@ function batteryHealthRule(def: CheckDef, r: HardwareReport): Verdict {
   // slot with no battery in it, e.g. a ThinkPad's removable rear battery missing.
   if (/battery driver: no battery tag 433/.test(b.problems || '')) bits.push('a second battery slot reports NO battery (check the removable battery is fitted)')
   const note = bits.join(' · ')
-  const weakest = units.length > 1 ? units.reduce((w, u) => (u.pct < w.pct ? u : w)).label : 'the battery'
+  // Two batteries (ThinkPad built-in + removable, owner 2026-12-19): the main one
+  // (Battery 1, the first Windows lists) at 60%+ passes -- the second only adds
+  // backup on top. A second battery under 60% is still flagged: replace or remove it.
+  if (units.length > 1) {
+    const [main, ...extra] = units
+    const weakExtra = extra.filter((u) => u.pct < THRESHOLDS.batteryFail)
+    if (pct < THRESHOLDS.batteryFail) return v(def, 'fail', `${note}. Replace ${main.label}.`, true)
+    if (weakExtra.length) return v(def, 'warn', `${note}. ${weakExtra.map((u) => `${u.label} is weak (${u.pct}%)`).join(', ')}: replace it, or sell the laptop without it.`)
+    if (maxCycles != null && maxCycles >= THRESHOLDS.batteryCyclesWarn) return v(def, 'warn', `${note}. Very high cycle count.`)
+    return v(def, 'pass', note)
+  }
+  const weakest = 'the battery'
   if (pct < THRESHOLDS.batteryFail) return v(def, 'fail', `${note}. Replace ${weakest}.`, true)
   if (pct < THRESHOLDS.batteryGood) return v(def, 'warn', `${note}. Usable but weak — grade is lowered one step.`)
   if (maxCycles != null && maxCycles >= THRESHOLDS.batteryCyclesWarn) return v(def, 'warn', `${note}. Very high cycle count.`)
@@ -645,7 +680,7 @@ export function evaluateChecks(input: RuleInput): Verdict[] {
       case 'stability': return stability(def, r)
       case 'drivers': return drivers(def, r, input.background, input.options, input.device)
       case 'feature_drivers': return featureDrivers(def, input, r)
-      case 'windows_updates': return windowsUpdates(def, r, input.background)
+      case 'windows_updates': return windowsUpdates(def, r, input.background, input.live)
       case 'office': return office(def, r, input.live)
       case 'original_parts': return originalParts(def, r)
       case 'battery_health': return batteryHealthRule(def, r)

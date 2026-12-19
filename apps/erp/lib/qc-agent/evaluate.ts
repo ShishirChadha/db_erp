@@ -481,7 +481,10 @@ export async function evaluateSession(row: SessionRow): Promise<Evaluation | nul
     report: r,
     background: row.background_results,
     interactive,
-    live: row.live,
+    // A laptop that stopped reporting is not "still installing updates".
+    live: row.live && row.live.updates_installing && (!row.live_at || Date.now() - Date.parse(row.live_at) > 120_000)
+      ? { ...row.live, updates_installing: false }
+      : row.live,
     options: row.options || {},
     device,
     platform: platformOf(r),
@@ -502,7 +505,9 @@ export async function evaluateSession(row: SessionRow): Promise<Evaluation | nul
   }
 
   const pct = batteryHealth(r)
-  const { grade, conditions, done } = gradeAndConditions(device, interactive.cosmetic, pct)
+  // Two batteries whose main one passes (60%+): the grade isn't lowered either.
+  const gradePct = batteryUnits(r).length > 1 && pct != null && pct >= THRESHOLDS.batteryFail ? null : pct
+  const { grade, conditions, done } = gradeAndConditions(device, interactive.cosmetic, gradePct)
   const serial = cleanSerial(r.bios?.serial)
   const tSerial = target ? targetSerial(target, found, serial, hardwareMacs(r)) : null
 

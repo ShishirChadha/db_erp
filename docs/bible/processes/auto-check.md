@@ -262,16 +262,27 @@ reliably fix that for a `.cmd`, so the typed line is the supported way.
   when a source failed, `problems`, shown in the check's note. Added after
   `powercfg` came back empty on four Lenovo T450s (Windows 10 22H2).
 - **Two batteries** (ThinkPads with internal + external): each battery's own
-  health % and cycles are shown; the check, the grade and the saved battery
-  health use the **weaker** one, and a fail says which battery to replace.
+  health % and cycles are shown. Since 2026-12-19 (owner) the check, the grade
+  and the saved battery health use the **main** one, Battery 1 (the first
+  Windows lists). It **passes at 60% or more** and the grade isn't lowered; the
+  second only adds backup on top. Main under 60% fails. A second battery under
+  60% is a warning: replace it, or sell the laptop without it.
 - **Drivers:** the first scan lists Device Manager errors and spots the
   Microsoft Basic Display Adapter (no graphics driver, so brightness won't
   work). With **"Install missing drivers from Windows Update"** on (start
   screen, default on), after the disk test the script asks Windows Update for
   missing drivers, installs them through the built-in Windows Update Agent
-  (admin needed), and checks Device Manager again. If a restart is needed the
-  check warns: restart, then re-check with Auto Test from the unit's page. Some
+  (admin needed), and checks Device Manager again. Some
   maker-only extras (e.g. Lenovo hotkey utilities) aren't on Windows Update.
+- **"All devices working" is about Device Manager** (2026-12-19): it passes when
+  every device has a working driver, there's a real display driver and
+  brightness control. A restart still waiting after an install only adds
+  "Restart once before packing". Maker drivers that are on offer but didn't
+  install (their installers often refuse a model the catalog lists) are only
+  noted. Before, each Check again re-installed, asked for a restart again, and
+  the check never passed. It still warns for a device not working, a missing
+  display driver, no brightness control, or devices waiting for a restart
+  (Device Manager code 14).
 
 ## Windows up to date
 
@@ -283,10 +294,22 @@ After the disk test the script searches Windows Update once (admin needed):
   after the first T450s run queued a Lenovo BIOS 1.34 flash on its own;
 - **Windows updates** (security, cumulative, Defender...) are only listed.
 
-The **Windows up to date** check passes when nothing is pending and no
-restart is waiting (registry RebootRequired / RebootPending). Otherwise it
-warns, listing the security and other updates. Check again on it also searches Windows Update again; on "All devices
-working" it also installs the drivers offered (never firmware). The review
+The **Windows up to date** check (2026-12-19) warns only for updates that
+matter: security, cumulative and other important updates. It no longer counts
+Defender's virus definitions (new several times a day), the malicious software
+removal tool, optional previews, or feature updates (a new Windows version).
+The exception is Windows 10 older than 22H2 (build under 19045), which gets no
+security updates: that warns to install 22H2 by hand, about 1 hour. A restart
+still waiting only adds "Restart once before packing". Updates that a Check
+again installed OK no longer count as pending (before, they still did, so it
+never passed).
+
+**Check again** on it searches Windows Update and then **installs** the
+important updates in the background, on our own stock only, never a feature
+update or preview. The row shows "Installing…" while that runs: the laptop says
+so every few seconds, and a laptop that stopped reporting for 2 minutes no
+longer counts as installing. On "All devices working" Check again installs the
+drivers offered (never firmware). The review
 screen's **Windows Update** box lists drivers installed, drivers still
 available, pending Windows updates, firmware and whether a restart is needed, taking 1–2 minutes with
 no installs.
@@ -373,6 +396,38 @@ The laptop can only answer a re-check that was actually asked for, and only
 for the same serial. The RAM, heat and disk read/write tests are timed runs,
 not facts, so they have no Check again. The laptop must be connected
 (reconnect first if not).
+
+## "Test again": only some checks, e.g. after replacing a part (2026-12-19)
+
+Replaced the fan, the battery, the keyboard? **Test again** on the review screen
+(next to the QC heading, Windows) picks the checks to test again. Every other
+result of the run stays:
+- **hands-on checks** (fan, speakers, keyboard, camera...): their answers are
+  cleared and the laptop's test page opens again showing **only those**;
+- **RAM / heat / disk test**: that test alone runs again in the background.
+  The **fan** gets the heat test again so it spins up under load; its old heat
+  result stays unless the heat test itself is picked;
+- **drivers / Windows updates / Microsoft 365 / activation**: the same as their
+  Check again (search and install);
+- everything else is re-read from the laptop.
+
+If the laptop was switched off for the repair, start it and **run the same
+line again** (or the pen drive's shortcut). A run whose tests finished, or that
+had a Test again, only **reconnects**: nothing is repeated, and the picked
+checks are tested. A laptop that stopped in the middle of a Test again can be
+asked again once it hasn't reported for a minute.
+
+**Already saved?** The saved screen has **Test some checks again**. It makes a
+**new code for the same unit**, with the saved run's results copied in
+(`options.retest_of`), and the picked ones cleared. On the laptop run the line
+and type that code; Save is then an ordinary re-QC of the unit. Units that were
+closed without a unit (check only), and Macs, start a normal new Auto Check.
+
+How: `POST /api/qc-agent/sessions/[id]/retest` (`lib/qc-agent/retest.ts`
+builds the laptop command: `recheck` plus `stages` and `open_page`). The
+test page reads `interactive_results.retest`. The live heartbeat lays new
+background results over the old ones, so a test run alone doesn't wipe the
+others. A full run still starts clean, because `/report` clears them.
 
 ## RAM, SSD and graphics
 

@@ -52,7 +52,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ code
   // hardware report would wipe those results.
   // A pen-drive Troubleshoot run always starts fresh, so a re-run after the
   // restart a fix needed diagnoses the laptop again.
-  const reconnect = (row.background_results as { stage?: string } | null)?.stage === 'done' && !row.options?.auto_fix
+  // A run that had "Test again" also only reconnects (even if the laptop stopped
+  // mid-retest): its other results stay; Test again can be pressed once more.
+  const reconnect = ((row.background_results as { stage?: string } | null)?.stage === 'done' || (!!row.interactive_results?.retest && !!row.hardware_report)) && !row.options?.auto_fix
   if (req.nextUrl.searchParams.get('os') === 'mac') {
     return psText(buildMacScript({
       base: req.nextUrl.origin,

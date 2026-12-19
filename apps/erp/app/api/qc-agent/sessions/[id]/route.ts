@@ -114,6 +114,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       stage_progress: row.background_results?.stage_progress ?? null,
     },
     page_finished: !!row.interactive_results?.finished,
+    retest: row.interactive_results?.retest || null,
+    platform: row.hardware_report ? platformOf(row.hardware_report) : null,
     asset_id: row.asset_id,
     evaluation,
     ...(req.nextUrl.searchParams.get('raw') === '1'

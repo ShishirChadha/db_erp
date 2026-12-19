@@ -340,10 +340,10 @@ export function batteryHealth(report: HardwareReport): number | null {
   // Apple's own figure (System Settings -> Battery), what a customer will compare with.
   const apple = report.mac?.max_capacity_pct
   if (typeof apple === 'number' && apple > 0) return Math.min(100, Math.round(apple))
-  // Two batteries (ThinkPad internal + external): the weaker one, since that's
-  // the one a customer will notice and the one that may need replacing.
+  // Two batteries (ThinkPad built-in + removable): the main one, Battery 1 --
+  // owner 2026-12-19: it passes at 60%+, the second only adds backup on top.
   const units = batteryUnits(report)
-  if (units.length > 1) return Math.min(...units.map((u) => u.pct))
+  if (units.length > 1) return units[0].pct
   const b = report.battery
   if (!b?.design_mwh || !b.full_mwh || b.design_mwh <= 0) return null
   return Math.min(100, Math.round((b.full_mwh / b.design_mwh) * 100))
@@ -351,7 +351,8 @@ export function batteryHealth(report: HardwareReport): number | null {
 
 /** Each battery with its own health %, labelled for people ("Battery 1 (internal-or-external)"). */
 export function batteryUnits(report: HardwareReport): { label: string; pct: number; cycles: number | null; full: number; design: number; manufacturer: string }[] {
-  const units = report.battery?.units || []
+  // Battery 1 first: it is the main one when there are two (see batteryHealth).
+  const units = [...(report.battery?.units || [])].sort((a, b) => (a.index ?? 99) - (b.index ?? 99))
   return units
     .filter((u) => u.design_mwh && u.full_mwh && u.design_mwh > 0)
     .map((u, i) => ({

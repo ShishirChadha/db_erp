@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase/service'
 import { getSessionUser, hasPageAccess } from '@/lib/auth/session'
 import { isExpired, SESSION_COLUMNS, AUTO_CHECK_PAGES, canSeeRun } from '@/lib/qc-agent/session'
 import type { SessionRow } from '@/lib/qc-agent/evaluate'
+import { recheckCommand } from '@/lib/qc-agent/retest'
 
 // POST -- "Check again" on the review screen. Asks the script on the laptop to
 // re-read its hardware facts (activation, battery, BIOS, drivers, locks...)
@@ -21,24 +22,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (isExpired(row)) return NextResponse.json({ error: 'This code has expired.' }, { status: 409 })
 
   const body = await req.json().catch(() => ({}))
-  // Windows Update / drivers: also search Windows Update again (1-2 minutes, no installs).
-  const scanUpdates = ['windows_updates', 'drivers', 'feature_drivers'].includes(String(body?.key || ''))
   const at = new Date().toISOString()
-  // "All devices working": also install the drivers Windows Update offers
-  // (never firmware), when this check has driver installs switched on.
-  const installDrivers = (body?.key === 'drivers' || body?.key === 'feature_drivers') && row.options?.install_drivers !== false
-  // ...and then the maker's own catalog (Lenovo / HP / Dell drivers), and
-  // "Windows activated" tries activation with the key in the BIOS.
-  const command = scanUpdates
-    ? { name: 'recheck' as const, at, scan_updates: true, install_drivers: installDrivers, maker: installDrivers }
-    : {
-        name: 'recheck' as const, at,
-        ...(body?.key === 'activation' ? { activate: true } : {}),
-        // "Disk not encrypted": turn drive encryption off (stock QC only).
-        ...(body?.key === 'bitlocker' && row.options?.mode !== 'troubleshoot' && !row.options?.check_only ? { decrypt: true } : {}),
-        // "Microsoft 365 installed": install it (edition from the pen drive, else home).
-        ...(body?.key === 'office' ? { install_office: (row.options?.office_kind === 'business' ? 'business' : 'home') as 'home' | 'business' } : {}),
-      }
+  // Re-read the facts plus what this one check needs (search / install drivers,
+  // Windows updates, activation, encryption off, Microsoft 365: lib/qc-agent/retest.ts).
+  // Re-running a test or the test page is "Test again", not this.
+  const { stages: _s, open_page: _o, ...command } = recheckCommand([String(body?.key || '')], row.options || {}, at)
   const interactive = { ...(row.interactive_results || {}), command }
   const { error } = await supabaseAdmin.from('qc_agent_sessions').update({ interactive_results: interactive }).eq('id', row.id)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })

@@ -227,6 +227,8 @@ export interface LiveSnapshot {
   /** Microsoft 365 right now (Windows script, 2026-12-19): the report's office
    *  block is a snapshot from the start, so the review screen follows this one. */
   office?: { installed: boolean; installing: boolean } | null
+  /** Windows updates installing in the background right now (Check again on "Windows up to date"). */
+  updates_installing?: boolean
   // Kept by the server across snapshots (never sent by the script), so a port
   // that was tested and then unplugged still counts.
   usb_seen?: { path: string; name?: string }[]
@@ -251,16 +253,23 @@ export interface InteractiveResults {
     install_chrome?: boolean; office_apps?: string[]; install_updates?: boolean
     /** ai_script: the troubleshoot_asks row and the PowerShell a person approved. */
     ask_id?: string; script?: string
+    /** "Test again" (2026-12-19): run only these background tests again, and/or open the test page. */
+    stages?: ('ram' | 'heat' | 'disk')[]; open_page?: boolean
     /** The script session that took this install / fix (live route): another session -- the
      *  laptop restarted mid-install -- never gets it again. */
     taken_by?: string } | null
   finished?: boolean
+  /** "Test again" (2026-12-19): the checks picked in the ERP. The test page on the
+   *  laptop shows only these; every other result of the run is kept. */
+  retest?: { keys: string[]; at: string } | null
 }
 
 export type CosmeticLevel = 'like_new' | 'light' | 'visible' | 'damaged'
 
 export interface SessionOptions {
   heat_test?: boolean
+  /** A run made by "Test again" on a saved run: that run's id (its results were copied in). */
+  retest_of?: string
   /** Windows: install missing drivers from Windows Update after the disk test. */
   install_drivers?: boolean
   /** 'troubleshoot' = a customer's computer (repair job), never stocked in or QC'd. */
