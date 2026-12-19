@@ -299,6 +299,20 @@ public static class DbBatt {
 }
 '@
 
+# Microsoft 365 installed / still installing. Top level, not inside Collect:
+# the live loop calls these too. Any Office app counts (an "Excel only" install has no Word). Cheap, so the
+# live loop asks again every few seconds while Office is still installing.
+function OfficeInstalled {
+  foreach ($pf in @($env:ProgramFiles, [Environment]::GetEnvironmentVariable('ProgramFiles(x86)'))) {
+    foreach ($ex in @('WINWORD.EXE', 'EXCEL.EXE', 'POWERPNT.EXE', 'OUTLOOK.EXE', 'ONENOTE.EXE', 'MSACCESS.EXE', 'MSPUB.EXE')) { if ($pf -and (Test-Path (Join-Path $pf ('Microsoft Office\root\Office16\' + $ex)))) { return $true } }
+  }
+  return $false
+}
+function OfficeBusy {
+  foreach ($pr in @(Get-Process -Name setup -ErrorAction SilentlyContinue)) { if ("$($pr.Path)" -like '*DBOffice*') { return $true } }
+  return $false
+}
+
 $holder = @{}
 # Reads every hardware fact into $r. A function so the ERP's "Check again"
 # can re-read them later (after Windows is activated, a battery swapped...).
@@ -647,18 +661,6 @@ $rbKeys = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto 
 # Microsoft 365 / Office (Click-to-Run): installed? still installing? and, if
 # neither, the last lines of the Office installer's own log (why it failed).
 $c2r = Q { Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\Configuration' }
-# Any Office app counts (an "Excel only" install has no Word). Cheap, so the
-# live loop asks again every few seconds while Office is still installing.
-function OfficeInstalled {
-  foreach ($pf in @($env:ProgramFiles, [Environment]::GetEnvironmentVariable('ProgramFiles(x86)'))) {
-    foreach ($ex in @('WINWORD.EXE', 'EXCEL.EXE', 'POWERPNT.EXE', 'OUTLOOK.EXE', 'ONENOTE.EXE', 'MSACCESS.EXE', 'MSPUB.EXE')) { if ($pf -and (Test-Path (Join-Path $pf ('Microsoft Office\root\Office16\' + $ex)))) { return $true } }
-  }
-  return $false
-}
-function OfficeBusy {
-  foreach ($pr in @(Get-Process -Name setup -ErrorAction SilentlyContinue)) { if ("$($pr.Path)" -like '*DBOffice*') { return $true } }
-  return $false
-}
 $offInstalled = OfficeInstalled
 $offBusy = OfficeBusy
 $offErr = $null
