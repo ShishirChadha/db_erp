@@ -246,23 +246,26 @@ Press **Update a pen drive** now and then so it picks up new models. Laptops
 installed from the pen drive rejoin Auto Check by themselves after a restart,
 and clean up their hidden Auto Check files when the run is saved.
 
-## After Windows installs: the checklist, and nothing left behind (2026-12-04)
+## After Windows installs: one choice, and nothing left behind (2026-12-21)
 
-At the first sign-in a small **DB setup** window asks what the laptop should
-get. Every item except Windows updates starts ticked, and it starts by itself
-after 60 seconds:
-- **Microsoft 365** (the edition chosen when the pen drive was made; not
-  activated);
-- **Google Chrome** (as the default browser);
-- **Windows updates** (2026-12-13; unticked by default because it adds 30-60
-  minutes; with Auto Check ticked they install first, so its "Windows up to
-  date" check passes);
-- **Drivers** (Windows Update, plus HP/Lenovo/Dell drivers and the pen drive's
-  driver library);
-- **Auto Check** (QC and stock entry).
+At the first sign-in a small **DB setup** window opens. **Google Chrome goes on
+first, then Microsoft 365** (the edition chosen when the pen drive was made;
+not activated), on every laptop. It asks only what comes after:
+- **Auto Check** (QC and stock entry). This is the default, and it starts by
+  itself after 60 seconds.
+- **Only Chrome + Microsoft 365**, for a repair, a laptop already tested, a
+  customer or a company order.
 
-Untick Auto Check for a plain Windows install, e.g. a repair, a laptop already
-tested, a customer or a company order; the drivers still install. Microsoft 365 installs in the background.
+Two ticks below the buttons:
+- **Also drivers** (ticked): Windows Update, plus HP/Lenovo/Dell drivers and
+  the pen drive's driver library.
+- **Also Windows updates** (unticked; adds 30-60 minutes). With Auto Check,
+  they install first, so its "Windows up to date" check passes.
+
+With **Only Chrome + Microsoft 365**, the window waits for Microsoft 365 to
+finish and says whether it installed. If it didn't, it tries once more straight
+from Microsoft. With **Auto Check**, Auto Check watches the install and starts
+it again by itself if it is missing (see **auto-check**).
 
 **Nothing of ours stays on the laptop** (company contracts, data security):
 - the pen drive's key is deleted at once;

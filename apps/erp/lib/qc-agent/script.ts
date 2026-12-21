@@ -34,6 +34,8 @@ $Reconnect = __RECONNECT__
 $Decrypt = __DECRYPT__
 # Install Google Chrome first when it's missing (our own stock only).
 $InstallChrome = __CHROME__
+# Then Microsoft 365 when it's missing: 'home' / 'business', or '' = don't.
+$OfficeKind = '__OFFICE__'
 # 'qc' (our own stock) or 'troubleshoot' (a customer's computer: diagnose first,
 # change nothing until the technician presses Fix; no stress tests by default).
 $Mode = '__MODE__'
@@ -309,8 +311,43 @@ function OfficeInstalled {
   return $false
 }
 function OfficeBusy {
+  if ($offJob -and "$($offJob.State)" -eq 'Running') { return $true }
   foreach ($pr in @(Get-Process -Name setup -ErrorAction SilentlyContinue)) { if ("$($pr.Path)" -like '*DBOffice*') { return $true } }
   return $false
+}
+# Installs Microsoft 365 as a BACKGROUND job (10-20 minutes), so the laptop keeps
+# testing and reporting meanwhile; the live loop re-reads when it ends. Office
+# Deployment Tool from Microsoft + our settings; its folder is removed after.
+$offJobScript = {
+  param($b, $kind, $apps)
+  $ProgressPreference = 'SilentlyContinue'
+  try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
+  $od = 'C:\ProgramData\DBOfficeSetup'
+  $msg = 'done'
+  # Already there (e.g. installed while the laptop was not reporting): just confirm.
+  foreach ($pf in @($env:ProgramFiles, [Environment]::GetEnvironmentVariable('ProgramFiles(x86)'))) { foreach ($ex in @('WINWORD.EXE', 'EXCEL.EXE', 'POWERPNT.EXE', 'OUTLOOK.EXE')) { if ($pf -and (Test-Path (Join-Path $pf ('Microsoft Office\root\Office16\' + $ex)))) { return 'already installed' } } }
+  try {
+    New-Item -ItemType Directory -Force -Path $od | Out-Null
+    Invoke-WebRequest -Uri 'https://officecdn.microsoft.com/pr/wsus/setup.exe' -OutFile (Join-Path $od 'setup.exe') -UseBasicParsing
+    $oq = '?kind=' + $kind
+    if ($apps) { $oq += '&apps=' + $apps }
+    Invoke-WebRequest -Uri ($b + '/q/usb-files/office.xml' + $oq) -OutFile (Join-Path $od 'office.xml') -UseBasicParsing
+    $p = Start-Process (Join-Path $od 'setup.exe') -ArgumentList @('/configure', 'office.xml') -WorkingDirectory $od -Wait -PassThru -WindowStyle Hidden
+    $msg = 'installer exit code ' + $p.ExitCode
+  } catch { $msg = 'failed: ' + $_.Exception.Message }
+  Set-Location ($env:SystemDrive + '\')
+  Remove-Item $od -Recurse -Force -ErrorAction SilentlyContinue
+  $msg
+}
+# Microsoft 365 second, right after Chrome (owner, 2026-12-21): nobody should
+# have to press Check again for it. Only when it's missing and not already
+# installing (the pen drive's first sign-in starts it itself) -- our own stock
+# only, never a customer's or a vendor's laptop. Also after a restart cut an
+# install off (reconnect).
+$offJob = $null
+if ($OfficeKind -and $isAdmin -and -not (OfficeInstalled) -and -not (OfficeBusy)) {
+  Say '  Microsoft 365 is not installed - installing it in the background (10-20 minutes, downloads from Microsoft). The tests carry on meanwhile.'
+  $offJob = Start-Job -ScriptBlock $offJobScript -ArgumentList $Base, $OfficeKind, ''
 }
 
 $holder = @{}
@@ -1594,7 +1631,7 @@ foreach ($u in (UsbNow)) { $baseline[$u.DeviceID + '|' + (UsbPath $u.DeviceID)] 
 $paths = @{}
 $lastCommand = ''
 $lenJob = $null
-$offJob = $null
+# ($offJob is set where Microsoft 365 may start, before Collect.)
 $fixJob = $null
 $chrJob = $null
 $updJob = $null
@@ -1786,27 +1823,7 @@ try {
         # Office Deployment Tool from Microsoft + our settings; folder removed after.
         if ($resp.command.install_office -and $isAdmin -and -not $offJob) {
           Say '  Installing Microsoft 365 in the background (10-20 minutes, downloads from Microsoft). Keep this window open.'
-          $offJob = Start-Job -ScriptBlock {
-            param($b, $kind, $apps)
-            $ProgressPreference = 'SilentlyContinue'
-            try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
-            $od = 'C:\ProgramData\DBOfficeSetup'
-            $msg = 'done'
-            # Already there (e.g. installed while the laptop was not reporting): just confirm.
-            foreach ($pf in @($env:ProgramFiles, [Environment]::GetEnvironmentVariable('ProgramFiles(x86)'))) { foreach ($ex in @('WINWORD.EXE', 'EXCEL.EXE', 'POWERPNT.EXE', 'OUTLOOK.EXE')) { if ($pf -and (Test-Path (Join-Path $pf ('Microsoft Office\root\Office16\' + $ex)))) { return 'already installed' } } }
-            try {
-              New-Item -ItemType Directory -Force -Path $od | Out-Null
-              Invoke-WebRequest -Uri 'https://officecdn.microsoft.com/pr/wsus/setup.exe' -OutFile (Join-Path $od 'setup.exe') -UseBasicParsing
-              $oq = '?kind=' + $kind
-              if ($apps) { $oq += '&apps=' + $apps }
-              Invoke-WebRequest -Uri ($b + '/q/usb-files/office.xml' + $oq) -OutFile (Join-Path $od 'office.xml') -UseBasicParsing
-              $p = Start-Process (Join-Path $od 'setup.exe') -ArgumentList @('/configure', 'office.xml') -WorkingDirectory $od -Wait -PassThru -WindowStyle Hidden
-              $msg = 'installer exit code ' + $p.ExitCode
-            } catch { $msg = 'failed: ' + $_.Exception.Message }
-            Set-Location ($env:SystemDrive + '\')
-            Remove-Item $od -Recurse -Force -ErrorAction SilentlyContinue
-            $msg
-          } -ArgumentList $Base, ([string]$resp.command.install_office), (@($resp.command.office_apps) -join ',')
+          $offJob = Start-Job -ScriptBlock $offJobScript -ArgumentList $Base, ([string]$resp.command.install_office), (@($resp.command.office_apps) -join ',')
         }
         # Typed requests (2026-12-15): Google Chrome (only an installer signed by
         # Google) and Windows' own updates, both in the BACKGROUND so the laptop
@@ -1939,7 +1956,7 @@ else { Say 'Auto Check stopped on this laptop. If the ERP still needs it, run th
 }
 `
 
-export function buildAgentScript(opts: { base: string; code: string; heatTest: boolean; installDrivers?: boolean; reconnect?: boolean; mode?: 'qc' | 'troubleshoot'; stress?: boolean; decrypt?: boolean; installChrome?: boolean }): string {
+export function buildAgentScript(opts: { base: string; code: string; heatTest: boolean; installDrivers?: boolean; reconnect?: boolean; mode?: 'qc' | 'troubleshoot'; stress?: boolean; decrypt?: boolean; installChrome?: boolean; officeKind?: 'home' | 'business' | null }): string {
   const safeBase = opts.base.replace(/'/g, '')
   return SCRIPT
     .replace('__BASE__', safeBase)
@@ -1949,6 +1966,7 @@ export function buildAgentScript(opts: { base: string; code: string; heatTest: b
     .replace('__RECONNECT__', opts.reconnect ? '$true' : '$false')
     .replace('__DECRYPT__', opts.decrypt ? '$true' : '$false')
     .replace('__CHROME__', opts.installChrome ? '$true' : '$false')
+    .replace('__OFFICE__', opts.officeKind === 'business' || opts.officeKind === 'home' ? opts.officeKind : '')
     .replace('__MODE__', opts.mode === 'troubleshoot' ? 'troubleshoot' : 'qc')
     .replace('__STRESS__', opts.stress === false ? '$false' : '$true')
     // Once saved in the ERP: remove what Auto Check / the pen drive left (lib/qc-agent/cleanup.ts).

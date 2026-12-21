@@ -78,5 +78,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ code
     decrypt: row.options?.mode !== 'troubleshoot' && !row.options?.check_only,
     // Same: Chrome is installed only on our own stock.
     installChrome: row.options?.mode !== 'troubleshoot' && !row.options?.check_only,
+    // Then Microsoft 365 when it's missing (owner, 2026-12-21) -- same rule, and
+    // not once the review marked it N/A (sold without Office).
+    officeKind: row.options?.mode !== 'troubleshoot' && !row.options?.check_only && (row.options as any)?.review?.decisions?.office?.result !== 'na'
+      ? (row.options?.office_kind === 'business' ? 'business' : 'home')
+      : null,
   }))
 }

@@ -449,7 +449,7 @@ function office(def: CheckDef, r: HardwareReport, live: LiveSnapshot | null): Ve
   if (!o) return v(def, 'unknown', 'This run did not look for Microsoft 365 (older script). Press Check again to look — and install it if missing.')
   if (o.installed) return v(def, 'pass', `Installed${o.version ? ` (version ${o.version})` : ''}${o.products ? ` — ${o.products}` : ''}. Not activated until the customer signs in.`)
   if (o.installing) return v(def, 'pending', 'Microsoft 365 is installing in the background (10–20 minutes)…')
-  return v(def, 'warn', `Not installed.${o.error ? ` Office installer said: ${o.error}.` : ''} Press Check again to install it (10–20 minutes, laptop online), or mark N/A if it is sold without Microsoft 365.`)
+  return v(def, 'warn', `Not installed.${o.error ? ` Office installer said: ${o.error}.` : ''} Auto Check starts the install by itself after Chrome; if it didn't finish, press Check again to try again (10–20 minutes, laptop online), or mark N/A if it is sold without Microsoft 365.`)
 }
 
 // Updates that don't make Windows "out of date" (2026-12-19): Defender's virus

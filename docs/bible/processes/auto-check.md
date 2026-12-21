@@ -537,8 +537,14 @@ BIOS key once online.
 - **Installing**: still installing in the background. The laptop checks every few seconds, so the row turns green by itself when the install ends (2026-12-19), with no Check again needed. Any Office app counts as installed, so an "Excel only" install passes too.
 - **Not installed**: shows the Office installer's own last error lines.
 
-**Check again** installs it, taking 10–20 minutes, in the pen drive's edition
-(home or business). Mark it **N/A** when a laptop is sold without Microsoft 365.
+**Auto Check installs it by itself** (2026-12-21), right after Chrome, on our
+own stock when it is missing and not already installing. It never does this on
+a Troubleshoot or check-only run, or once the row is marked N/A. This covers a
+laptop that already had Windows, and a pen-drive install that a restart cut off.
+It takes 10–20 minutes in the background, in the run's edition (the pen drive's
+home or business; home for the typed line), while the tests carry on.
+**Check again** tries again if it didn't finish. Mark it **N/A** when a laptop
+is sold without Microsoft 365.
 On Save, the cleanup also removes Windows' saved setup answers and automatic
 sign-in. No script, key or command of ours stays on the laptop.
 Microsoft 365 installs **in the background** after Check again; the laptop keeps reporting, and the row updates when the install ends. If any requested step fails, the laptop reports why and carries on. Auto Check never stops because of it.

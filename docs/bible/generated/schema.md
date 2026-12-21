@@ -230,7 +230,7 @@ Live schema snapshot -- 153 tables. Regenerate with `npm run bible:generate`.
 
 ## activities
 
-~362 rows (estimate)
+~449 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -260,7 +260,7 @@ Live schema snapshot -- 153 tables. Regenerate with `npm run bible:generate`.
 
 ## activity_assignees
 
-~382 rows (estimate)
+~471 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -300,7 +300,7 @@ Live schema snapshot -- 153 tables. Regenerate with `npm run bible:generate`.
 
 ## activity_comments
 
-~233 rows (estimate)
+~307 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -478,7 +478,7 @@ Live schema snapshot -- 153 tables. Regenerate with `npm run bible:generate`.
 
 ## assistant_threads
 
-~32 rows (estimate)
+~38 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1063,7 +1063,7 @@ Short WhatsApp links to a PI/quotation PDF (digitalbluez.com/d/<code>). Service 
 
 ## driver_library
 
-~39 rows (estimate)
+~40 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1410,7 +1410,7 @@ Acknowledges a doc_series_gap number as one that was genuinely raised and cancel
 
 ## invoice_sequences
 
-~0 rows (estimate)
+~9 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1469,6 +1469,8 @@ Acknowledges a doc_series_gap number as one that was genuinely raised and cancel
 | credit_note_of_invoice_id | uuid | yes |  | FK -> invoices.id | The invoice this credit note reverses. GSTR-1 does not carry it (the reference was removed from cdnr in 2018) but it prevents double-crediting and makes the audit trail legible. |
 | credit_note_reason | text | yes |  |  |  |
 | non_gst_charges | numeric(12,2) | no | `0` |  |  |
+| original_invoice_number | text | yes |  |  |  |
+| original_invoice_date | date | yes |  |  |  |
 
 ## kb_chapter_sections
 
@@ -1695,7 +1697,7 @@ Singleton config for the marketing content generator (brand voice, default CTA/c
 
 Findings from ops_health_reports. Owner approves/rejects on System Health; the "Apply approved health fixes" routine turns approved code findings into GitHub PRs.
 
-~89 rows (estimate)
+~92 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1722,7 +1724,7 @@ Findings from ops_health_reports. Owner approves/rejects on System Health; the "
 
 Daily storefront/ERP health & speed report, posted by the "Daily health report" cloud routine via /api/ops/health/reports. See docs/bible/modules/system-health.md.
 
-~0 rows (estimate)
+~59 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2061,7 +2063,7 @@ Blocks writes dated on or before locked_through_date for a module. Enforced in t
 
 ## qc_agent_sessions
 
-~102 rows (estimate)
+~109 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2723,7 +2725,7 @@ Owner-requested restart/shutdown of the self-hosted ProDesk, polled and executed
 
 ## server_metrics
 
-~39,054 rows (estimate)
+~40,671 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2860,7 +2862,7 @@ Owner-requested restart/shutdown of the self-hosted ProDesk, polled and executed
 
 ## sku_master
 
-~497 rows (estimate)
+~500 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -3132,7 +3134,7 @@ Shift timings, grace, half/full-day worked-minute thresholds and weekly offs. A 
 
 ## user_sessions
 
-~193 rows (estimate)
+~200 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -3249,7 +3251,7 @@ Shift timings, grace, half/full-day worked-minute thresholds and weekly offs. A 
 
 Anonymous real-visitor Core Web Vitals from both apps (POST /api/vitals). Summarised by ops_web_vitals_summary() for the daily health report. 30-day retention.
 
-~6,008 rows (estimate)
+~5,954 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -3265,7 +3267,7 @@ Anonymous real-visitor Core Web Vitals from both apps (POST /api/vitals). Summar
 
 ## website_health_checks
 
-~4,399 rows (estimate)
+~4,459 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|

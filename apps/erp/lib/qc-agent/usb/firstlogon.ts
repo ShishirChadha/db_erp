@@ -1,11 +1,13 @@
 // firstlogon.ps1 -- the first time Windows (installed from the DB pen drive)
 // signs in as DB, unattend.xml starts this from C:\DBSetup.
 //
-// It first shows a CHECKLIST (owner, 2026-12-04): Microsoft 365, Chrome,
-// Windows updates (2026-12-13, unticked: 30-60 minutes), drivers, Auto Check
-// -- the rest ticked; it starts by itself after 60 seconds, or untick what this
-// laptop shouldn't get (e.g. a repair or an already-tested laptop: no Auto
-// Check). Then it does the ticked items.
+// Chrome first, then Microsoft 365, ALWAYS (owner, 2026-12-21). It asks one
+// thing: "Auto Check" or "Only Chrome + Microsoft 365" (a repair or an
+// already-tested laptop), with "also drivers" (ticked) and "also Windows
+// updates" (unticked, 30-60 minutes); Auto Check starts by itself after 60
+// seconds. Without Auto Check it waits for Microsoft 365 and says whether it
+// installed (one more try from Microsoft if not); with Auto Check, Auto Check
+// itself installs it when it is missing (lib/qc-agent/script.ts).
 //
 // NOTHING OF OURS STAYS ON THE LAPTOP (owner: company contracts -- data
 // security). Removed here or, for an Auto Check laptop, when the run is saved
@@ -43,6 +45,15 @@ function NoAutoSignIn {
     Remove-ItemProperty $wl -Name DefaultPassword -ErrorAction SilentlyContinue
     Remove-ItemProperty $wl -Name AutoLogonCount -ErrorAction SilentlyContinue
   }
+}
+
+function OffInstalled {
+  foreach ($pf in @($env:ProgramFiles, [Environment]::GetEnvironmentVariable('ProgramFiles(x86)'))) { foreach ($ex in @('WINWORD.EXE', 'EXCEL.EXE', 'POWERPNT.EXE', 'OUTLOOK.EXE')) { if ($pf -and (Test-Path (Join-Path $pf ('Microsoft Office\root\Office16\' + $ex)))) { return $true } } }
+  return $false
+}
+function OffBusy {
+  foreach ($pr in @(Get-Process -Name setup -ErrorAction SilentlyContinue)) { if ("$($pr.Path)" -like '*DBOffice*') { return $true } }
+  return $false
 }
 
 # DB-FIRSTLOGON-V1
@@ -83,48 +94,58 @@ foreach ($u in @('C:\Windows\Panther\unattend.xml', 'C:\Windows\Panther\Unattend
 reg add 'HKLM\SYSTEM\CurrentControlSet\Control\BitLocker' /v PreventDeviceEncryption /t REG_DWORD /d 1 /f | Out-Null
 try { $bl = Get-BitLockerVolume -MountPoint 'C:' -ErrorAction Stop; if ("$($bl.VolumeStatus)" -ne 'FullyDecrypted') { Disable-BitLocker -MountPoint 'C:' | Out-Null } } catch {}
 
-# ---------------- the checklist ----------------
+# ---------------- the choice ----------------
+# (owner, 2026-12-21) Chrome first, then Microsoft 365 -- always. The only
+# question is what comes after: Auto Check, or nothing more (a repair or an
+# already-tested laptop). Drivers / Windows updates are two ticks below.
 $msi = Join-Path $S 'chrome.msi'
 $hasChrome = Test-Path $msi
 $hasOffice = (Test-Path (Join-Path $S 'office\setup.exe')) -and (Test-Path (Join-Path $S 'office\office.xml'))
 $offName = 'Microsoft 365'
-try { if ((Get-Content (Join-Path $S 'office\office.xml') -Raw) -match 'O365BusinessRetail') { $offName = 'Microsoft 365 Apps for business' } else { $offName = 'Microsoft 365 (home)' } } catch {}
-$wantOffice = $hasOffice; $wantChrome = $hasChrome; $wantUpdates = $false; $wantDrivers = $true; $wantAC = [bool]$key
+$offKind = 'home'
+try { if ((Get-Content (Join-Path $S 'office\office.xml') -Raw) -match 'O365BusinessRetail') { $offKind = 'business'; $offName = 'Microsoft 365 Apps for business' } else { $offName = 'Microsoft 365 (home)' } } catch {}
+$wantOffice = $true; $wantChrome = $true; $wantUpdates = $false; $wantDrivers = $true; $wantAC = [bool]$key
 try {
   Add-Type -AssemblyName System.Windows.Forms
   Add-Type -AssemblyName System.Drawing
   $form = New-Object System.Windows.Forms.Form
-  $form.Text = 'DB setup'; $form.Width = 560; $form.Height = 372; $form.StartPosition = 'CenterScreen'
+  $form.Text = 'DB setup'; $form.Width = 580; $form.Height = 380; $form.StartPosition = 'CenterScreen'
   $form.TopMost = $true; $form.ControlBox = $false; $form.FormBorderStyle = 'FixedDialog'
   $form.Font = New-Object System.Drawing.Font('Segoe UI', 10)
   $lbl = New-Object System.Windows.Forms.Label
-  $lbl.Text = 'Windows is installed. What else should this laptop get?'; $lbl.SetBounds(20, 15, 510, 25); $form.Controls.Add($lbl)
-  function Box($text, $y, $on) { $b = New-Object System.Windows.Forms.CheckBox; $b.Text = $text; $b.SetBounds(30, $y, 500, 28); $b.Checked = $on; $b.Enabled = $on; $form.Controls.Add($b); return $b }
-  $cOff = Box ($offName + ' (not activated - the customer signs in)') 50 $hasOffice
-  $cChr = Box 'Google Chrome (as the default browser)' 82 $hasChrome
-  $cUpd = Box 'Windows updates (30-60 minutes more)' 114 $true
-  $cUpd.Checked = $false
-  $cDrv = Box 'Drivers (Windows Update + HP / Lenovo / Dell)' 146 $true
-  $cAc = Box 'Auto Check (QC + stock entry) - untick for a repair or tested laptop' 178 ([bool]$key)
-  $cnt = New-Object System.Windows.Forms.Label; $cnt.SetBounds(20, 227, 510, 25); $form.Controls.Add($cnt)
-  $btn = New-Object System.Windows.Forms.Button; $btn.Text = 'Start'; $btn.SetBounds(420, 272, 110, 36)
-  $btn.DialogResult = [System.Windows.Forms.DialogResult]::OK; $form.AcceptButton = $btn; $form.Controls.Add($btn)
+  $lbl.Text = 'Windows is installed. Google Chrome, then ' + $offName + ' (not activated - the customer signs in) go on first. Then:'
+  $lbl.SetBounds(20, 12, 530, 44); $form.Controls.Add($lbl)
+  $bAc = New-Object System.Windows.Forms.Button; $bAc.SetBounds(30, 62, 510, 44)
+  $bAc.Text = 'Auto Check  (QC + stock entry)'
+  $bAc.DialogResult = [System.Windows.Forms.DialogResult]::Yes; $form.Controls.Add($bAc)
+  if (-not $key) { $bAc.Enabled = $false; $bAc.Text = 'Auto Check  (this pen drive has no key - make it again in the ERP)' }
+  $bOnly = New-Object System.Windows.Forms.Button; $bOnly.SetBounds(30, 114, 510, 44)
+  $bOnly.Text = 'Only Chrome + ' + $offName + '  (repair / already tested)'
+  $bOnly.DialogResult = [System.Windows.Forms.DialogResult]::No; $form.Controls.Add($bOnly)
+  function Box($text, $y, $on) { $b = New-Object System.Windows.Forms.CheckBox; $b.Text = $text; $b.SetBounds(30, $y, 510, 28); $b.Checked = $on; $form.Controls.Add($b); return $b }
+  $cDrv = Box 'Also drivers (Windows Update + HP / Lenovo / Dell)' 172 $true
+  $cUpd = Box 'Also Windows updates (30-60 minutes more)' 204 $false
+  $cnt = New-Object System.Windows.Forms.Label; $cnt.SetBounds(20, 250, 530, 25); $form.Controls.Add($cnt)
+  $script:dflt = $(if ($key) { [System.Windows.Forms.DialogResult]::Yes } else { [System.Windows.Forms.DialogResult]::No })
+  $script:what = $(if ($key) { 'Auto Check' } else { 'Chrome + ' + $offName })
+  if ($key) { $form.AcceptButton = $bAc } else { $form.AcceptButton = $bOnly }
   $script:left = 60
   $tm = New-Object System.Windows.Forms.Timer; $tm.Interval = 1000
-  $tm.Add_Tick({ $script:left--; $cnt.Text = 'Starts by itself in ' + $script:left + ' seconds with the ticked items.'; if ($script:left -le 0) { $tm.Stop(); $form.DialogResult = [System.Windows.Forms.DialogResult]::OK; $form.Close() } })
-  foreach ($b in @($cOff, $cChr, $cUpd, $cDrv, $cAc)) { $b.Add_Click({ $tm.Stop(); $cnt.Text = 'Press Start when ready.' }) }
-  $cnt.Text = 'Starts by itself in 60 seconds with the ticked items.'
+  $tm.Add_Tick({ $script:left--; $cnt.Text = $script:what + ' starts by itself in ' + $script:left + ' seconds.'; if ($script:left -le 0) { $tm.Stop(); $form.DialogResult = $script:dflt; $form.Close() } })
+  foreach ($b in @($cDrv, $cUpd)) { $b.Add_Click({ $tm.Stop(); $cnt.Text = 'Now press Auto Check or Only Chrome + Microsoft 365.' }) }
+  $cnt.Text = $script:what + ' starts by itself in 60 seconds.'
   $tm.Start()
-  [void]$form.ShowDialog()
+  $res = $form.ShowDialog()
   $tm.Stop()
-  $wantOffice = $cOff.Checked; $wantChrome = $cChr.Checked; $wantUpdates = $cUpd.Checked; $wantDrivers = $cDrv.Checked; $wantAC = $cAc.Checked
+  $wantAC = ($res -eq [System.Windows.Forms.DialogResult]::Yes) -and [bool]$key
+  $wantDrivers = $cDrv.Checked; $wantUpdates = $cUpd.Checked
 } catch {}
 if (-not $wantAC) { $key = '' }
-$list = @(); if ($wantOffice) { $list += $offName }; if ($wantChrome) { $list += 'Chrome' }; if ($wantUpdates) { $list += 'Windows updates' }; if ($wantDrivers -or $wantAC) { $list += 'drivers' }; if ($wantAC) { $list += 'Auto Check' }
-if ($list.Count) { Say ('Doing: ' + ($list -join ', ')) Cyan } else { Say 'Nothing extra chosen.' Cyan }
+$list = @('Chrome', $offName); if ($wantUpdates) { $list += 'Windows updates' }; if ($wantDrivers -or $wantAC) { $list += 'drivers' }; if ($wantAC) { $list += 'Auto Check' }
+Say ('Doing: ' + ($list -join ', ')) Cyan
 
-# ---------------- Chrome ----------------
-if ($wantChrome) {
+# ---------------- Chrome (first) ----------------
+if ($wantChrome -and $hasChrome) {
   Say 'Installing Google Chrome...'
   Start-Process msiexec.exe -ArgumentList @('/i', ('"' + $msi + '"'), '/qn', '/norestart') -Wait
   # Default browser: Windows applies this policy at the next sign-in; a one-time
@@ -169,7 +190,7 @@ if ($wantOffice -or $wantUpdates -or $wantDrivers -or $wantAC) {
 }
 
 # ---------------- Microsoft 365 (background; its folder deletes itself after) ----------------
-if ($wantOffice) {
+if ($wantOffice -and $hasOffice) {
   $ofs = 'C:\ProgramData\DBOfficeSetup'
   New-Item -ItemType Directory -Force -Path $ofs | Out-Null
   Copy-Item (Join-Path $S 'office\*') $ofs -Force
@@ -252,10 +273,30 @@ if ($wantDrivers -or $wantUpdates) {
   $q = '?drivers=' + $(if ($wantDrivers) { '1' } else { '0' }) + '&updates=' + $(if ($wantUpdates) { '1' } else { '0' })
   try { $drv = Invoke-RestMethod -Uri ($Base + '/q/drivers' + $q) -UseBasicParsing; Invoke-Expression $drv } catch { Say 'Could not get the driver step - run Windows Update by hand.' Yellow }
 }
+# Microsoft 365: nothing else watches it on this path, so wait for it and say
+# whether it really installed; one more try straight from Microsoft if not.
+if ($wantOffice) {
+  if (OffBusy) { Say ('Waiting for ' + $offName + ' to finish installing (up to 40 minutes)...') }
+  $t0 = Get-Date
+  while ((OffBusy) -and ((Get-Date) - $t0).TotalMinutes -lt 40) { Start-Sleep 10 }
+  if (-not (OffInstalled) -and -not (OffBusy)) {
+    Say ('Installing ' + $offName + ' straight from Microsoft (10-20 minutes)...')
+    $ofs = 'C:\ProgramData\DBOfficeSetup'
+    try {
+      New-Item -ItemType Directory -Force -Path $ofs | Out-Null
+      Invoke-WebRequest -Uri 'https://officecdn.microsoft.com/pr/wsus/setup.exe' -OutFile (Join-Path $ofs 'setup.exe') -UseBasicParsing
+      Invoke-WebRequest -Uri ($Base + '/q/usb-files/office.xml?kind=' + $offKind) -OutFile (Join-Path $ofs 'office.xml') -UseBasicParsing
+      Start-Process (Join-Path $ofs 'setup.exe') -ArgumentList @('/configure', 'office.xml') -WorkingDirectory $ofs -Wait -WindowStyle Hidden
+    } catch {}
+    Set-Location C:\
+    Remove-Item $ofs -Recurse -Force -ErrorAction SilentlyContinue
+  }
+  if (OffInstalled) { Say ($offName + ' installed.') Green } else { Say ($offName + ' did not install (internet?). Run Auto Check on this laptop - it installs it by itself.') Yellow }
+}
 Remove-Item 'C:\DBDrivers' -Recurse -Force -ErrorAction SilentlyContinue
 NoAutoSignIn
 Say ''
-Say 'This laptop is ready (restart it if it said so above). Microsoft 365 may still be installing for a few minutes. You can close this window.' Green
+Say 'This laptop is ready (restart it if it said so above). You can close this window.' Green
 `
 
 const safe = (base: string) => base.replace(/['"%^&|<>]/g, '')
