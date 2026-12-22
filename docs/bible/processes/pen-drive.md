@@ -246,6 +246,23 @@ Press **Update a pen drive** now and then so it picks up new models. Laptops
 installed from the pen drive rejoin Auto Check by themselves after a restart,
 and clean up their hidden Auto Check files when the run is saved.
 
+## A laptop that won't start from the pen drive (2026-12-22)
+
+Some laptops (seen on Lenovo T460s) start their old Windows instead of the
+pen drive, or drop back to the F12 menu when the stick is picked. Steps so far:
+1. BIOS (Enter, then F1): **Startup → UEFI/Legacy Boot → UEFI Only**. The pen
+   drive boots only in UEFI mode. Also check **Config → USB → USB UEFI BIOS
+   Support → Enabled**, and that **USB HDD** isn't under "Excluded from boot
+   order".
+2. If F12 → the stick still drops back to the menu: start the old Windows with
+   the stick in, and run **DB Auto Check.cmd → check**. Every Auto Check report
+   now records the boot mode, the BIOS's boot entries, and how the plugged-in
+   DB pen drive is made: partition, format, cluster size, and the size and
+   SHA-256 of its boot files (`hardware_report.boot`). Compare these with the
+   office server's bundle to tell a bad stick from a laptop that can't read it.
+   With no run, the same check prints on screen:
+   `irm https://erp.digitalbluez.com/q/usb-files/boot-check.ps1 | iex`.
+
 ## After Windows installs: one choice, and nothing left behind (2026-12-21)
 
 At the first sign-in a small **DB setup** window opens. **Google Chrome goes on

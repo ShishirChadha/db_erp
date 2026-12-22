@@ -4,6 +4,7 @@ import { buildFirstLogonScript } from '@/lib/qc-agent/usb/firstlogon'
 import { UNATTEND_XML, CHROME_ASSOC_XML, officeXml, type OfficeKind } from '@/lib/qc-agent/usb/config-files'
 import { publicOrigin } from '@/lib/qc-agent/origin'
 import { buildGoScript, buildLineTxt, START_CMD } from '@/lib/qc-agent/launcher'
+import { buildBootCheckScript } from '@/lib/qc-agent/usb/bootcheck'
 
 // GET /q/usb-files/<name> -- the small files the pen-drive writer
 // (/q/pendrive/<ticket>/<os>) copies onto each pen drive. Public and fixed:
@@ -26,6 +27,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ name
     case 'start.cmd': return text(START_CMD)
     case 'line.txt': return text(buildLineTxt(base))
     case 'firstlogon.ps1': return text(buildFirstLogonScript(base))
+    // Read-only check for a laptop that won't start from the pen drive (lib/qc-agent/usb/bootcheck.ts).
+    case 'boot-check.ps1': return text(buildBootCheckScript())
     case 'unattend.xml': return text(UNATTEND_XML)
     case 'chrome-assoc.xml': return text(CHROME_ASSOC_XML)
     case 'office.xml': {

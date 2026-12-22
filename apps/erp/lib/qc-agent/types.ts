@@ -88,6 +88,8 @@ export interface HardwareReport {
   memory?: { slot?: string; gb?: number; speed?: number; configured_speed?: number; manufacturer?: string; part_number?: string }[]
   memory_slots?: number | null
   disks?: HwDisk[]
+  /** Boot mode, the BIOS's boot entries and any DB pen drive plugged in (2026-12-22), for "won't start from the stick". */
+  boot?: { firmware?: string; entries?: string[]; pendrives?: Record<string, unknown>[] } | null
   gpus?: { name?: string; driver_version?: string; status?: string; h_res?: number; v_res?: number; vram_bytes?: number | null; adapter_ram?: number | null }[]
   monitors?: HwMonitor[]
   touch?: boolean

@@ -399,6 +399,36 @@ $r.disks = @(Q { Get-PhysicalDisk } | ForEach-Object {
   }
 })
 
+# The DB pen drive, when one is plugged in (2026-12-22): how it is made and its
+# boot files, plus the BIOS's own boot entries and boot mode -- so a laptop that
+# won't start from the stick (a T460 dropping back to its F12 menu) can be
+# understood from the ERP. Read only.
+$r.boot = [ordered]@{ firmware = "$env:firmware_type"; entries = @(); pendrives = @() }
+if ($isAdmin) {
+  $r.boot.entries = @(Q { & bcdedit.exe /enum firmware 2>$null } | ForEach-Object { if ("$_" -match '^description\s+(.+)$') { $matches[1].Trim() } } | Select-Object -First 20)
+}
+foreach ($pv in @(Q { Get-Volume } | Where-Object { $_.FileSystemLabel -eq 'DBPENDRIVE' -and $_.DriveLetter } | Select-Object -First 2)) {
+  $pl = '' + $pv.DriveLetter + ':'
+  $pp = Q { Get-Partition -DriveLetter $pv.DriveLetter }
+  $pd = Q { Get-Disk -Number $pp.DiskNumber }
+  $files = [ordered]@{}
+  foreach ($bf in @('efi\boot\bootx64.efi', 'bootmgr.efi', 'efi\microsoft\boot\bcd', 'boot\bcd', 'sources\boot.wim')) {
+    $bp = Join-Path ($pl + '\') $bf
+    $bi = Q { Get-Item $bp -Force -ErrorAction Stop }
+    if (-not $bi) { $files[$bf] = $null; continue }
+    $bh = $null
+    if ($bi.Length -lt 50MB) { $bh = "$((Q { Get-FileHash $bp -Algorithm SHA256 }).Hash)".ToLower() }
+    $files[$bf] = [ordered]@{ bytes = [double]$bi.Length; sha256 = $bh }
+  }
+  $r.boot.pendrives += [ordered]@{
+    name = "$($pd.FriendlyName)".Trim(); bus = "$($pd.BusType)"; size_bytes = [double]$pd.Size; style = "$($pd.PartitionStyle)"
+    partitions = @(Q { Get-Partition -DiskNumber $pd.Number }).Count
+    part_bytes = [double]$pp.Size; part_offset = [double]$pp.Offset; mbr_type = "$($pp.MbrType)"; active = [bool]$pp.IsActive
+    fs = "$($pv.FileSystem)"; cluster = (N (Q { Get-CimInstance Win32_Volume | Where-Object { $_.DriveLetter -eq $pl } | Select-Object -First 1 }).BlockSize)
+    files = $files
+  }
+}
+
 # Graphics memory. Win32_VideoController.AdapterRAM is a 32-bit number (wrong
 # for 4 GB and up), so the real size comes from the display driver's registry
 # key: HardwareInformation.qwMemorySize (QWORD), else .MemorySize.
