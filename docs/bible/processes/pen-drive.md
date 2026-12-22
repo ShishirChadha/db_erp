@@ -31,7 +31,7 @@ sources:
   - apps/erp/lib/qc-agent/usb/config-files.ts
   - apps/erp/app/q/usb-files/[name]/route.ts
   - apps/erp/lib/qc-agent/intents.ts
-updated: 2026-12-15
+updated: 2026-12-22
 ---
 
 ## What this is
@@ -248,20 +248,42 @@ and clean up their hidden Auto Check files when the run is saved.
 
 ## A laptop that won't start from the pen drive (2026-12-22)
 
-Some laptops (seen on Lenovo T460s) start their old Windows instead of the
-pen drive, or drop back to the F12 menu when the stick is picked. Steps so far:
-1. BIOS (Enter, then F1): **Startup → UEFI/Legacy Boot → UEFI Only**. The pen
+**Check the stick first.** The first case (a T460, run JT8HNU) was a **fake pen
+drive**. Windows listed it as "VendorCo ProductCode" at exactly 120,000 MiB:
+that generic name and round size are the mark of a counterfeit "128 GB" stick,
+whose real memory is much smaller. It takes all 12.2 GB of the bundle without
+an error and silently loses what doesn't fit. The Windows images are written
+before `efi/boot/bootx64.efi`, so the boot file is what gets lost, and F12 → the
+stick just returns to the menu. Other (real) pen drives started the same laptop
+fine. Buy known brands (SanDisk, HP, Kingston, Samsung), 16–64 GB.
+
+**The writer now refuses such a stick.** After copying, Make Pen Drive and
+Update unmount and remount the stick (Windows: flush + `fsutil volume
+dismount`), so the read comes from the stick and not the computer's memory. Then
+they read every big file back and compare it with the office server's
+`sha256.txt`, or with the source copy for a bundle built from ISOs. Files that
+differ are copied once more. If they are still wrong, the writer stops with
+"fake or faulty", before the key is written. This adds a few minutes per pen
+drive. The checksums are also left on the stick as `db/sha256.txt`.
+`scripts/pendrive/build-bundle.sh` writes `sha256.txt` with every bundle.
+
+Steps for a laptop that still won't start:
+1. Check the stick on any Windows PC:
+   `irm https://erp.digitalbluez.com/q/usb-files/boot-check.ps1 | iex`. It shows
+   each boot file as **OK** or **WRONG** against the stick's `db\sha256.txt`. An
+   older stick without that file shows the first 12 characters of each hash:
+   `efi\boot\bootx64.efi` must start `4bb32c300df0`, and `bootmgr.efi`
+   `0d2a3be5de6a`. Or type
+   `certutil -hashfile D:\efi\boot\bootx64.efi SHA256`. Anything WRONG means
+   remake the pen drive on another stick.
+2. BIOS (Enter, then F1): **Startup → UEFI/Legacy Boot → UEFI Only**. The pen
    drive boots only in UEFI mode. Also check **Config → USB → USB UEFI BIOS
    Support → Enabled**, and that **USB HDD** isn't under "Excluded from boot
    order".
-2. If F12 → the stick still drops back to the menu: start the old Windows with
-   the stick in, and run **DB Auto Check.cmd → check**. Every Auto Check report
-   now records the boot mode, the BIOS's boot entries, and how the plugged-in
-   DB pen drive is made: partition, format, cluster size, and the size and
-   SHA-256 of its boot files (`hardware_report.boot`). Compare these with the
-   office server's bundle to tell a bad stick from a laptop that can't read it.
-   With no run, the same check prints on screen:
-   `irm https://erp.digitalbluez.com/q/usb-files/boot-check.ps1 | iex`.
+3. Every Auto Check report also records the boot mode, the BIOS's boot entries,
+   and how a plugged-in DB pen drive is made: partition, format, cluster size,
+   and the size and SHA-256 of its boot files (`hardware_report.boot`). Running
+   **DB Auto Check.cmd → check** from the old Windows is enough to collect it.
 
 ## After Windows installs: one choice, and nothing left behind (2026-12-21)
 

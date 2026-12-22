@@ -30,15 +30,25 @@ foreach ($v in $vols) {
   Say ('Stick: ' + $d.FriendlyName + ' | ' + [math]::Round($d.Size / 1GB) + ' GB | ' + $d.PartitionStyle + ' | ' + $d.BusType + ' | partitions: ' + @(Get-Partition -DiskNumber $d.Number).Count)
   Say ('Partition: ' + [math]::Round($p.Size / 1GB, 1) + ' GB | MBR type ' + $p.MbrType + ' | starts at ' + $p.Offset + ' | active ' + $p.IsActive)
   Say ('Format: ' + $v.FileSystem + ' | cluster ' + $cl + ' bytes | health ' + $v.HealthStatus)
+  # Pen drives made since 2026-12-22 carry db\sha256.txt (the office server's
+  # checksums): with it, each boot file is checked as OK / WRONG.
+  $sums = @{}
+  $sp = Join-Path ($L + '\') 'db\sha256.txt'
+  if (Test-Path $sp) { foreach ($ln in (Get-Content $sp)) { if ($ln.Length -gt 66) { $sums[$ln.Substring(66)] = $ln.Substring(0, 64).ToLower() } } }
+  $wrong = 0
   foreach ($f in @('efi\boot\bootx64.efi', 'bootmgr.efi', 'efi\microsoft\boot\bcd', 'boot\bcd', 'sources\boot.wim')) {
     $fp = Join-Path ($L + '\') $f
+    $key = $f -replace '\\', '/'
     if (Test-Path $fp) {
       $it = Get-Item $fp -Force
       $h = ''
-      if ($it.Length -lt 50MB) { $h = (Get-FileHash $fp -Algorithm SHA256).Hash.Substring(0, 12).ToLower() }
-      Say ($f + ': ' + $it.Length + ' ' + $h)
-    } else { Say ($f + ': MISSING') Red }
+      if ($it.Length -lt 50MB -or $sums.ContainsKey($key)) { $h = (Get-FileHash $fp -Algorithm SHA256).Hash.ToLower() }
+      if ($sums.ContainsKey($key)) {
+        if ($h -eq $sums[$key]) { Say ($f + ': OK') Green } else { Say ($f + ': WRONG (' + $h.Substring(0, 12) + ')') Red; $wrong++ }
+      } else { Say ($f + ': ' + $it.Length + ' ' + $(if ($h) { $h.Substring(0, 12) } else { '' })) }
+    } else { Say ($f + ': MISSING') Red; $wrong++ }
   }
+  if ($wrong) { Say 'This pen drive lost data: it is fake (smaller than it says) or faulty. Use another one.' Red }
 }
 Say 'Boot entries the BIOS has:'
 $fw = @(bcdedit /enum firmware 2>&1 | Out-String -Stream)

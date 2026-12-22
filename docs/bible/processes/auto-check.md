@@ -15,7 +15,7 @@ sources:
   - apps/erp/app/api/qc-agent/**
   - apps/erp/lib/qc-agent/**
   - apps/erp/components/qc-agent/**
-updated: 2026-12-19
+updated: 2026-12-22
 ---
 
 ## What this is
@@ -543,6 +543,13 @@ a Troubleshoot or check-only run, or once the row is marked N/A. This covers a
 laptop that already had Windows, and a pen-drive install that a restart cut off.
 It takes 10–20 minutes in the background, in the run's edition (the pen drive's
 home or business; home for the typed line), while the tests carry on.
+
+**Boot data in every report** (2026-12-22): `hardware_report.boot` records the
+boot mode (UEFI/Legacy), the BIOS's own boot entries (admin only), and for a
+plugged-in DB pen drive its partition, format, cluster size and the size and
+SHA-256 of its boot files. It is only read and stored, for diagnosing a laptop
+that won't start from the stick; see "A laptop that won't start from the pen
+drive" in the pen drive chapter.
 **Check again** tries again if it didn't finish. Mark it **N/A** when a laptop
 is sold without Microsoft 365.
 On Save, the cleanup also removes Windows' saved setup answers and automatic

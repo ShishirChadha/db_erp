@@ -13,7 +13,12 @@
 //        c. Windows only: Windows ISO files on this PC (built with DISM)
 //        d. the office server -- over Tailscale (~35 min) or the internet
 //           (hours; emergency). Keeps a copy on this computer when there's room.
-//   3. adds the small files (scripts, key, shop Wi-Fi) and ejects.
+//   3. reads every big file back from the stick and compares it with the office
+//      server's sha256.txt (or the source copy): a fake pen drive (smaller than
+//      it says) or a faulty one takes the files without an error and loses them,
+//      and a laptop then can't start from it (2026-12-22: a "128 GB" VendorCo
+//      stick, F12 on a T460 just returned to the menu). One retry, then refused.
+//   4. adds the small files (scripts, key, shop Wi-Fi) and ejects.
 // UPDATE (an existing DB pen drive; keeps its key): replaces the small files,
 // and only the big files that differ from the newest copy available.
 //
@@ -94,6 +99,37 @@ prune() {
     [ -e "$f" ] || continue
     p="db/images/$(basename "$f")"
     grep -q " $p\$" "$2" || rm -f "$f"
+  done
+}
+# remount -- unmount + mount the pen drive, so reading it back comes from the
+# stick itself and not from this Mac's memory of what was written
+remount() {
+  local dev mp
+  dev=$(diskutil info "$V" 2>/dev/null | sed -n 's/^ *Device Node: *//p')
+  [ -n "$dev" ] || return 0
+  sync
+  diskutil unmount "$dev" >/dev/null 2>&1 || diskutil unmount force "$dev" >/dev/null 2>&1
+  diskutil mount "$dev" >/dev/null 2>&1
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+    mp=$(diskutil info "$dev" 2>/dev/null | sed -n 's/^ *Mount Point: *//p')
+    [ -n "$mp" ] && [ -d "$mp" ] && break
+    sleep 1
+  done
+  [ -n "$mp" ] && [ -d "$mp" ] || die 'The pen drive did not come back. Unplug it, plug it in and run the same line again.'
+  V="$mp"
+}
+# readback LIST -- prints the "<size> <path>" lines whose file on the pen drive
+# differs from the server's checksum (or, without one, from the source copy)
+readback() {
+  grep '^[0-9]' "$1" | while read -r SZ P; do
+    E=''
+    [ -n "$SUMS" ] && E=$(awk -v p="$P" 'substr($0, 67) == p { print substr($0, 1, 64); exit }' "$SUMS")
+    if [ -n "$E" ]; then
+      A=$(shasum -a 256 "$V/$P" 2>/dev/null | awk '{print $1}')
+      [ "$A" = "$E" ] || echo "$SZ $P"
+    elif [ -n "$SRC" ]; then
+      cmp -s "$SRC/$P" "$V/$P" || echo "$SZ $P"
+    fi
   done
 }
 room_for() { # MANIFEST -> true if this Mac has the bundle size + 5 GB free
@@ -221,6 +257,32 @@ else
   say 'The Windows files on this pen drive are already the newest - only the small files are updated.'
 fi
 
+# ---------------- read the pen drive back (fake / faulty sticks) ----------------
+[ -n "$SRCMAN" ] || { [ -n "$SRV" ] && SRCMAN="$T/srv.txt"; }
+SUMS=''
+if [ -n "$SRCMAN" ] && [ -n "$SRV" ] && [ "$(built "$T/srv.txt")" = "$(built "$SRCMAN")" ] && curl -fsg -m 30 -o "$T/sums" "$SRV/sha256.txt"; then SUMS="$T/sums"; fi
+if [ -n "$SRCMAN" ] && { [ -n "$SUMS" ] || [ -n "$SRC" ]; }; then
+  say 'Checking the pen drive - reading every file back (a few minutes)...'
+  remount
+  readback "$SRCMAN" > "$T/badv"
+  if [ -s "$T/badv" ]; then
+    say "$(grep -c . "$T/badv") file(s) read back wrong - copying them once more..."
+    while read -r SZ P; do rm -f "$V/$P"; done < "$T/badv"
+    if [ -n "$SRC" ]; then copy_local "$SRC" "$T/badv" "$V"; else copy_server "$SRV" "$T/badv" "$V"; fi
+    remount
+    readback "$T/badv" > "$T/badv2"
+    if [ -s "$T/badv2" ]; then
+      say "Still wrong: $(head -1 "$T/badv2" | cut -d' ' -f2-)"
+      die 'This pen drive does not keep what is written to it: it is fake (smaller than it says) or faulty, and a laptop cannot start from it. Use another pen drive (a known brand: SanDisk, HP, Kingston, Samsung) and click Make Pen Drive again.'
+    fi
+  fi
+  mkdir -p "$V/db"
+  [ -n "$SUMS" ] && cp "$SUMS" "$V/db/sha256.txt"
+  say 'Checked: every file on the pen drive reads back correctly.'
+else
+  say 'Could not check the pen drive (no checksums from the office server).'
+fi
+
 # ---------------- the driver library (drivers this shop's models needed before) ----------------
 LIBN=0
 if [ -n "$SRV" ] && curl -fsg -m 30 -o "$T/lib.txt" "$SRV/db/driverlib/manifest.txt"; then LIBN=$(grep -c '^[0-9]' "$T/lib.txt"); fi
@@ -333,6 +395,30 @@ function RoomFor($m) {
   $free = (Get-PSDrive C).Free
   $s = 0; foreach ($l in (Lines $m)) { $s += [double]($l.Split(' ')[0]) }
   return ($free -gt ($s + 5GB))
+}
+function Flush-Stick {
+  # Reading back must come from the stick, not this PC's memory of what was
+  # written: flush, then dismount (Windows mounts it again on the next read).
+  try { Write-VolumeCache -DriveLetter $V.Substring(0, 1) -ErrorAction Stop } catch {}
+  fsutil volume dismount $V | Out-Null
+  Start-Sleep 2
+  for ($i = 0; $i -lt 15 -and -not (Test-Path ($V + '\')); $i++) { Start-Sleep 1 }
+}
+function ReadBack($list) {
+  # "<size> <path>" lines whose file on the pen drive differs from the server's
+  # checksum (or, without one, from the source copy)
+  $bad = @()
+  foreach ($l in $list) {
+    $p = $l.Substring($l.IndexOf(' ') + 1); $rel = $p -replace '/', '\'
+    $e = ''
+    if ($Sums.ContainsKey($p)) { $e = $Sums[$p] }
+    elseif ($Src) { $s = Join-Path $Src $rel; if (Test-Path -LiteralPath $s) { $e = (Get-FileHash -LiteralPath $s -Algorithm SHA256).Hash.ToLower() } }
+    if (-not $e) { continue }
+    $a = ''
+    try { $a = (Get-FileHash -LiteralPath (Join-Path $V $rel) -Algorithm SHA256 -ErrorAction Stop).Hash.ToLower() } catch {}
+    if ($a -ne $e) { $bad += $l }
+  }
+  return $bad
 }
 function Write-Manifest($dir, $head) {
   $out = @('# built ' + (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')) + $head
@@ -485,6 +571,39 @@ if ($need) {
   New-Item -ItemType Directory -Force -Path ($V + '\db') | Out-Null
   Copy-Item $SrcMan ($V + '\db\manifest.txt') -Force
 } else { Say 'The Windows files on this pen drive are already the newest - only the small files are updated.' }
+
+# ---------------- read the pen drive back (fake / faulty sticks) ----------------
+if (-not $SrcMan -and $Srv) { $SrcMan = $srvMan }
+$Sums = @{}
+$sf = Join-Path $T 'sums.txt'
+if ($SrcMan -and $Srv -and ((Built $srvMan) -eq (Built $SrcMan))) {
+  & $curl -fsg -m 30 -o $sf ($Srv + '/sha256.txt')
+  if ($LASTEXITCODE -eq 0) { foreach ($l in (Get-Content $sf)) { if ($l.Length -gt 66) { $Sums[$l.Substring(66)] = $l.Substring(0, 64).ToLower() } } }
+}
+if ($SrcMan -and ($Sums.Count -or $Src)) {
+  Say 'Checking the pen drive - reading every file back (a few minutes)...'
+  Flush-Stick
+  $bad = @(ReadBack (Lines $SrcMan))
+  if ($bad.Count) {
+    Say ('' + $bad.Count + ' file(s) read back wrong - copying them once more...') Yellow
+    $bf = Join-Path $T 'bad.txt'
+    Set-Content $bf $bad -Encoding ASCII
+    foreach ($l in $bad) { Remove-Item -LiteralPath (Join-Path $V ($l.Substring($l.IndexOf(' ') + 1) -replace '/', '\')) -Force -ErrorAction SilentlyContinue }
+    if ($Src) { Copy-Local $Src $bf $V } else { Copy-Server $Srv $bf $V }
+    Flush-Stick
+    $bad = @(ReadBack $bad)
+    if ($bad.Count) {
+      Say ('Still wrong: ' + $bad[0].Substring($bad[0].IndexOf(' ') + 1)) Red
+      Say 'This pen drive does not keep what is written to it: it is fake (smaller than it says) or faulty,' Red
+      Say 'and a laptop cannot start from it. Use another pen drive (a known brand: SanDisk, HP, Kingston, Samsung)' Red
+      Say 'and click Make Pen Drive again.' Red
+      return
+    }
+  }
+  New-Item -ItemType Directory -Force -Path ($V + '\db') | Out-Null
+  if ($Sums.Count) { Copy-Item $sf ($V + '\db\sha256.txt') -Force }
+  Say 'Checked: every file on the pen drive reads back correctly.' Green
+} else { Say 'Could not check the pen drive (no checksums from the office server).' Yellow }
 
 # ---------------- the driver library (drivers this shop's models needed before) ----------------
 $libMan = Join-Path $T 'lib.txt'

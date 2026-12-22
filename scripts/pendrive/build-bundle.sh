@@ -12,6 +12,8 @@
 #   bundle/db/chrome.msi                          Google's offline enterprise installer
 #   bundle/db/office/setup.exe                    Microsoft's Office Deployment Tool
 #   bundle/manifest.txt                           "<bytes> <path>" lines + "# built/# image" headers
+#   bundle/sha256.txt                             "<sha256>  <path>" per file: the writers read the
+#                                                 pen drive back and compare (catches fake/faulty sticks)
 #
 # The small per-pen-drive files (deploy.cmd, firstlogon.ps1, unattend.xml, key,
 # Wi-Fi) are NOT here: the writer script fetches them from the ERP for each pen drive.
@@ -88,8 +90,11 @@ BIG=$(find "$OUT" -type f -size +4095M | head -1)
 
 ( cd "$OUT"
   printf '# built %s\n%s' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$HEAD"
-  find . -type f ! -name manifest.txt -printf '%s %P\n' | sort -k2
+  find . -type f ! -name manifest.txt ! -name sha256.txt -printf '%s %P\n' | sort -k2
 ) > "$W/manifest.txt"
+log "Checksums"
+( cd "$OUT" && find . -type f ! -name manifest.txt ! -name sha256.txt -printf '%P\0' | sort -z | xargs -0 sha256sum ) > "$W/sha256.txt"
+mv "$W/sha256.txt" "$OUT/sha256.txt"
 mv "$W/manifest.txt" "$OUT/manifest.txt"
 
 log "Swapping in the new bundle"

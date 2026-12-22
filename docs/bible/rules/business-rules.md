@@ -7,7 +7,7 @@ routes: []
 keywords: [rules, policy, invariant, must not, redaction, cost price, vendor, margin, approval, employee entry, immediately real, numbering, appointment number generation]
 sources:
   - CLAUDE.md
-updated: 2026-12-13
+updated: 2026-12-22
 ---
 
 ## Entries are immediately real — there is no owner-approval gate
@@ -152,6 +152,11 @@ non-owner merge, and it is limited to the SKU that run matched.
 saves stock or QC. Keys are per stick, revocable, and stored hashed. A pen-drive
 troubleshoot run applies only the safe fixes by itself; network reset and
 Windows updates still need the Fix button. See **pen-drive**.
+
+**A pen drive is checked before it is used (2026-12-22):** after copying, the
+writer reads every big file back from the stick and compares it with the office
+server's checksums. A stick that loses data is refused: a fake "128 GB" stick
+looks fine but can't start a laptop. See **pen-drive**.
 
 **Driver library (2026-12-04):** maker drivers a laptop installed OK are kept
 per model on the office server and carried by pen drives. Only the makers' own
