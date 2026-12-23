@@ -17,11 +17,21 @@ const NOMINATIM = 'https://nominatim.openstreetmap.org/search'
 
 export async function ensureCoordinates(loc: LocalityRow): Promise<LocalityRow> {
   if (loc.lat != null && loc.lng != null) return loc
-  const q = [loc.name, loc.city, loc.state, 'India'].filter(Boolean).join(', ')
-  const res = await guardedFetch(`${NOMINATIM}?format=json&limit=1&countrycodes=in&q=${encodeURIComponent(q)}`, { timeoutMs: 15000, maxBytes: 200_000 })
-  if (res.status !== 200) throw new Error(`Could not find "${q}" on the map (HTTP ${res.status}).`)
-  const hit = (JSON.parse(res.body) as { lat: string; lon: string }[])[0]
-  if (!hit) throw new Error(`Could not find "${q}" on the map. Set its latitude/longitude in Localities.`)
+  // A sector range ("Sector 125-127") makes Nominatim guess, and on
+  // 2026-12-23 it answered with Sector 18. So the place it returns must carry
+  // the locality's first number, and a range is retried as its first sector.
+  const num = loc.name.match(/\d+/)?.[0] || null
+  const names = [...new Set([loc.name, loc.name.replace(/(\d+)(\s*[-–/&]\s*\d+)+/, '$1')])]
+  let hit: { lat: string; lon: string } | null = null
+  for (const name of names) {
+    const q = [name, loc.city, loc.state, 'India'].filter(Boolean).join(', ')
+    const res = await guardedFetch(`${NOMINATIM}?format=json&limit=3&countrycodes=in&q=${encodeURIComponent(q)}`, { timeoutMs: 15000, maxBytes: 200_000 })
+    if (res.status !== 200) throw new Error(`Could not find "${q}" on the map (HTTP ${res.status}).`)
+    const hits = JSON.parse(res.body) as { lat: string; lon: string; display_name: string }[]
+    hit = hits.find((h) => !num || new RegExp(`(^|\\D)${num}(\\D|$)`).test(h.display_name)) || null
+    if (hit) break
+  }
+  if (!hit) throw new Error(`Could not find "${loc.name}" on the map. Set its latitude/longitude in Localities.`)
   const lat = Number(hit.lat)
   const lng = Number(hit.lon)
   await supabaseAdmin.from('lead_localities').update({ lat, lng }).eq('id', loc.id)
