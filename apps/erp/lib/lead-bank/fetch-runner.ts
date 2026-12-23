@@ -117,7 +117,9 @@ async function step(f: FetchRow, cfg: LeadBankConfig): Promise<StepOut> {
     const batch = cursor.enrich.slice(0, WEBSITES_PER_STEP)
     cursor.enrich = cursor.enrich.slice(WEBSITES_PER_STEP)
     const { rows, checked } = await readWebsites(f.id, batch)
-    if (rows.length) await ingestContacts(rows, 'website', f.id)
+    // No fetch id: these fill in contacts already in the bank, and counting
+    // them would show up as "already in bank" on the fetch's result card.
+    if (rows.length) await ingestContacts(rows, 'website', null)
     return { cursor, done: false, message: `Read ${checked} business websites (${cursor.enrich.length} left), found details on ${rows.length}.` }
   }
 
@@ -209,7 +211,9 @@ async function step(f: FetchRow, cfg: LeadBankConfig): Promise<StepOut> {
       const ids = (data || []).map((r) => r.id)
       if (ids.length === 0) return { cursor, done: true, message: 'No business websites left to read.' }
       const { rows, checked } = await readWebsites(f.id, ids)
-      if (rows.length) await ingestContacts(rows, 'website', f.id)
+      // No fetch id: these fill in contacts already in the bank, and counting
+    // them would show up as "already in bank" on the fetch's result card.
+    if (rows.length) await ingestContacts(rows, 'website', null)
       cursor.processed += checked
       return { cursor, done: cursor.processed >= cursor.limit, message: `Read ${cursor.processed} of up to ${cursor.limit} websites, found details on ${rows.length} in this batch.` }
     }

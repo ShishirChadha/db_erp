@@ -7,7 +7,12 @@ import { supabaseAdmin } from '@/lib/supabase/service'
 import type { CategoryRow, IngestRow, LocalityRow } from '../server'
 import { pincodeIn } from '../server'
 
-const OVERPASS = 'https://overpass-api.de/api/interpreter'
+// The main public server first; the mirror only when the main one is busy or
+// briefly down (it answered 502 on 2026-12-23 and worked a minute later).
+// private.coffee and kumi.systems were returning error pages that day, so
+// the mirror is mail.ru's (slower, ~17 s, same data).
+const OVERPASS_SERVERS = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter']
+const BUSY = new Set([429, 502, 503, 504])
 const NOMINATIM = 'https://nominatim.openstreetmap.org/search'
 
 export async function ensureCoordinates(loc: LocalityRow): Promise<LocalityRow> {
@@ -48,8 +53,16 @@ function firstPhone(tags: Record<string, string>): string | null {
 
 export async function fetchOsmLocality(loc: LocalityRow, categories: CategoryRow[]): Promise<IngestRow[]> {
   const located = await ensureCoordinates(loc)
-  const res = await guardedFetch(`${OVERPASS}?data=${encodeURIComponent(overpassQuery(located, categories))}`, { timeoutMs: 55000, maxBytes: 8_000_000 })
-  if (res.status === 429 || res.status === 504) throw new Error('OpenStreetMap is busy right now. Wait a minute and press Continue.')
+  const query = encodeURIComponent(overpassQuery(located, categories))
+  let res: Awaited<ReturnType<typeof guardedFetch>> | null = null
+  for (const server of OVERPASS_SERVERS) {
+    res = await guardedFetch(`${server}?data=${query}`, { timeoutMs: 45000, maxBytes: 8_000_000 }).catch(() => null)
+    // An Overpass error (overloaded, broken mirror) comes back as a 200 HTML page.
+    if (res && res.status === 200 && !/json/i.test(res.contentType)) res = { ...res, status: 503 }
+    if (res && !BUSY.has(res.status)) break
+  }
+  // "busy" keeps the fetch resumable (fetch-runner): the person presses Continue later.
+  if (!res || BUSY.has(res.status)) throw new Error('OpenStreetMap is busy right now. Wait a minute and press Continue.')
   if (res.status !== 200) throw new Error(`OpenStreetMap answered HTTP ${res.status}.`)
   const els = (JSON.parse(res.body).elements || []) as { type: string; id: number; lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string> }[]
   const rows: IngestRow[] = []
