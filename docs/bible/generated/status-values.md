@@ -12,7 +12,7 @@ Every CHECK constraint in `public` -- this is where asset status, PO status, pay
 | accessory_rma_events | status | accessory_rma_events_status_check | `CHECK ((status = ANY (ARRAY['initiated'::text, 'shipped'::text, 'vendor_accepted'::text, 'vendor_rejected'::text, 'replacement_received'::text, 'refund_received'::text, 'restocked'::text, 'scrapped'::text, 'closed'::text])))` |
 | activities | priority | activities_priority_check | `CHECK ((priority = ANY (ARRAY['low'::text, 'normal'::text, 'high'::text, 'urgent'::text])))` |
 | activities | related_type | activities_related_pair_check | `CHECK (((related_type IS NULL) = (related_id IS NULL)))` |
-| activities | related_type | activities_related_type_check | `CHECK (((related_type IS NULL) OR (related_type = ANY (ARRAY['customer'::text, 'sale'::text, 'purchase_order'::text, 'asset'::text, 'repair_job'::text, 'invoice'::text, 'vendor'::text, 'recurring_expense'::text, 'marketing_asset'::text, 'rental_agreement'::text, 'leave_request'::text, 'lead'::text]))))` |
+| activities | related_type | activities_related_type_check | `CHECK (((related_type IS NULL) OR (related_type = ANY (ARRAY['customer'::text, 'sale'::text, 'purchase_order'::text, 'asset'::text, 'repair_job'::text, 'invoice'::text, 'vendor'::text, 'recurring_expense'::text, 'marketing_asset'::text, 'rental_agreement'::text, 'leave_request'::text, 'lead'::text, 'lead_signal'::text]))))` |
 | activities | status | activities_status_check | `CHECK ((status = ANY (ARRAY['pending'::text, 'in_progress'::text, 'done'::text, 'cancelled'::text])))` |
 | asset_ledger | battery_health_percent | asset_ledger_battery_health_percent_check | `CHECK (((battery_health_percent IS NULL) OR ((battery_health_percent >= 0) AND (battery_health_percent <= 100))))` |
 | asset_ledger | estimated_backup_hours | asset_ledger_estimated_backup_hours_check | `CHECK (((estimated_backup_hours IS NULL) OR (estimated_backup_hours >= (0)::numeric)))` |
@@ -116,8 +116,23 @@ Every CHECK constraint in `public` -- this is where asset status, PO status, pay
 | invoices | invoice_type | invoices_invoice_type_check | `CHECK ((invoice_type = ANY (ARRAY['sales'::text, 'purchase'::text, 'credit_note'::text])))` |
 | invoices | source | invoices_source_check | `CHECK ((source = ANY (ARRAY['system_issued'::text, 'imported_zoho'::text])))` |
 | kb_chapters | kind | kb_chapters_kind_check | `CHECK ((kind = ANY (ARRAY['module'::text, 'process'::text, 'rule'::text, 'generated'::text])))` |
-| lead_sets | source_type | lead_sets_source_type_check | `CHECK ((source_type = ANY (ARRAY['upload'::text, 'manual'::text, 'scrape'::text, 'customers_snapshot'::text])))` |
+| lead_bank_config | id | lead_bank_config_id_check | `CHECK (id)` |
+| lead_campaigns | batch_size | lead_campaigns_batch_size_check | `CHECK (((batch_size >= 1) AND (batch_size <= 200)))` |
+| lead_campaigns | release_after_days | lead_campaigns_release_after_days_check | `CHECK (((release_after_days >= 1) AND (release_after_days <= 90)))` |
+| lead_categories | weight | lead_categories_weight_check | `CHECK (((weight >= (0)::numeric) AND (weight <= (3)::numeric)))` |
+| lead_contacts | bank_status | lead_contacts_bank_status_check | `CHECK ((bank_status = ANY (ARRAY['available'::text, 'in_set'::text, 'cooling'::text, 'converted'::text, 'suppressed'::text])))` |
+| lead_contacts | party_type | lead_contacts_party_type_check | `CHECK ((party_type = ANY (ARRAY['business'::text, 'individual'::text])))` |
+| lead_contacts | phone_kind | lead_contacts_phone_kind_check | `CHECK ((phone_kind = ANY (ARRAY['mobile'::text, 'landline'::text, 'tollfree'::text])))` |
+| lead_contacts | size_est | lead_contacts_size_est_check | `CHECK ((size_est = ANY (ARRAY['micro'::text, 'small'::text, 'medium'::text, 'large'::text])))` |
+| lead_fetches | status | lead_fetches_status_check | `CHECK ((status = ANY (ARRAY['running'::text, 'done'::text, 'stopped'::text, 'failed'::text])))` |
+| lead_sets | source_type | lead_sets_source_type_check | `CHECK ((source_type = ANY (ARRAY['upload'::text, 'manual'::text, 'scrape'::text, 'customers_snapshot'::text, 'bank'::text])))` |
 | lead_sets | status | lead_sets_status_check | `CHECK ((status = ANY (ARRAY['active'::text, 'archived'::text])))` |
+| lead_signals | kind | lead_signals_kind_check | `CHECK ((kind = ANY (ARRAY['intent'::text, 'hiring'::text, 'directory'::text, 'manual'::text])))` |
+| lead_signals | status | lead_signals_status_check | `CHECK ((status = ANY (ARRAY['new'::text, 'working'::text, 'replied'::text, 'converted'::text, 'ignored'::text])))` |
+| lead_suppressions | phone_hash | lead_suppressions_check | `CHECK (((phone_hash IS NOT NULL) OR (email_hash IS NOT NULL)))` |
+| lead_suppressions | reason | lead_suppressions_reason_check | `CHECK ((reason = ANY (ARRAY['opted_out'::text, 'wrong_number'::text, 'dnd'::text, 'competitor'::text, 'staff'::text, 'erased'::text, 'other'::text])))` |
+| lead_touches | channel | lead_touches_channel_check | `CHECK ((channel = ANY (ARRAY['call'::text, 'whatsapp'::text, 'email'::text, 'visit'::text, 'other'::text])))` |
+| lead_touches | outcome | lead_touches_outcome_check | `CHECK ((outcome = ANY (ARRAY['no_answer'::text, 'switched_off'::text, 'busy_call_back'::text, 'interested'::text, 'not_interested'::text, 'already_bought'::text, 'converted'::text, 'wrong_number'::text, 'do_not_contact'::text, 'sent'::text])))` |
 | leads | merge_status | leads_merge_status_check | `CHECK ((merge_status = ANY (ARRAY['pending'::text, 'merged'::text, 'skipped'::text])))` |
 | leave_requests | to_date | leave_requests_date_order_check | `CHECK ((to_date >= from_date))` |
 | leave_requests | day_part | leave_requests_day_part_check | `CHECK ((day_part = ANY (ARRAY['full'::text, 'first_half'::text, 'second_half'::text])))` |

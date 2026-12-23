@@ -6,9 +6,10 @@ import { withRetry } from '@/lib/db-retry'
 import { logAuditEvent } from '@/lib/audit-log'
 import { notify } from '@/lib/notifications'
 import { LEAD_SET_SOURCE_TYPES, DEFAULT_LEAD_STATUS, LEAD_FIELD_LABEL_KEYS, findDuplicatePhones, isLeadWorked } from '@/lib/leads'
+import { linkLeadsToBank } from '@/lib/lead-bank/server'
 
 const SELECT = `
-  id, name, description, source_type, status, current_assignee_id, cloned_from_set_id, working_copy_of_set_id, field_labels,
+  id, name, description, source_type, status, current_assignee_id, cloned_from_set_id, working_copy_of_set_id, field_labels, campaign_id,
   created_by, created_at, updated_at,
   current_assignee:profiles!lead_sets_current_assignee_id_fkey ( id, full_name )
 `
@@ -156,13 +157,20 @@ export async function POST(req: NextRequest) {
     .single()
   if (setErr || !set) return NextResponse.json({ error: setErr?.message || 'Failed to create set.' }, { status: 500 })
 
+  // Lead Bank: every uploaded number joins the bank (one number lives once).
+  let bank = { suppressed: 0, already_in_bank: 0, with_other_caller: 0 }
   if (cleanRows.length > 0) {
-    const { error: leadsErr } = await supabaseAdmin.from('leads').insert(
+    const { data: inserted, error: leadsErr } = await supabaseAdmin.from('leads').insert(
       cleanRows.map((r: any) => ({ ...r, set_id: set.id, status: DEFAULT_LEAD_STATUS, created_by: sessionUser.id }))
-    )
+    ).select('id, name, phone, email, address')
     if (leadsErr) {
       await supabaseAdmin.from('lead_sets').delete().eq('id', set.id)
       return NextResponse.json({ error: leadsErr.message }, { status: 500 })
+    }
+    try {
+      bank = await linkLeadsToBank(set.id, inserted || [], sourceType === 'bank' ? 'upload' : sourceType)
+    } catch (e) {
+      console.error('linkLeadsToBank failed', e)
     }
   }
 
@@ -179,8 +187,8 @@ export async function POST(req: NextRequest) {
 
   const duplicates = await findDuplicatePhones(cleanRows.map((r: any) => r.phone).filter(Boolean))
   const duplicateWarnings = cleanRows
-    .filter((r: any) => r.phone && duplicates.has(r.phone))
-    .map((r: any) => ({ phone: r.phone, name: r.name, existing_in: duplicates.get(r.phone) }))
+    .map((r: any) => ({ phone: r.phone, name: r.name, existing_in: (duplicates.get(r.phone) || []).filter((d) => d.set_id !== set.id) }))
+    .filter((w: any) => w.phone && w.existing_in.length > 0)
 
   await logAuditEvent({
     actor: { id: sessionUser.id, email: sessionUser.email, role: sessionUser.role },
@@ -193,7 +201,7 @@ export async function POST(req: NextRequest) {
   })
 
   return NextResponse.json(
-    { success: true, id: set.id, name: set.name, row_count: cleanRows.length, duplicate_warnings: duplicateWarnings },
+    { success: true, id: set.id, name: set.name, row_count: cleanRows.length, duplicate_warnings: duplicateWarnings, bank },
     { status: 201 }
   )
 }

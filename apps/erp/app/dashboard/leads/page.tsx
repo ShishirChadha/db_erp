@@ -19,7 +19,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { createClient } from '@/lib/supabase/client'
-import { Loader2, Plus, Users, History, Copy, ArrowLeft, Phone, Mail, MapPin } from 'lucide-react'
+import { Loader2, Plus, Users, History, Copy, ArrowLeft, Phone, Mail, MapPin, Database, Radar, Download } from 'lucide-react'
+import Link from 'next/link'
+import { LeadOutreach } from '@/components/lead-bank/LeadOutreach'
+import { MyCampaigns, drawNext } from '@/components/lead-bank/MyCampaigns'
 import { toast } from 'sonner'
 import { useAsyncAction } from '@/lib/useAsyncAction'
 
@@ -34,6 +37,7 @@ interface LeadSet {
   cloned_from_set_id: string | null
   working_copy_of_set_id: string | null
   field_labels: Partial<Record<'phone' | 'email' | 'address' | 'external_identifier', string>> | null
+  campaign_id: string | null
   created_at: string
   counts: { total: number; worked: number; converted: number }
 }
@@ -64,6 +68,7 @@ interface Lead {
   status: string
   converted_customer_id: string | null
   activity_id: string | null
+  contact_id: string | null
   created_at: string
   follow_up_date: string | null
   last_note: string | null
@@ -90,12 +95,13 @@ function followUpTone(dateStr: string | null): 'danger' | 'warning' | 'info' | '
 interface AssignableUser { id: string; full_name: string | null; role: string }
 
 function SetsTable({
-  sets, loading, onOpen, onAssign, onMerge, onReassign, onClone, onRename, onDelete, isManagerOrAbove,
+  sets, loading, onOpen, onAssign, onMerge, onReassign, onClone, onRename, onDelete, onRelease, isManagerOrAbove,
 }: {
   sets: LeadSet[]; loading: boolean; onOpen: (s: LeadSet) => void
   onAssign: (s: LeadSet) => void; onMerge: (s: LeadSet) => void
   onReassign: (s: LeadSet) => void; onClone: (s: LeadSet) => void
   onRename: (s: LeadSet) => void; onDelete: (s: LeadSet) => void
+  onRelease: (s: LeadSet) => void
   isManagerOrAbove: boolean
 }) {
   if (loading) return <div className="p-8 flex justify-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
@@ -124,6 +130,7 @@ function SetsTable({
                   <button className="font-medium text-left hover:underline" onClick={() => onOpen(s)}>{s.name}</button>
                   {s.cloned_from_set_id && <Badge variant="outline" className="ml-2 text-xs">fresh copy</Badge>}
                   {s.working_copy_of_set_id && <Badge variant="outline" className="ml-2 text-xs">working copy</Badge>}
+                  {s.source_type === 'bank' && <Badge variant="outline" className="ml-2 text-xs">Lead Bank</Badge>}
                   {s.description && <div className="text-xs text-muted-foreground">{s.description}</div>}
                 </td>
                 <td className="p-2">{s.assignee_name || <span className="text-muted-foreground">Unassigned</span>}</td>
@@ -137,6 +144,7 @@ function SetsTable({
                   {isManagerOrAbove && s.working_copy_of_set_id && <Button variant="link" size="sm" onClick={() => onMerge(s)}>Merge to master</Button>}
                   {isManagerOrAbove && <Button variant="link" size="sm" onClick={() => onReassign(s)}>Reassign</Button>}
                   {isManagerOrAbove && <Button variant="link" size="sm" onClick={() => onClone(s)}>Clone fresh</Button>}
+                  {isManagerOrAbove && <Button variant="link" size="sm" onClick={() => onRelease(s)}>Return unworked to bank</Button>}
                   {isManagerOrAbove && <Button variant="link" size="sm" className="text-destructive" onClick={() => onDelete(s)}>Delete</Button>}
                 </td>
               </tr>
@@ -165,6 +173,7 @@ function SetsTable({
               {isManagerOrAbove && s.working_copy_of_set_id && <Button size="sm" variant="outline" onClick={() => onMerge(s)}>Merge to master</Button>}
               {isManagerOrAbove && <Button size="sm" variant="outline" onClick={() => onReassign(s)}>Reassign</Button>}
               {isManagerOrAbove && <Button size="sm" variant="outline" onClick={() => onClone(s)}>Clone fresh</Button>}
+              {isManagerOrAbove && <Button size="sm" variant="outline" onClick={() => onRelease(s)}>Return unworked to bank</Button>}
               {isManagerOrAbove && <Button size="sm" variant="outline" className="text-destructive" onClick={() => onDelete(s)}>Delete</Button>}
             </div>
           </div>
@@ -247,7 +256,8 @@ function AddLeadModal({ setId, fieldLabels, onClose, onAdded }: { setId: string;
     })
     const json = await res.json().catch(() => ({}))
     if (res.ok) {
-      if (json.duplicate_warning) toast.warning('Added -- note: this phone number already appears in another set.')
+      if (json.do_not_contact) toast.warning('Added -- but this number is on the do-not-contact list. Please do not call it.')
+      else if (json.duplicate_warning) toast.warning('Added -- note: this phone number already appears in another set.')
       else toast.success('Lead added.')
       onAdded(json.lead)
     } else {
@@ -428,6 +438,8 @@ function LeadDetailModal({ lead, statusOptions, fieldLabels, onClose, onUpdated 
             <Button size="sm" variant="outline" className="col-span-2 w-fit" onClick={() => setEditingContact(true)}>Edit contact details</Button>
           </div>
         )}
+
+        <LeadOutreach leadId={lead.id} name={lead.name} phone={lead.phone} email={lead.email} onStatus={(status) => onUpdated({ status })} />
 
         <div className="flex items-center gap-2">
           <Label className="text-sm whitespace-nowrap">Status</Label>
@@ -861,6 +873,14 @@ function LeadsPageInner() {
     else { const j = await res.json().catch(() => ({})); toast.error(j.error || 'Failed to delete set.') }
   })
 
+  const { run: releaseSet } = useAsyncAction(async (s: LeadSet) => {
+    if (!confirm(`Return the unworked contacts in "${s.name}" to the Lead Bank? Untouched leads leave this Set; worked ones stay here as history.`)) return
+    const res = await apiFetch('/api/lead-bank/release', { method: 'POST', body: JSON.stringify({ set_id: s.id }) })
+    const j = await res.json().catch(() => ({}))
+    if (res.ok) { toast.success(`${j.released} contacts returned to the bank.`); loadSets() }
+    else toast.error(j.error || 'Failed to return contacts.')
+  })
+
   const activeSetId = searchParams.get('set')
   const openLeadId = searchParams.get('open')
   const [leads, setLeads] = useState<Lead[]>([])
@@ -982,6 +1002,12 @@ function LeadsPageInner() {
               <h1 className="text-lg font-semibold">{activeSet.name}</h1>
               <p className="text-sm text-muted-foreground">Assigned to {activeSet.assignee_name || 'unassigned'} · {activeSet.counts.total} contacts</p>
             </div>
+            {activeSet.campaign_id && (activeSet.current_assignee_id === userId || isManagerOrAbove) && (
+              <Button size="sm" variant="outline" onClick={async () => {
+                const r = await drawNext(activeSet.campaign_id!)
+                if (r && r.added > 0) { await loadSets(); await loadLeads() }
+              }}><Download className="h-4 w-4 mr-1" /> Get next batch</Button>
+            )}
           </div>
         )}
 
@@ -1070,7 +1096,9 @@ function LeadsPageInner() {
           <h1 className="text-lg font-semibold flex items-center gap-2"><Users className="h-5 w-5" /> Lead Sets</h1>
           <p className="text-sm text-muted-foreground">Calling lists for sales pitch & follow-up.</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 flex-wrap">
+          {isManagerOrAbove && <Link href="/dashboard/leads/bank"><Button variant="outline"><Database className="mr-2 h-4 w-4" /> Lead Bank</Button></Link>}
+          <Link href="/dashboard/leads/signals"><Button variant="outline"><Radar className="mr-2 h-4 w-4" /> Buying signals</Button></Link>
           {isManagerOrAbove && <Button variant="outline" onClick={() => setShowFromCustomers(true)}><Copy className="mr-2 h-4 w-4" /> From Customers</Button>}
           <Button onClick={() => setShowImport(true)}><Plus className="mr-2 h-4 w-4" /> New Set</Button>
         </div>
@@ -1083,11 +1111,13 @@ function LeadsPageInner() {
         </div>
       )}
 
+      <MyCampaigns onDrawn={loadSets} />
+
       <SetsTable
         sets={sets} loading={loadingSets} onOpen={openSet}
         onAssign={setAssignTarget} onMerge={setMergeTarget}
         onReassign={setReassignTarget} onClone={setCloneTarget}
-        onRename={setRenameTarget} onDelete={deleteSet}
+        onRename={setRenameTarget} onDelete={deleteSet} onRelease={releaseSet}
         isManagerOrAbove={isManagerOrAbove}
       />
 

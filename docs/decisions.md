@@ -1508,3 +1508,26 @@ Windows Update had nothing more for the T450s, but Fn+brightness needs Lenovo's 
   - `internalMonitor` ignores a non-all-in-one desktop's monitor.
   - Camera on a desktop with none found is N/A automatically.
 
+
+## 2026-12-23 — Lead Bank: one deduplicated pool behind the Lead Sets, every fetch human-started
+
+**Owner:** wanted a "scraper" in Leads that finds contactable prospects by locality, type, category, turnover or keyword (including Reddit/Instagram/Facebook/LinkedIn), dumps them into a lead bank with duplicate checks, and hands sets to callers so leads never run out. Phase 1 must be **free** (Claude API is the only spend), and there must be **no cron/scheduled jobs**: everything is triggered by selectors and Fetch buttons.
+- **A bank, not a bigger Lead Set.** `lead_contacts` holds each real number once (`phone_norm` unique; `place_key` for companies with no phone yet). Lead Sets stay the unit of assignment, and every lead now points at its contact (`leads.contact_id`). The old "duplicates only warn" rule for Sets is unchanged; the bank adds "a number is only ever handed to one caller at a time" and "a re-found number is *already in bank*, not new".
+- **Sources chosen by what is legal and free:**
+  - OpenStreetMap, business websites, the MCA and Udyam registers on data.gov.in, customer win-back, and Apify's free credit for Google Maps (refuses on a paid plan, keeps a GST-lookup reserve).
+  - Claude web search, per click with a daily ₹ cap, for hiring companies, startups, associations, expo exhibitors, LinkedIn company pages and buying-signal posts.
+- **Not built, and why:**
+  - **Scraping LinkedIn/Instagram/Facebook/Reddit profiles:** their terms forbid it (hiQ paid LinkedIn $500k; Reddit needs a contract; Meta bans logged-in scraping), and they show no phone numbers anyway. Social media is an **intent-signals inbox** instead: post links, replied to by hand.
+  - **Justdial/IndiaMART listings:** Justdial won Delhi HC relief against copying.
+  - **Exact turnover:** no free source has it; the registers give an estimate (MCA paid-up capital), and callers record the real band.
+- **No schedules.** Rest periods are derived at read time. Stale leads are released when the caller asks for more. Long fetches are stepped by the open page. YouTube's 30-day text rule is applied on read. The purge is an owner button.
+- **Compliance built in (DPDP from May 2027, TRAI TCCCPR 2025):**
+  - Business-first targeting and source URL + date on every contact.
+  - A hashed do-not-contact list checked on every ingest and draw, and erase-on-request.
+  - A per-caller daily cold-call warning; the pitch says who we are and where we found them.
+  - No export of the bank.
+- **Phase 0 findings (2026-12-23):**
+  - OSM around Noida Sec 62 (2.5 km, 3 categories): 44 businesses, 8 with phone, 13 website-only; the website reader found contacts on 5/5.
+  - MCA register: current to Oct 2026, ~30–50 new companies/day each for Delhi and UP, no phone.
+  - Udyam: ~220 new Noida MSMEs on one day, no phone, no size tier.
+  - Apify: FREE plan, $5/month hard limit.

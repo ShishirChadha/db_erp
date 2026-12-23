@@ -65,6 +65,14 @@ export const LEAD_IMPORT_FIELDS: ImportField[] = [
   { key: "external_identifier", label: "Identifier (optional)", aliases: ["identifier", "id", "location", "society", "project", "reference"] },
 ];
 
+// Lead Bank import (mode="bank"): same alias matching, plus a website column;
+// the identifier becomes the caller's note.
+export const BANK_IMPORT_FIELDS: ImportField[] = [
+  ...LEAD_IMPORT_FIELDS.filter((f) => f.key !== "external_identifier"),
+  { key: "website", label: "Website", aliases: ["website", "web", "url", "site", "domain"] },
+  { key: "external_identifier", label: "Note for the caller", aliases: ["note", "notes", "remark", "remarks", "category", "industry", "reference"] },
+];
+
 // A real header row has several distinct, non-blank cells; a stray blank/title
 // row above it (seen on a real import -- a fully blank row before the actual
 // "DATE,CUSTOMER NAME,..." header line) does not. Scanning for this, rather
@@ -109,16 +117,22 @@ export default function BulkImportDialog({
   open,
   onOpenChange,
   endpoint,
-  fields = LEAD_IMPORT_FIELDS,
+  fields: fieldsProp,
   onImported,
+  mode = "set",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   endpoint: string;
   fields?: ImportField[];
   onImported: () => void;
+  /** "bank" = import into the Lead Bank (no Set, no assignee; needs a file). */
+  mode?: "set" | "bank";
 }) {
-  const { isManagerOrAbove } = useRole();
+  const bankMode = mode === "bank";
+  const fields = fieldsProp || (bankMode ? BANK_IMPORT_FIELDS : LEAD_IMPORT_FIELDS);
+  const { isManagerOrAbove: managerRole } = useRole();
+  const isManagerOrAbove = managerRole && !bankMode;
   const [file, setFile] = useState<File | null>(null);
   const [setName, setSetName] = useState("");
   const [description, setDescription] = useState("");
@@ -187,7 +201,7 @@ export default function BulkImportDialog({
 
   const hasRows = rawRows.length > 0;
   const { run: handleUpload, pending: loading } = useAsyncAction(async () => {
-    if (!setName.trim() || (hasRows && requiredFieldMissing)) return;
+    if (!setName.trim() || (hasRows && requiredFieldMissing) || (bankMode && !hasRows)) return;
     const rows = rawRows.map((row) => {
       const mapped: Record<string, string | null> = {};
       for (const f of fields) {
@@ -212,7 +226,9 @@ export default function BulkImportDialog({
     if (!res.ok) {
       toast.error(json.error || "Import failed.");
     } else {
-      if (Array.isArray(json.duplicate_warnings) && json.duplicate_warnings.length > 0) {
+      if (bankMode) {
+        toast.success(`${json.new ?? 0} new in the bank, ${json.already_in_bank ?? 0} already there${json.suppressed ? `, ${json.suppressed} on do-not-contact (skipped)` : ''}${json.invalid ? `, ${json.invalid} without a valid phone/email` : ''}.`);
+      } else if (Array.isArray(json.duplicate_warnings) && json.duplicate_warnings.length > 0) {
         toast.warning(`Imported, but ${json.duplicate_warnings.length} phone number(s) already appear in another set.`);
       } else if (json.row_count === 0) {
         toast.success(`Created "${json.name}" -- empty and ready for its assignee to add leads.`);
@@ -246,12 +262,12 @@ export default function BulkImportDialog({
       */}
       <DialogContent className="w-full max-w-[95vw] sm:max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>New Lead Set</DialogTitle>
+          <DialogTitle>{bankMode ? "Import into the Lead Bank" : "New Lead Set"}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
           <div>
-            <Label>Set name</Label>
-            <Input value={setName} onChange={(e) => setSetName(e.target.value)} placeholder="e.g. Golden Data, Noida Data" className="mt-1" />
+            <Label>{bankMode ? "Name this import (for the history)" : "Set name"}</Label>
+            <Input value={setName} onChange={(e) => setSetName(e.target.value)} placeholder={bankMode ? "e.g. IT expo visitors Dec 2026" : "e.g. Golden Data, Noida Data"} className="mt-1" />
           </div>
           <div>
             <Label>Description (optional)</Label>
@@ -272,10 +288,13 @@ export default function BulkImportDialog({
 
           <div className="space-y-2">
             <div>
-              <Label>Upload CSV file (optional)</Label>
+              <Label>{bankMode ? "Upload CSV file" : "Upload CSV file (optional)"}</Label>
               <input type="file" accept=".csv" onChange={handleFileChange} className="mt-1 block text-sm" />
             </div>
-            {!hasRows && (
+            {!hasRows && bankMode && (
+              <p className="text-xs text-muted-foreground">Every row goes through the bank&apos;s duplicate and do-not-contact checks. Hand the new contacts out through a campaign.</p>
+            )}
+            {!hasRows && !bankMode && (
               <p className="text-xs text-muted-foreground">
                 No file? Leave this blank and just name the Set below -- it's created empty, and whoever it's
                 assigned to can add their own leads one at a time from inside it.
@@ -283,7 +302,7 @@ export default function BulkImportDialog({
             )}
           </div>
 
-          <div className="space-y-2 border rounded-md p-3">
+          {!bankMode && <div className="space-y-2 border rounded-md p-3">
             <p className="text-sm font-medium">Customize column labels (optional)</p>
             <p className="text-xs text-muted-foreground">
               Rename a column for what this particular list actually needs (e.g. "Flat No." instead of
@@ -302,7 +321,7 @@ export default function BulkImportDialog({
                 </div>
               ))}
             </div>
-          </div>
+          </div>}
 
           {headers.length > 0 && (
             <div className="space-y-3 border rounded-md p-3">
@@ -353,8 +372,8 @@ export default function BulkImportDialog({
 
           <div className="flex justify-end space-x-2">
             <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-            <Button onClick={() => handleUpload()} disabled={!setName.trim() || (hasRows && requiredFieldMissing)} loading={loading}>
-              <Upload className="mr-2 h-4 w-4" /> {hasRows ? `Import (${rawRows.length})` : "Create empty Set"}
+            <Button onClick={() => handleUpload()} disabled={!setName.trim() || (hasRows && requiredFieldMissing) || (bankMode && !hasRows)} loading={loading}>
+              <Upload className="mr-2 h-4 w-4" /> {hasRows ? `Import (${rawRows.length})` : bankMode ? "Import" : "Create empty Set"}
             </Button>
           </div>
         </div>

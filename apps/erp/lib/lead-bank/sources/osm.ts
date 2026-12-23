@@ -1,0 +1,80 @@
+// OpenStreetMap businesses around a locality, via the public Overpass API
+// (free, open data; used inside the ERP only). Locality coordinates come once
+// from Nominatim and are saved on lead_localities.
+
+import { guardedFetch } from '@/lib/net-guard'
+import { supabaseAdmin } from '@/lib/supabase/service'
+import type { CategoryRow, IngestRow, LocalityRow } from '../server'
+import { pincodeIn } from '../server'
+
+const OVERPASS = 'https://overpass-api.de/api/interpreter'
+const NOMINATIM = 'https://nominatim.openstreetmap.org/search'
+
+export async function ensureCoordinates(loc: LocalityRow): Promise<LocalityRow> {
+  if (loc.lat != null && loc.lng != null) return loc
+  const q = [loc.name, loc.city, loc.state, 'India'].filter(Boolean).join(', ')
+  const res = await guardedFetch(`${NOMINATIM}?format=json&limit=1&countrycodes=in&q=${encodeURIComponent(q)}`, { timeoutMs: 15000, maxBytes: 200_000 })
+  if (res.status !== 200) throw new Error(`Could not find "${q}" on the map (HTTP ${res.status}).`)
+  const hit = (JSON.parse(res.body) as { lat: string; lon: string }[])[0]
+  if (!hit) throw new Error(`Could not find "${q}" on the map. Set its latitude/longitude in Localities.`)
+  const lat = Number(hit.lat)
+  const lng = Number(hit.lon)
+  await supabaseAdmin.from('lead_localities').update({ lat, lng }).eq('id', loc.id)
+  return { ...loc, lat, lng }
+}
+
+function overpassQuery(loc: LocalityRow, categories: CategoryRow[]): string {
+  const around = `(around:${Math.min(Math.max(loc.radius_m || 2500, 300), 6000)},${loc.lat},${loc.lng})`
+  const parts: string[] = []
+  for (const c of categories) for (const [k, v] of c.osm_tags || []) {
+    const key = String(k).replace(/"/g, '')
+    const val = String(v).replace(/"/g, '')
+    parts.push(`nwr["${key}"~"${val}"]["name"]${around};`)
+  }
+  return `[out:json][timeout:50];(${parts.join('')});out tags center;`
+}
+
+function categoryFor(tags: Record<string, string>, categories: CategoryRow[]): CategoryRow | null {
+  for (const c of categories) for (const [k, v] of c.osm_tags || []) {
+    if (tags[k] != null) { try { if (new RegExp(v).test(tags[k])) return c } catch { /* bad regex in a category: skip */ } }
+  }
+  return null
+}
+
+function firstPhone(tags: Record<string, string>): string | null {
+  const raw = tags.phone || tags['contact:phone'] || tags['contact:mobile'] || tags.mobile || ''
+  return raw.split(/[;,/]/)[0]?.trim() || null
+}
+
+export async function fetchOsmLocality(loc: LocalityRow, categories: CategoryRow[]): Promise<IngestRow[]> {
+  const located = await ensureCoordinates(loc)
+  const res = await guardedFetch(`${OVERPASS}?data=${encodeURIComponent(overpassQuery(located, categories))}`, { timeoutMs: 55000, maxBytes: 8_000_000 })
+  if (res.status === 429 || res.status === 504) throw new Error('OpenStreetMap is busy right now. Wait a minute and press Continue.')
+  if (res.status !== 200) throw new Error(`OpenStreetMap answered HTTP ${res.status}.`)
+  const els = (JSON.parse(res.body).elements || []) as { type: string; id: number; lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string> }[]
+  const rows: IngestRow[] = []
+  for (const e of els) {
+    const t = e.tags || {}
+    if (!t.name) continue
+    const cat = categoryFor(t, categories)
+    const address = [t['addr:housenumber'], t['addr:street'], t['addr:suburb'] || t['addr:neighbourhood'], t['addr:city']].filter(Boolean).join(', ') || null
+    rows.push({
+      name: t.name,
+      phone: firstPhone(t),
+      email: (t.email || t['contact:email'] || '').split(';')[0] || null,
+      website: t.website || t['contact:website'] || t.url || null,
+      address,
+      pincode: t['addr:postcode'] || pincodeIn(address),
+      city: t['addr:city'] || located.city,
+      locality_id: located.id,
+      category_id: cat?.id || null,
+      party_type: 'business',
+      place_key: `osm:${e.type}/${e.id}`,
+      lat: e.lat ?? e.center?.lat ?? null,
+      lng: e.lon ?? e.center?.lon ?? null,
+      url: `https://www.openstreetmap.org/${e.type}/${e.id}`,
+      raw: { tags: Object.fromEntries(Object.entries(t).filter(([k]) => /^(office|amenity|shop|healthcare|tourism|craft|operator|opening_hours)$/.test(k))) },
+    })
+  }
+  return rows
+}

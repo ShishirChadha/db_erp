@@ -5,10 +5,11 @@ import { parsePagination } from '@/lib/pagination'
 import { withRetry } from '@/lib/db-retry'
 import { logAuditEvent } from '@/lib/audit-log'
 import { DEFAULT_LEAD_STATUS, getLeadSetOrNull, isCurrentHolderOrManager, findDuplicatePhones } from '@/lib/leads'
+import { linkLeadsToBank } from '@/lib/lead-bank/server'
 
 const SELECT = `
   id, set_id, name, phone, email, address, external_identifier, status,
-  converted_customer_id, converted_at, activity_id, created_at, updated_at
+  converted_customer_id, converted_at, activity_id, contact_id, created_at, updated_at
 `
 
 const FOLLOWUP_FILTERS = ['overdue', 'due_today', 'upcoming', 'any', 'none'] as const
@@ -162,6 +163,10 @@ export async function POST(req: NextRequest) {
     .single()
   if (error || !lead) return NextResponse.json({ error: error?.message || 'Failed to add lead.' }, { status: 500 })
 
+  // Lead Bank: the number joins the bank and this Set holds it.
+  let bank = { suppressed: 0, already_in_bank: 0, with_other_caller: 0 }
+  try { bank = await linkLeadsToBank(set_id, [lead], 'manual') } catch (e) { console.error('linkLeadsToBank failed', e) }
+
   await logAuditEvent({
     actor: { id: sessionUser.id, email: sessionUser.email, role: sessionUser.role },
     actionType: 'create', module: 'leads', tableName: 'leads', recordId: lead.id, recordLabel: lead.name,
@@ -169,7 +174,7 @@ export async function POST(req: NextRequest) {
   })
 
   return NextResponse.json(
-    { success: true, lead: { ...lead, follow_up_date: null, last_note: null, last_note_at: null }, duplicate_warning: duplicateWarning },
+    { success: true, lead: { ...lead, follow_up_date: null, last_note: null, last_note_at: null }, duplicate_warning: duplicateWarning, do_not_contact: bank.suppressed > 0 },
     { status: 201 }
   )
 }

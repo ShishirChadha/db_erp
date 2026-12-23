@@ -11,7 +11,7 @@ sources:
   - apps/erp/app/dashboard/leads/**
   - apps/erp/lib/leads.ts
   - apps/erp/components/BulkImportDialog.tsx
-updated: 2026-11-24
+updated: 2026-12-23
 ---
 
 ## What this covers
@@ -21,6 +21,30 @@ free-text identifier — organized into named batches ("**Lead Sets**", e.g. "Go
 Data", "Noida Data") that the owner hands to one staff member at a time to call and
 pitch. Covers importing, assigning, following up, and converting a lead into a real
 `customers` record once they buy.
+
+## Lead Bank behind the Sets (2026-12-23)
+
+Every number in a Set is now also a contact in the **Lead Bank**
+(`lead_contacts`, see **lead-bank**), linked by `leads.contact_id`. The bank is
+where "one number lives once" is enforced; the Sets stay the unit of
+assignment exactly as below. What changed here:
+
+- Uploading a Set, adding a lead or correcting its phone links the lead to its
+  bank contact (`linkLeadsToBank()`), and the Set then holds that contact so no
+  campaign hands it to someone else. The import still never blocks on a
+  duplicate, and **Add Lead** warns when the number is on the do-not-contact list.
+- `findDuplicatePhones()` matches on the normalised number, so "+91 98111
+  22334" and "098111-22334" are the same person. Duplicates in the Set being
+  imported are no longer reported against itself.
+- New `source_type` `'bank'`: a caller's running Set for a campaign
+  (`lead_sets.campaign_id`), topped up by **Get next batch**, or their
+  "Signal leads" Set.
+- The lead detail view gains Call / WhatsApp / Email buttons with the pitch
+  templates, **one-tap outcomes** (`lead_touches`, which also move the lead's
+  status) and "where we found them".
+- Managers get **Return unworked to bank** on any Set: untouched leads leave
+  the Set, while worked ones stay as history and their numbers go back to the
+  bank.
 
 ## Why this isn't just a `customers` row
 
@@ -189,8 +213,8 @@ real-world header quirks — "Hone" for Phone, "Email Id" for Email — rather t
 exact-match lookup), always shows an editable mapping + preview before import, and
 POSTs the mapped rows to `POST /api/lead-sets`.
 
-Duplicate phone numbers across *different* Sets are expected and only ever **warn**,
-never block — unlike `customers_active_phone_gst_unique`, a lead is "this phone as it
+Duplicate phone numbers across *different* Sets are expected and only ever **warn**
+(matched on the normalised number since 2026-12-23), never block — unlike `customers_active_phone_gst_unique`, a lead is "this phone as it
 appeared in this particular list," and the same person can legitimately show up in
 both "Golden Data" and "Google Data".
 
@@ -288,6 +312,7 @@ already provides once a follow-up date is set.
 
 ## Related
 
+**lead-bank** (where numbers come from, campaigns, outcomes, do-not-contact),
 **activities-notifications** (the lazily-created task per lead, its comments, and the
 due-date reminder cron this module rides on with zero new code), **customers-vendors**
 (conversion target, and the dedupe rule reused), **roles-permissions** (the `leads`

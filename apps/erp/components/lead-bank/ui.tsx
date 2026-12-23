@@ -1,0 +1,80 @@
+'use client'
+
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { apiFetch } from '@/lib/api-client'
+import { cn } from '@/lib/utils'
+
+export interface Locality { id: string; name: string; city: string | null; state: string | null; pincodes: string[]; lat: number | null; lng: number | null; radius_m: number; active: boolean; last_fetched: Record<string, string> }
+export interface Category { id: string; key: string; name: string; osm_tags: [string, string][]; nic_prefixes: string[]; search_terms: string[]; weight: number; active: boolean; last_fetched: Record<string, string> }
+
+export function useGrid() {
+  const [localities, setLocalities] = useState<Locality[]>([])
+  const [categories, setCategories] = useState<Category[]>([])
+  const [loaded, setLoaded] = useState(false)
+  const reload = useCallback(async () => {
+    const res = await apiFetch('/api/lead-bank/grid')
+    if (res.ok) {
+      const d = await res.json()
+      setLocalities(d.localities || [])
+      setCategories(d.categories || [])
+    }
+    setLoaded(true)
+  }, [])
+  useEffect(() => { reload() }, [reload])
+  return { localities, categories, loaded, reload }
+}
+
+/** Wrapping tick-chips (no sideways scrolling). */
+export function ChipPicker<T extends { id: string }>({ items, value, onChange, label, max, render }: {
+  items: T[]; value: string[]; onChange: (v: string[]) => void; label: (t: T) => ReactNode; max?: number; render?: (t: T) => ReactNode
+}) {
+  const toggle = (id: string) => {
+    if (value.includes(id)) onChange(value.filter((v) => v !== id))
+    else if (!max || value.length < max) onChange([...value, id])
+  }
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {items.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          onClick={() => toggle(t.id)}
+          className={cn('rounded-full border px-2.5 py-1 text-xs transition-colors', value.includes(t.id) ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted')}
+        >
+          {label(t)}{render?.(t)}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="space-y-1">
+      <div className="text-xs font-medium">{label}</div>
+      {children}
+      {hint && <div className="text-xs text-muted-foreground">{hint}</div>}
+    </div>
+  )
+}
+
+export function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: ReactNode }) {
+  return (
+    <div className="rounded-md border p-3">
+      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className="text-xl font-semibold tabular-nums">{value}</div>
+      {hint && <div className="text-xs text-muted-foreground">{hint}</div>}
+    </div>
+  )
+}
+
+export function ago(iso: string | null | undefined): string {
+  if (!iso) return 'never'
+  const d = (Date.now() - new Date(iso).getTime()) / 86400_000
+  if (d < 1) return 'today'
+  if (d < 2) return 'yesterday'
+  if (d < 60) return `${Math.floor(d)} days ago`
+  return new Date(iso).toLocaleDateString()
+}
+
+export const inr = (n: number) => `₹${(Math.round(n * 100) / 100).toLocaleString('en-IN')}`

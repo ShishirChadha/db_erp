@@ -1,8 +1,9 @@
 import { supabaseAdmin } from './supabase/service'
 import type { SessionUser } from './auth/session'
 import { isManagerOrAbove } from './auth/session'
+import { normalizeIndianPhone } from '@db/shared'
 
-export const LEAD_SET_SOURCE_TYPES = ['upload', 'manual', 'scrape', 'customers_snapshot'] as const
+export const LEAD_SET_SOURCE_TYPES = ['upload', 'manual', 'scrape', 'customers_snapshot', 'bank'] as const
 export const LEAD_SET_STATUSES = ['active', 'archived'] as const
 export const LEAD_STATUS_CATEGORY = 'lead_status'
 export const DEFAULT_LEAD_STATUS = 'New'
@@ -71,22 +72,42 @@ export async function getLeadSetOrNull(setId: string): Promise<LeadSetRow & { na
 
 // Non-blocking cross-Set duplicate-phone lookup -- the same real person can
 // legitimately appear in more than one Lead Set, so this only ever warns.
+// Matches on the normalised number (lead_contacts.phone_norm, the Lead Bank's
+// one-number-once key), so "+91 98111 22334" and "098111-22334" are the same
+// person; plain exact-text matches still count for leads with no bank link.
+// The returned map is keyed by the phone exactly as the caller passed it (trimmed).
 export async function findDuplicatePhones(phones: string[]): Promise<Map<string, { lead_id: string; set_id: string; set_name: string }[]>> {
   const trimmed = [...new Set(phones.map((p) => p?.trim()).filter(Boolean))]
   const result = new Map<string, { lead_id: string; set_id: string; set_name: string }[]>()
   if (trimmed.length === 0) return result
 
-  const { data } = await supabaseAdmin
-    .from('leads')
-    .select('id, phone, set_id, lead_sets ( name )')
-    .eq('is_deleted', false)
-    .in('phone', trimmed)
+  const normOf = new Map(trimmed.map((p) => [p, normalizeIndianPhone(p)]))
+  const norms = [...new Set([...normOf.values()].filter(Boolean))] as string[]
+  const byNorm = new Map<string, { lead_id: string; set_id: string; set_name: string }[]>()
+  if (norms.length) {
+    const { data: contacts } = await supabaseAdmin.from('lead_contacts').select('id, phone_norm').in('phone_norm', norms)
+    const normByContact = new Map((contacts || []).map((c) => [c.id, c.phone_norm as string]))
+    if (normByContact.size) {
+      const { data } = await supabaseAdmin.from('leads').select('id, contact_id, set_id, lead_sets ( name )').eq('is_deleted', false).in('contact_id', [...normByContact.keys()])
+      for (const row of data || []) {
+        const n = normByContact.get((row as any).contact_id)!
+        const list = byNorm.get(n) || []
+        list.push({ lead_id: (row as any).id, set_id: (row as any).set_id, set_name: (row as any).lead_sets?.name || 'Unknown set' })
+        byNorm.set(n, list)
+      }
+    }
+  }
+  const { data: exact } = await supabaseAdmin.from('leads').select('id, phone, set_id, lead_sets ( name )').eq('is_deleted', false).in('phone', trimmed)
 
-  for (const row of data || []) {
-    const key = (row as any).phone
-    const list = result.get(key) || []
-    list.push({ lead_id: (row as any).id, set_id: (row as any).set_id, set_name: (row as any).lead_sets?.name || 'Unknown set' })
-    result.set(key, list)
+  for (const p of trimmed) {
+    const seen = new Set<string>()
+    const list: { lead_id: string; set_id: string; set_name: string }[] = []
+    for (const hit of [...(byNorm.get(normOf.get(p) || '') || []), ...(exact || []).filter((r: any) => r.phone === p).map((r: any) => ({ lead_id: r.id, set_id: r.set_id, set_name: r.lead_sets?.name || 'Unknown set' }))]) {
+      if (seen.has(hit.lead_id)) continue
+      seen.add(hit.lead_id)
+      list.push(hit)
+    }
+    if (list.length) result.set(p, list)
   }
   return result
 }

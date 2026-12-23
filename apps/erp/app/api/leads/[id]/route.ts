@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase/service'
 import { getSessionUser, hasPageAccess, isManagerOrAbove } from '@/lib/auth/session'
 import { logAuditEvent } from '@/lib/audit-log'
 import { getLeadSetOrNull, isCurrentHolderOrManager, findDuplicatePhones } from '@/lib/leads'
+import { linkLeadsToBank } from '@/lib/lead-bank/server'
 
 async function loadLeadWithSet(id: string) {
   const { data: lead } = await supabaseAdmin
@@ -47,6 +48,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   const { error } = await supabaseAdmin.from('leads').update(updates).eq('id', id)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+
+  // A corrected phone number points the lead at that number's bank contact.
+  if (updates.phone && updates.phone !== found.lead.phone) {
+    const { data: fresh } = await supabaseAdmin.from('leads').select('id, name, phone, email, address').eq('id', id).maybeSingle()
+    if (fresh) { try { await linkLeadsToBank(found.set.id, [fresh], 'manual') } catch (e) { console.error('linkLeadsToBank failed', e) } }
+  }
 
   await logAuditEvent({
     actor: { id: sessionUser.id, email: sessionUser.email, role: sessionUser.role },
