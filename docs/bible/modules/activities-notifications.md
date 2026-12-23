@@ -9,7 +9,7 @@ sources:
   - apps/erp/app/api/activities/**
   - apps/erp/lib/notifications.ts
   - apps/erp/lib/activities.ts
-updated: 2026-10-03
+updated: 2026-12-23
 ---
 
 ## `activities` is the single reusable task/collaboration model
@@ -76,6 +76,17 @@ Two attendance-specific notes:
 Separately, `components/ActivityList.tsx` had been missing `rental_agreement` from its
 local `RelatedType` union since the Rentals module shipped, so rental-linked tasks
 rendered with no label. Fixed in the same pass. See **attendance**.
+
+## Lead Bank buying signals (2026-12-23)
+
+`related_type` accepts **`'lead_signal'`**. Assigning a buying signal (a public
+post where someone asks for a laptop, see **lead-bank**) creates one ordinary
+`activities` row with an `activity_assignees` row and a `task_assigned`
+notification, so the reply shows up in the assignee's Activity Hub like any
+other task. Marking the signal Replied moves the task to in progress, and
+Converted or Ignored closes it. `components/ActivityList.tsx` labels it
+"Buying signal" and links to `/dashboard/leads/signals`. There is no per-module
+task table and no new notification type.
 
 ## Related
 

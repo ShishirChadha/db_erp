@@ -21,7 +21,7 @@ sources:
   - apps/erp/app/api/asset-ledger/[id]/reassign-sku/route.ts
   - apps/erp/app/api/stock-intake/[id]/route.ts
   - supabase/migrations/20261111_rls_lockdown.sql
-updated: 2026-12-02
+updated: 2026-12-23
 ---
 
 ## The three roles
@@ -340,3 +340,18 @@ enough" rule above — deciding who gets a copy of a batch of contact data, and
 what gets folded back into the original, is the specific lever the owner
 asked for control over. See **leads** for the master/working-copy model and
 the assign-vs-reassign-vs-clone distinctions.
+
+## Lead Bank (2026-12-23)
+
+The bank behind the Lead Sets (`/dashboard/leads/bank`, see **lead-bank**)
+reuses the `leads` page key; there is no new key.
+- **Manager or owner** (`requireBankManager`, `apps/erp/lib/lead-bank/auth.ts`):
+  every `/api/lead-bank/*` admin route, which covers fetch, contacts, campaigns,
+  import, release, localities and categories, and the do-not-contact list.
+- **Owner only** (`requireBankOwner`): Settings, which holds the Claude ₹ cap
+  and the Apify limits, plus the purge and removing a do-not-contact entry.
+- **Employees** only "Get next batch" from campaigns they are members of, and
+  only once 80% of what they hold from it is worked. They log outcomes on
+  leads in Sets they hold (`isCurrentHolderOrManager()`, as for remarks). They
+  can add a post link to Buying signals and see the signals assigned to them.
+- Nobody can export the bank.

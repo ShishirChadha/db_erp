@@ -18,7 +18,7 @@ sources:
   - apps/erp/app/api/activities/[id]/comments/[commentId]/route.ts
   - apps/erp/app/api/activities/[id]/comments/[commentId]/reactions/route.ts
   - apps/erp/app/api/activities/assignable-users/route.ts
-updated: 2026-09-16
+updated: 2026-12-23
 ---
 
 ## What this is
@@ -55,7 +55,7 @@ personal — only its creator and the owner see it.
 5. Add tags (free text, autocompletes from existing tags) and optionally
    link the task to a business record (`related_type`/`related_id` — e.g.
    a specific customer, sale, PO, asset, repair job, invoice, vendor,
-   recurring expense, or marketing asset).
+   recurring expense, marketing asset, or a Lead Bank buying signal).
 6. Save. Every assignee gets a `task_assigned` notification and every
    watcher a `task_watched` notification, each linking straight into the
    task (`/dashboard/activities?open=<id>`).
