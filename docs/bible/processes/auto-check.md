@@ -553,7 +553,9 @@ drive" in the pen drive chapter.
 
 Storage drivers placed in the pen drive's `db\drivers` (Intel RST/VMD, RAID)
 are also added to the Windows it installs (2026-12-24). Without them, a machine
-whose disk needed one would crash at its first start.
+whose disk needed one would crash at its first start. A Dell Precision whose
+NVMe sits behind Intel VMD needs VMD turned off in the BIOS instead (see the
+pen drive chapter).
 **Check again** tries again if it didn't finish. Mark it **N/A** when a laptop
 is sold without Microsoft 365.
 On Save, the cleanup also removes Windows' saved setup answers and automatic

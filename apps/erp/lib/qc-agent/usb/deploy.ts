@@ -85,7 +85,9 @@ for /f "tokens=2,4,5" %%a in ('diskpart /s "%TEMP%\dl.txt" ^| find "  Disk "') d
 if !NDISK! EQU 0 (
   echo.
   echo   No internal disk found.
-  echo   Newer Intel laptops, Dell Precision workstations: in the BIOS set storage / SATA Operation to AHCI ^(not RAID / RST / VMD^),
+  echo   Newer Intel laptops: in the BIOS set storage to AHCI ^(not RAID / RST / VMD^).
+echo   Dell Precision: System Configuration - SATA Operation = AHCI, and Intel VMD Technology OFF
+echo   ^(an NVMe in a front bay is hidden behind VMD^),
   echo   or put the Intel RST driver ^(.inf files^) in db\drivers on the pen drive.
   echo.
   set "A="

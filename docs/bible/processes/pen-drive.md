@@ -219,7 +219,11 @@ would be saved nowhere.
 - **No internal disk found:** set storage to AHCI in the BIOS, or put the Intel
   RST/VMD driver files in `db\drivers` on the pen drive. On Dell Precision
   workstations (e.g. a 7920) this is **System Configuration → SATA Operation →
-  AHCI**, with **Boot List Option → UEFI**. The drivers in `db\drivers` are
+  AHCI**, plus **System Configuration → Intel VMD Technology → off** (untick
+  every VMD box), with **Boot List Option → UEFI**. A 7920's NVMe in a front
+  bay (BIOS: "Mini-SAS PCIe SSD-0") sits behind Intel VMD when the machine was
+  set up for RAID. With VMD on, Windows' own NVMe driver can't see the disk
+  (2026-12-24). The drivers in `db\drivers` are
   also added to the installed Windows (2026-12-24). Before that, a disk seen only
   through them installed fine and then crashed at the first start with
   INACCESSIBLE_BOOT_DEVICE.
