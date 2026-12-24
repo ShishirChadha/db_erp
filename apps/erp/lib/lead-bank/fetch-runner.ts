@@ -150,7 +150,13 @@ async function step(f: FetchRow, cfg: LeadBankConfig): Promise<StepOut> {
         if (st.status === 'RUNNING' || st.status === 'READY') return { cursor, done: false, message: `Google Maps search for ${pending.name} is still running on Apify…` }
         pending.ingested = true
         pending.status = st.status
-        if (st.status !== 'SUCCEEDED') return { cursor, done: cursor.i >= pickedLocalities.length, message: `Apify run for ${pending.name} ended as ${st.status}.` }
+        if (st.status !== 'SUCCEEDED') {
+          const why = `Google Maps search for ${pending.name} ${st.status === 'FAILED' ? 'failed' : `ended as ${st.status}`} on Apify${st.statusMessage ? `: ${st.statusMessage}` : '.'}`
+          // Nothing came back from any area: a failed fetch, not a "done" with 0.
+          const last = cursor.i >= pickedLocalities.length
+          if (last && !cursor.runs.some((r: any) => r.status === 'SUCCEEDED')) throw new Error(why)
+          return { cursor, done: last && cursor.enrich.length === 0, message: why }
+        }
         const loc = localities.find((l) => l.id === pending.locality_id)!
         const rows = await datasetRows(pending.dataset_id, loc, categories)
         const res = await ingestContacts(rows, 'gmaps', f.id)

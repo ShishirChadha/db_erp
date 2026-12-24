@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { StatusBadge } from '@/components/StatusBadge'
-import { Loader2, Play, Square, RotateCw, Info } from 'lucide-react'
+import { Loader2, Play, Square, RotateCw, Info, CheckCircle2, XCircle, PauseCircle } from 'lucide-react'
 import { SimpleModal } from '@/components/SimpleModal'
 import { SOURCE_INFO } from '@/lib/lead-bank/source-info'
 import { toast } from 'sonner'
@@ -75,6 +75,9 @@ export function BankFetch({ grid, preset, onChanged }: {
   const stopRef = useRef(false)
   const [looping, setLooping] = useState(false)
   const [showInfo, setShowInfo] = useState(false)
+  const [starting, setStarting] = useState(false)
+  const [startedAt, setStartedAt] = useState<number | null>(null)
+  const resultRef = useRef<HTMLDivElement>(null)
   const [allInfo, setAllInfo] = useState(false)
 
   useEffect(() => {
@@ -107,6 +110,10 @@ export function BankFetch({ grid, preset, onChanged }: {
       if (current.status === 'running' && /still running on Apify/.test(current.message || '')) await new Promise((r) => setTimeout(r, 8000))
     }
     setLooping(false)
+    // Say how it ended, so nobody has to read the cards to know.
+    if (current.status === 'done') toast.success(`Fetch finished: ${current.new_count} new, ${current.already_in_bank} already in bank.`)
+    else if (current.status === 'failed') toast.error(`Fetch failed: ${current.error || current.message || 'unknown error'}`)
+    else if (current.status === 'running' && !stopRef.current) toast.message('Fetch paused. Press Continue under "Unfinished fetches" to carry on.')
     loadHistory()
     onChanged?.()
   }, [loadHistory, onChanged])
@@ -119,9 +126,13 @@ export function BankFetch({ grid, preset, onChanged }: {
     if (spec.needs === 'dates') { params.date_from = dateFrom; params.date_to = dateTo; if (source === 'mca') params.states = states; else params.districts = districts }
     if (spec.needs === 'months') { params.months_from = Number(monthsFrom); params.months_to = Number(monthsTo) }
     if (source === 'website' || source === 'claude_enrich') params.limit = Number(limit)
-    const res = await apiFetch('/api/lead-bank/fetch', { method: 'POST', body: JSON.stringify({ source, params }) })
-    const json = await res.json().catch(() => ({}))
-    if (!res.ok) { toast.error(json.error || 'Could not start.'); return }
+    setStarting(true)
+    setStartedAt(Date.now())
+    const res = await apiFetch('/api/lead-bank/fetch', { method: 'POST', body: JSON.stringify({ source, params }) }).catch(() => null)
+    const json = res ? await res.json().catch(() => ({})) : {}
+    setStarting(false)
+    if (!res?.ok) { toast.error(json.error || 'Could not start the fetch.'); return }
+    setTimeout(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50)
     loop(json)
   }
 
@@ -230,17 +241,16 @@ export function BankFetch({ grid, preset, onChanged }: {
         )}
 
         <div className="flex gap-2">
-          <Button onClick={start} disabled={looping}><Play className="h-4 w-4 mr-1" />Fetch</Button>
+          <Button onClick={start} disabled={looping || starting}>
+            {starting || looping ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Play className="h-4 w-4 mr-1" />}
+            {starting ? 'Starting…' : looping ? 'Fetching…' : 'Fetch'}
+          </Button>
           {looping && <Button variant="outline" onClick={stop}><Square className="h-4 w-4 mr-1" />Stop</Button>}
         </div>
-      </div>
-
-      {active && (
-        <div className="space-y-1">
-          <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground flex items-center gap-2">This fetch {looping && <Loader2 className="h-3 w-3 animate-spin" />}</div>
-          <FetchCard run={active} />
+        <div ref={resultRef}>
+          {(starting || active) && <FetchProgress run={starting ? null : active} looping={looping} startedAt={startedAt} />}
         </div>
-      )}
+      </div>
 
       {running.length > 0 && (
         <div className="space-y-2">
@@ -282,6 +292,54 @@ function SourceInfoCard({ k }: { k: FetchSourceKey }) {
         ))}
       </dl>
       {i.note && <p className="text-xs text-muted-foreground">{i.note}</p>}
+    </div>
+  )
+}
+
+/** The big "is it working?" box under the Fetch button. */
+function FetchProgress({ run, looping, startedAt }: { run: FetchRun | null; looping: boolean; startedAt: number | null }) {
+  const [now, setNow] = useState(() => Date.now())
+  const live = !run || (run.status === 'running' && looping)
+  useEffect(() => {
+    if (!live) return
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [live])
+  const from = run?.started_at ? Date.parse(run.started_at) : startedAt
+  const secs = from ? Math.max(0, Math.round(((live ? now : Date.parse(run?.finished_at || '') || now) - from) / 1000)) : 0
+  const elapsed = secs >= 60 ? `${Math.floor(secs / 60)} min ${secs % 60} s` : `${secs} s`
+  const status = run?.status || 'running'
+  const tone = {
+    running: 'border-blue-300 bg-blue-50 text-blue-950 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-100',
+    done: 'border-green-300 bg-green-50 text-green-950 dark:border-green-800 dark:bg-green-950/40 dark:text-green-100',
+    failed: 'border-red-300 bg-red-50 text-red-950 dark:border-red-800 dark:bg-red-950/40 dark:text-red-100',
+    stopped: 'border-muted bg-muted/40',
+  }[status]
+  const title = !run ? 'Starting the fetch…'
+    : status === 'done' ? 'Fetch finished'
+    : status === 'failed' ? 'Fetch failed'
+    : status === 'stopped' ? 'Fetch stopped'
+    : looping ? 'Fetching… keep this page open' : 'Fetch paused'
+  const apifyWait = run?.status === 'running' && /Apify/.test(run.message || '')
+  return (
+    <div className={`rounded-md border p-3 space-y-1.5 ${tone}`} role="status" aria-live="polite">
+      <div className="flex items-center gap-2 font-medium">
+        {status === 'done' ? <CheckCircle2 className="h-4 w-4" /> : status === 'failed' ? <XCircle className="h-4 w-4" /> : status === 'stopped' || !looping && run ? <PauseCircle className="h-4 w-4" /> : <Loader2 className="h-4 w-4 animate-spin" />}
+        <span>{title}</span>
+        {from && <span className="ml-auto text-xs font-normal tabular-nums opacity-75">{elapsed}</span>}
+      </div>
+      {run && (
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm tabular-nums">
+          <span><b>{run.new_count}</b> new</span>
+          <span>{run.already_in_bank} already in bank</span>
+          {run.existing_customer > 0 && <span>{run.existing_customer} existing customers</span>}
+          {run.suppressed > 0 && <span>{run.suppressed} on do-not-contact</span>}
+        </div>
+      )}
+      {run?.status === 'failed' && <div className="text-sm">{run.error || run.message}</div>}
+      {run && run.status !== 'failed' && run.message && <div className="text-xs opacity-80">Now: {run.message}</div>}
+      {apifyWait && <div className="text-xs opacity-80">Google Maps runs on Apify&apos;s servers and usually takes 1–3 minutes. You can leave; it carries on there, and &quot;Continue&quot; under Unfinished fetches collects the results later.</div>}
+      {run?.status === 'done' && run.new_count > 0 && <div className="text-xs opacity-80">The new contacts are in Contacts, and campaigns can hand them out now.</div>}
     </div>
   )
 }

@@ -8,18 +8,32 @@
 // own terms don't allow; that risk sits with the actor's maker, and this is
 // business contact data that the businesses publish themselves.
 
-import { ApifyClient } from 'apify-client'
 import type { CategoryRow, IngestRow, LeadBankConfig, LocalityRow } from '../server'
 import { pincodeIn } from '../server'
+import { ensureCoordinates } from './osm'
 
 /** compass/crawler-google-places charges about $0.004 per place plus a small start fee. */
 const USD_PER_PLACE = 0.0045
 const USD_PER_RUN = 0.01
 
-function client(): ApifyClient {
+// Apify's REST API directly: the apify-client package can't be bundled by
+// Turbopack ("Cannot find module as expression is too dynamic", 2026-12-24).
+async function apify<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
   const token = process.env.APIFY_API_TOKEN
   if (!token) throw new Error('Apify is not set up on this server (APIFY_API_TOKEN).')
-  return new ApifyClient({ token })
+  const res = await fetch(`https://api.apify.com/v2${path}`, {
+    method: init?.method || 'GET',
+    headers: { Authorization: `Bearer ${token}`, ...(init?.body ? { 'Content-Type': 'application/json' } : {}) },
+    body: init?.body ? JSON.stringify(init.body) : undefined,
+    signal: AbortSignal.timeout(30000),
+  })
+  const text = await res.text()
+  if (!res.ok) {
+    let msg = text.slice(0, 200)
+    try { msg = JSON.parse(text)?.error?.message || msg } catch { /* not JSON */ }
+    throw new Error(`Apify answered HTTP ${res.status}: ${msg}`)
+  }
+  return JSON.parse(text) as T
 }
 
 export async function apifyUsage(): Promise<{ plan: string; usedUsd: number; limitUsd: number }> {
@@ -43,15 +57,19 @@ export async function startMapsRun(cfg: LeadBankConfig, loc: LocalityRow, catego
   const terms = keyword ? [keyword] : [...new Set(categories.map((c) => c.search_terms?.[0]).filter(Boolean) as string[])]
   if (terms.length === 0) throw new Error('Pick at least one category or type a keyword.')
   const estUsd = USD_PER_RUN + terms.length * perSearch * USD_PER_PLACE
+  const located = await ensureCoordinates(loc)
 
   const usage = await apifyUsage()
   if (usage.plan !== 'FREE') throw new Error(`The Apify account is on the "${usage.plan}" plan, not FREE. Lead Bank only uses Apify's free credit, so it won't start a run that could be billed.`)
   const room = Math.min(Number(cfg.apify_monthly_usd_cap), usage.limitUsd || 5) - Number(cfg.apify_reserve_usd) - usage.usedUsd
   if (estUsd > room) throw new Error(`Not enough free Apify credit left this month ($${Math.max(0, room).toFixed(2)} after keeping $${Number(cfg.apify_reserve_usd).toFixed(2)} for GST lookups; this run needs about $${estUsd.toFixed(2)}). Pick fewer categories or lower "per search".`)
 
-  const run = await client().actor(cfg.apify_actor).start({
+  // Actor ids are "user/name" in the console and "user~name" in API paths.
+  const { data: run } = await apify<{ data: { id: string; defaultDatasetId: string } }>(`/acts/${encodeURIComponent(cfg.apify_actor.replace('/', '~'))}/runs`, { method: 'POST', body: {
     searchStringsArray: terms,
-    locationQuery: [loc.name, loc.city, loc.state, 'India'].filter(Boolean).join(', '),
+    // The map point and radius the ERP already has, not the name: the actor's
+    // own name lookup failed on "Techzone 4" (OSM calls it "Techzone IV").
+    customGeolocation: { type: 'Point', coordinates: [located.lng, located.lat], radiusKm: Math.min(Math.max((located.radius_m || 2500) / 1000, 0.5), 6) },
     maxCrawledPlacesPerSearch: perSearch,
     language: 'en',
     skipClosedPlaces: true,
@@ -59,17 +77,17 @@ export async function startMapsRun(cfg: LeadBankConfig, loc: LocalityRow, catego
     maxReviews: 0,
     maxImages: 0,
     maxQuestions: 0,
-  })
+  } })
   return { runId: run.id, datasetId: run.defaultDatasetId, estUsd }
 }
 
-export async function runStatus(runId: string): Promise<{ status: string; usageUsd: number }> {
-  const run = await client().run(runId).get()
-  return { status: run?.status || 'UNKNOWN', usageUsd: Number((run as any)?.usageTotalUsd || 0) }
+export async function runStatus(runId: string): Promise<{ status: string; usageUsd: number; statusMessage: string | null }> {
+  const { data: run } = await apify<{ data: { status?: string; usageTotalUsd?: number; statusMessage?: string } }>(`/actor-runs/${encodeURIComponent(runId)}`)
+  return { status: run?.status || 'UNKNOWN', usageUsd: Number(run?.usageTotalUsd || 0), statusMessage: run?.statusMessage?.slice(0, 300) || null }
 }
 
 export async function datasetRows(datasetId: string, loc: LocalityRow, categories: CategoryRow[]): Promise<IngestRow[]> {
-  const { items } = await client().dataset(datasetId).listItems({ clean: true, limit: 2000 })
+  const items = await apify<unknown[]>(`/datasets/${encodeURIComponent(datasetId)}/items?clean=true&format=json&limit=2000`)
   const rows: IngestRow[] = []
   for (const it of items as any[]) {
     if (!it?.title || it.permanentlyClosed) continue
