@@ -11,7 +11,7 @@ sources:
   - apps/erp/app/dashboard/leads/**
   - apps/erp/lib/leads.ts
   - apps/erp/components/BulkImportDialog.tsx
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 ## What this covers
@@ -41,7 +41,10 @@ assignment exactly as below. What changed here:
   "Signal leads" Set.
 - The lead detail view gains Call / WhatsApp / Email buttons with the pitch
   templates, **one-tap outcomes** (`lead_touches`, which also move the lead's
-  status) and "where we found them".
+  status) and "where we found them". That provenance is shown to managers
+  and the owner only (2026-12-24). For a caller, a bank lead's Identifier in
+  `GET /api/leads` is cleaned by `callerNote()`, which drops "17 Google
+  reviews"-style parts and links.
 - Managers get **Return unworked to bank** on any Set: untouched leads leave
   the Set, while worked ones stay as history and their numbers go back to the
   bank.

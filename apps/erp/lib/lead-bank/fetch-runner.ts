@@ -133,12 +133,12 @@ async function step(f: FetchRow, cfg: LeadBankConfig): Promise<StepOut> {
       const loc = pickedLocalities[cursor.i]
       if (!loc) return { cursor, done: true, message: 'Done.' }
       const rows = await fetchOsmLocality(loc, categories)
-      const res = await ingestContacts(rows, 'osm', f.id)
+      const { res, skipped } = await ingestReachable(rows, 'osm', f.id)
       await queueWebsites(cursor, res)
       await stampLastFetched('lead_localities', [loc], 'osm')
       if (cursor.i === 0) await stampLastFetched('lead_categories', categories, 'osm')
       cursor.i += 1
-      return { cursor, done: cursor.i >= pickedLocalities.length && cursor.enrich.length === 0, message: `${loc.name}: ${rows.length} businesses on the map, ${res.new} new, ${res.already_in_bank} already in bank.` }
+      return { cursor, done: cursor.i >= pickedLocalities.length && cursor.enrich.length === 0, message: `${loc.name}: ${rows.length} businesses on the map, ${res.new} new, ${res.already_in_bank} already in bank${skippedNote(skipped)}.` }
     }
 
     case 'gmaps': {
@@ -159,10 +159,10 @@ async function step(f: FetchRow, cfg: LeadBankConfig): Promise<StepOut> {
         }
         const loc = localities.find((l) => l.id === pending.locality_id)!
         const rows = await datasetRows(pending.dataset_id, loc, categories)
-        const res = await ingestContacts(rows, 'gmaps', f.id)
+        const { res, skipped } = await ingestReachable(rows, 'gmaps', f.id)
         await queueWebsites(cursor, res)
         await stampLastFetched('lead_localities', [loc], 'gmaps')
-        return { cursor, done: cursor.i >= pickedLocalities.length && cursor.enrich.length === 0, message: `${loc.name}: ${rows.length} places, ${res.new} new, ${res.already_in_bank} already in bank (Apify used $${st.usageUsd.toFixed(3)}).` }
+        return { cursor, done: cursor.i >= pickedLocalities.length && cursor.enrich.length === 0, message: `${loc.name}: ${rows.length} places, ${res.new} new, ${res.already_in_bank} already in bank${skippedNote(skipped)} (Apify used $${st.usageUsd.toFixed(3)}).` }
       }
       const loc = pickedLocalities[cursor.i]
       if (!loc) return { cursor, done: true, message: 'Done.' }
@@ -256,6 +256,26 @@ async function step(f: FetchRow, cfg: LeadBankConfig): Promise<StepOut> {
     }
   }
 }
+
+// A map place with no phone, no email and no website can't be called, written
+// to or looked up, so it isn't saved (owner, 2026-12-24: "Gyanoudya Inter
+// college" sat in the bank with nothing to act on). One with a website is
+// kept: the website reader looks for its number. Registers (MCA/Udyam) are
+// phone-less by nature and keep going through ingestContacts unfiltered,
+// because "Find phone for companies with none" exists for them. Skipped
+// places still count as found, and as "skipped" (the invalid column).
+async function ingestReachable(rows: IngestRow[], source: string, fetchId: string) {
+  const keep = rows.filter((r) => r.phone || r.email || r.website)
+  const skipped = rows.length - keep.length
+  const res = await ingestContacts(keep, source, fetchId)
+  if (skipped > 0) {
+    const { data: cur } = await supabaseAdmin.from('lead_fetches').select('found, invalid').eq('id', fetchId).maybeSingle()
+    if (cur) await supabaseAdmin.from('lead_fetches').update({ found: cur.found + skipped, invalid: cur.invalid + skipped }).eq('id', fetchId)
+  }
+  return { res, skipped }
+}
+
+const skippedNote = (n: number) => (n > 0 ? `, ${n} skipped (no phone, email or website)` : '')
 
 /** One step of a running fetch. Never throws: a failure is saved on the fetch row. */
 export async function continueFetch(id: string): Promise<FetchRow> {

@@ -13,7 +13,7 @@ import { Pagination } from '@/components/Pagination'
 import { Loader2, Plus, ExternalLink } from 'lucide-react'
 import { toast } from 'sonner'
 import { BANK_STATUS_LABELS, CHANNEL_LABELS, OUTCOME_LABELS, SIZE_EST_LABELS, SOURCE_LABELS } from '@/lib/lead-bank/constants'
-import { Field, ago, type useGrid } from './ui'
+import { Field, InfoTip, ago, type useGrid } from './ui'
 
 interface ContactRow {
   id: string; name: string; contact_person: string | null; phone_display: string | null; phone_norm: string | null; phone_kind: string | null
@@ -107,7 +107,10 @@ export function BankContacts({ grid }: { grid: ReturnType<typeof useGrid> }) {
         </Select>
         <Button size="sm" variant="outline" onClick={() => setAdding(true)}><Plus className="h-4 w-4 mr-1" />Add by hand</Button>
       </div>
-      <div className="text-xs text-muted-foreground">{total.toLocaleString('en-IN')} contacts. The bank can&apos;t be exported, by design: callers only ever see the leads handed to them.</div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        <span>{total.toLocaleString('en-IN')} contacts. The bank can&apos;t be exported, by design: callers only ever see the leads handed to them.</span>
+        <span className="inline-flex items-center gap-1">How the score works <InfoTip title="Score (0–100)"><ScoreExplained /></InfoTip></span>
+      </div>
 
       {loading ? <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /> : (
         <div className="space-y-2">
@@ -143,6 +146,36 @@ export function BankContacts({ grid }: { grid: ReturnType<typeof useGrid> }) {
   )
 }
 
+// Mirrors lead_contact_score_trg() in supabase/migrations/20261224_lead_bank.sql,
+// which is what actually computes the score. Change both together.
+function ScoreExplained() {
+  const rows: [string, string][] = [
+    ['Mobile number', '+30'],
+    ['Landline', '+15'],
+    ['Toll-free number', '+10'],
+    ['Has an email', '+10'],
+    ['Has a website', '+5'],
+    ['A business (not a person)', '+10'],
+    ['Company registered in the last 90 days', '+15'],
+    ['Found hiring right now', '+15'],
+    ['Gave us the number themselves / buying-signal post', '+25'],
+    ['Past customer (win-back)', '+20'],
+    ['Each unanswered call', '−5'],
+  ]
+  return (
+    <>
+      <p>How likely a contact is to be worth a call. Campaigns hand out the highest scores first.</p>
+      <table className="w-full">
+        <tbody>
+          {rows.map(([what, pts]) => <tr key={what}><td className="py-0.5 pr-2">{what}</td><td className="py-0.5 text-right tabular-nums font-medium">{pts}</td></tr>)}
+        </tbody>
+      </table>
+      <p>The total is then multiplied by the category&apos;s weight (0–3, default 1; e.g. IT companies 1.5 rank above retail shops) and kept between 0 and 100.</p>
+      <p className="text-muted-foreground">Recalculated whenever the contact changes. Change a category&apos;s weight in Fetch leads → Manage areas &amp; categories.</p>
+    </>
+  )
+}
+
 function ContactDetail({ id, grid, onClose, onChanged }: { id: string; grid: ReturnType<typeof useGrid>; onClose: () => void; onChanged: () => void }) {
   const [d, setD] = useState<any>(null)
   const { values: sizeBands } = useCustomOptions('lead_size_band')
@@ -173,7 +206,7 @@ function ContactDetail({ id, grid, onClose, onChanged }: { id: string; grid: Ret
             <div className="sm:col-span-2"><span className="text-muted-foreground">Address:</span> {[c.address, c.pincode].filter(Boolean).join(', ') || '-'}</div>
             {c.website && <div className="sm:col-span-2"><a href={c.website} target="_blank" rel="noreferrer" className="text-info inline-flex items-center gap-1"><ExternalLink className="h-3 w-3" />{c.website}</a></div>}
             {c.note && <div className="sm:col-span-2 text-muted-foreground">{c.note}</div>}
-            <div><span className="text-muted-foreground">Status:</span> {statusLabel(c)} · {c.attempts} unanswered tries · score {c.score}</div>
+            <div className="flex flex-wrap items-center gap-1"><span className="text-muted-foreground">Status:</span> {statusLabel(c)} · {c.attempts} unanswered tries · score {c.score} <InfoTip title="Score (0–100)"><ScoreExplained /></InfoTip></div>
             {c.size_est && <div><span className="text-muted-foreground">Size:</span> {SIZE_EST_LABELS[c.size_est]} {c.size_basis ? `(${c.size_basis})` : ''}</div>}
           </div>
 

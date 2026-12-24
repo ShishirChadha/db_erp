@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase/service'
 import { getLeadSetOrNull, isCurrentHolderOrManager } from '@/lib/leads'
 import { requireLeadsUser, bad } from '@/lib/lead-bank/auth'
-import { TOUCH_CHANNELS, TOUCH_OUTCOMES } from '@/lib/lead-bank/constants'
+import { isManagerOrAbove } from '@/lib/auth/session'
+import { TOUCH_CHANNELS, TOUCH_OUTCOMES, callerNote } from '@/lib/lead-bank/constants'
 import { getLeadBankConfig, istMidnightIso } from '@/lib/lead-bank/server'
 
 async function loadLead(id: string) {
@@ -20,8 +21,10 @@ async function callsToday(userId: string): Promise<number> {
 }
 
 // ---------- GET: this lead's touches, where its number came from, pitch templates ----------
-// Visible to whoever holds the Set (or a manager). Provenance is public
-// information (the page we found the business on); nothing cost-related.
+// Visible to whoever holds the Set (or a manager). Where a lead came from
+// (source, the page we found it on, its website link) is for managers and
+// the owner only (owner, 2026-12-24): a caller gets the lead, not our
+// sources. Nothing cost-related is ever sent.
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const gate = await requireLeadsUser(req)
@@ -44,13 +47,17 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       .eq('id', found.lead.contact_id).maybeSingle()
     const { data: sources } = await supabaseAdmin.from('lead_contact_sources')
       .select('source, url, seen_at').eq('contact_id', found.lead.contact_id).order('seen_at', { ascending: true }).limit(10)
-    contact = c ? { ...c, sources: (sources || []).filter((s) => !s.url || /^https?:\/\//.test(s.url)) } : null
+    const full = isManagerOrAbove(gate.user)
+    contact = !c ? null : full
+      ? { ...c, bought_before: c.source === 'customer', sources: (sources || []).filter((s) => !s.url || /^https?:\/\//.test(s.url)) }
+      : { ...c, source: null, website: null, sources: [], bought_before: c.source === 'customer', note: callerNote(c.note) }
   }
 
   const { data: me } = await supabaseAdmin.from('profiles').select('full_name').eq('id', gate.user.id).maybeSingle()
   return NextResponse.json({
     touches: (touches || []).map((t: any) => ({ ...t, author_name: t.author?.full_name || null, author: undefined })),
     contact,
+    show_source: isManagerOrAbove(gate.user),
     pitch: cfg ? { whatsapp: cfg.pitch_whatsapp, email_subject: cfg.pitch_email_subject, email_body: cfg.pitch_email_body } : null,
     staff_name: me?.full_name || null,
     calls_today: today,

@@ -22,14 +22,14 @@ import { cn } from '@/lib/utils'
 
 interface TouchRow { id: string; channel: TouchChannel; outcome: TouchOutcome; note: string | null; created_at: string; author_name: string | null }
 interface ContactInfo {
-  id: string; source: string; note: string | null; website: string | null; party_type: string; phone_kind: string | null
+  id: string; source: string | null; note: string | null; bought_before: boolean; website: string | null; party_type: string; phone_kind: string | null
   attempts: number; size_est: string | null; size_basis: string | null; size_band_actual: string | null
   existing_customer_id: string | null; consented: boolean
   locality: { name: string; city: string | null } | null; category: { name: string } | null
   sources: { source: string; url: string | null; seen_at: string }[]
 }
 interface OutreachData {
-  touches: TouchRow[]; contact: ContactInfo | null
+  touches: TouchRow[]; contact: ContactInfo | null; show_source: boolean
   pitch: { whatsapp: string; email_subject: string; email_body: string } | null
   staff_name: string | null; calls_today: number; call_cap: number | null
 }
@@ -83,22 +83,22 @@ export function LeadOutreach({ leadId, name, phone, email, onStatus }: {
           {c && (
             <div className="text-xs text-muted-foreground space-y-1">
               <div className="flex flex-wrap items-center gap-1.5">
-                <Badge variant="outline">{SOURCE_LABELS[c.source] || c.source}</Badge>
+                {data?.show_source && c.source && <Badge variant="outline">{SOURCE_LABELS[c.source] || c.source}</Badge>}
                 {c.category && <Badge variant="outline">{c.category.name}</Badge>}
                 {c.locality && <Badge variant="outline">{c.locality.name}{c.locality.city ? `, ${c.locality.city}` : ''}</Badge>}
                 {c.party_type === 'individual' && <Badge variant="outline" className="border-amber-300 text-amber-800">Personal number: be brief, stop if asked</Badge>}
                 {c.phone_kind === 'landline' && <Badge variant="outline">Landline (no WhatsApp)</Badge>}
                 {c.existing_customer_id && <Badge>Already a customer</Badge>}
-                {c.consented && c.source !== 'customer' && <Badge variant="outline" className="border-green-300 text-green-800">Shared their number with us</Badge>}
+                {c.consented && !c.bought_before && <Badge variant="outline" className="border-green-300 text-green-800">Shared their number with us</Badge>}
                 {c.size_band_actual ? <Badge variant="outline">Size: {c.size_band_actual}</Badge> : c.size_est && <Badge variant="outline" title={c.size_basis || ''}>{SIZE_EST_LABELS[c.size_est]}</Badge>}
               </div>
               {c.note && <div>{c.note}</div>}
               <div className="flex flex-wrap gap-3">
-                {c.website && <a href={c.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-info hover:underline"><ExternalLink className="h-3 w-3" />Website</a>}
-                {firstUrl && <a href={firstUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-info hover:underline"><ExternalLink className="h-3 w-3" />Where we found them</a>}
+                {data?.show_source && c.website && <a href={c.website} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-info hover:underline"><ExternalLink className="h-3 w-3" />Website</a>}
+                {data?.show_source && firstUrl && <a href={firstUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-info hover:underline"><ExternalLink className="h-3 w-3" />Where we found them</a>}
                 {c.attempts > 0 && <span>{c.attempts} unanswered tries</span>}
               </div>
-              <div className="italic">Say who you are (DigitalBluez, Noida) and that their number is listed publicly{c.source === 'customer' ? ' (they bought from us before)' : ''}.</div>
+              <div className="italic">Say who you are (DigitalBluez, Noida) and that their number is listed publicly{c.bought_before ? ' (they bought from us before)' : ''}.</div>
             </div>
           )}
 

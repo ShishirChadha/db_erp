@@ -67,9 +67,11 @@ There is no pg_cron job here (owner, 2026-12-23).
   searched (`expireYoutubeSignals()`).
 - The **purge** of untouched contacts older than 12 months is an owner button
   that shows the count first.
-- **"What to fetch next"** on the Overview suggests the least recently
-  fetched localities, the next register days and websites to read. Each line
-  is a button.
+- The Overview has no "What to fetch next" list any more (removed by the
+  owner, 2026-12-24: the Fetch panel already shows every source). Each
+  Overview number has an (i) that explains it: Ready to call, With a caller,
+  Resting (and the rest days), No phone/email yet, Bought, Do not contact,
+  Calls today and Claude today.
 
 ## Sources
 
@@ -84,11 +86,23 @@ categories" is used, and shows the estimated free Apify credit before it starts.
 Registers by date, win-back, website reading, "Find phone" and expo lists sit in
 "Other sources", one at a time.
 
+**Areas & categories** (adding an area, its radius in km, pincodes, map point;
+category search words and weights) is not in the Lead Bank menu. It opens from
+Fetch leads → "Manage areas & categories", with a back link to Fetch.
+
+**A map place with nothing to act on is not saved** (owner, 2026-12-24). An
+OpenStreetMap or Google Maps result with no phone, no email and no website is
+skipped (`ingestReachable()` in `fetch-runner.ts`). It still counts as found
+and shows as "skipped" (the fetch's `invalid` count). One with a website is
+kept, because the website reader looks for its number. Register companies
+(MCA/Udyam) are kept without a phone on purpose: "Find phone for companies
+with none" exists for them.
+
 Each source has an (i) button on the Fetch panel, plus an "All sources explained" view: what it is, where the data comes from, which account it uses, cost, what it gives. The text lives in `lib/lead-bank/source-info.ts`; keep it true when a source changes.
 
 | Source | Cost | What comes in |
 |---|---|---|
-| OpenStreetMap (`sources/osm.ts`) | free | Businesses in a locality circle by category tags (no category picked = all active ones). About 1 in 5 has a phone and a third have a website. A locality's map point is looked up once (Nominatim); the answer must carry the locality's number or its Roman form ("Techzone IV"), and a range ("Sector 125-127") is retried as its first sector. If it still can't be found, set lat/lng in Localities. |
+| OpenStreetMap (`sources/osm.ts`) | free | Businesses in a locality circle by category tags (no category picked = all active ones). About 1 in 5 has a phone and a third have a website. A locality's map point is looked up once (Nominatim); the answer must carry the locality's number or its Roman form ("Techzone IV"), and a range ("Sector 125-127") is retried as its first sector. If it still can't be found, set lat/lng under Manage areas & categories. |
 | Business websites (`sources/website.ts`) | free | The phone/email/WhatsApp a business publishes on its own site (tel:, mailto:, wa.me, JSON-LD, text). Respects robots.txt and uses `guardedFetch`. Runs automatically after any fetch for new contacts with a website. |
 | Google Maps via Apify (`sources/apify-maps.ts`) | Apify free credit only | Refuses to start unless the account is on the FREE plan and the run fits under `apify_monthly_usd_cap − apify_reserve_usd` (the reserve keeps credit for GST lookups). |
 | MCA company register (`sources/datagov.ts`) | free | New companies by state and registration day: name, CIN, class, paid-up capital (gives the size estimate), address. **No phone.** |
@@ -158,7 +172,9 @@ Justdial won Delhi High Court relief against copying its listings.
   | Each unanswered try | −5 |
 
   The total is multiplied by the category weight (0–3), which the owner sets
-  from the "Which sources work" table.
+  from the "Which sources work" table. Contacts has a "How the score works"
+  (i) listing these points; it mirrors `lead_contact_score_trg()`, so change
+  both together.
 
 ## Calling, outcomes, rest periods
 
@@ -166,7 +182,13 @@ The lead detail view (`components/lead-bank/LeadOutreach.tsx`) offers:
 - **Call**, plus **WhatsApp** (`wa.me`, mobile numbers only) and **Email**
   (`mailto:`) with the pitch templates from Settings.
 - **One-tap outcomes**, each a `lead_touches` row.
-- **Where we found them** (provenance), plus a personal-number badge.
+- **Where we found them** (source badge, the page we found them on, their
+  website link), **for managers and the owner only** (owner, 2026-12-24).
+  A caller's `GET /api/leads/[id]/touches` gets no source, website or source
+  URLs. The note, and a bank lead's Identifier in `GET /api/leads`, go
+  through `callerNote()` (`lib/lead-bank/constants.ts`), which drops parts that
+  name the source ("17 Google reviews", "MSME registered…") and links.
+- A personal-number badge.
 - A **daily cold-call warning**, because of TRAI: many complaints get the
   calling SIM blocked.
 

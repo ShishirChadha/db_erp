@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase/service'
-import { getSessionUser, hasPageAccess } from '@/lib/auth/session'
+import { getSessionUser, hasPageAccess, isManagerOrAbove } from '@/lib/auth/session'
 import { parsePagination } from '@/lib/pagination'
 import { withRetry } from '@/lib/db-retry'
 import { logAuditEvent } from '@/lib/audit-log'
 import { DEFAULT_LEAD_STATUS, getLeadSetOrNull, isCurrentHolderOrManager, findDuplicatePhones } from '@/lib/leads'
 import { linkLeadsToBank } from '@/lib/lead-bank/server'
+import { callerNote } from '@/lib/lead-bank/constants'
 
 const SELECT = `
   id, set_id, name, phone, email, address, external_identifier, status,
@@ -99,8 +100,12 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  // A lead drawn from the bank got its Identifier from the bank note or
+  // website, which can name where we found it: callers see it cleaned.
+  const fullSource = isManagerOrAbove(sessionUser)
   const enriched = rows.map((r: any) => ({
     ...r,
+    ...(!fullSource && r.contact_id ? { external_identifier: callerNote(r.external_identifier) } : {}),
     follow_up_date: r.activity_id ? (dueDateMap.get(r.activity_id) ?? null) : null,
     last_note: r.activity_id ? (lastNoteMap.get(r.activity_id)?.body ?? null) : null,
     last_note_at: r.activity_id ? (lastNoteMap.get(r.activity_id)?.created_at ?? null) : null,

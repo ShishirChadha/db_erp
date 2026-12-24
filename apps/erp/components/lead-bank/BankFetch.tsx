@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Checkbox } from '@/components/ui/checkbox'
 import { StatusBadge } from '@/components/StatusBadge'
-import { Loader2, Play, Square, RotateCw, Info, CheckCircle2, XCircle, PauseCircle } from 'lucide-react'
+import { Loader2, Play, Square, RotateCw, Info, CheckCircle2, XCircle, PauseCircle, MapPin } from 'lucide-react'
 import { SimpleModal } from '@/components/SimpleModal'
 import { SOURCE_INFO } from '@/lib/lead-bank/source-info'
 import { toast } from 'sonner'
@@ -45,7 +45,7 @@ export function FetchCard({ run }: { run: FetchRun }) {
         <span>{run.already_in_bank} already in bank</span>
         {run.existing_customer > 0 && <span>{run.existing_customer} existing customers</span>}
         {run.suppressed > 0 && <span>{run.suppressed} on do-not-contact</span>}
-        {run.invalid > 0 && <span className="text-muted-foreground">{run.invalid} without a usable phone/email/id</span>}
+        {run.invalid > 0 && <span className="text-muted-foreground">{run.invalid} skipped (no usable phone, email or website)</span>}
       </div>
       {run.message && <div className="text-xs">{run.message}</div>}
       {run.error && run.error !== run.message && <div className="text-xs text-destructive">{run.error}</div>}
@@ -69,10 +69,12 @@ interface Job { source: FetchSourceKey; params: Record<string, unknown> }
 /** Read in click handlers only. */
 const clockNow = () => Date.now()
 
-export function BankFetch({ grid, preset, onChanged }: {
+export function BankFetch({ grid, preset, onChanged, onManageGrid }: {
   grid: ReturnType<typeof useGrid>
   preset?: { source: FetchSourceKey; locality_ids?: string[]; date_from?: string } | null
   onChanged?: () => void
+  /** Opens Areas & categories (add an area, change its radius, category weights). */
+  onManageGrid?: () => void
 }) {
   // --- By area ---
   const [localityIds, setLocalityIds] = useState<string[]>([])
@@ -247,10 +249,15 @@ export function BankFetch({ grid, preset, onChanged }: {
           <div className="font-medium">Fetch an area</div>
           <p className="text-xs text-muted-foreground">Everything found is kept with all its details: phone, email, website, address, pincode, category and size. Campaigns pick from it later by category, size, source and the rest.</p>
         </div>
-        <Field label={`1. Areas (max ${maxAreas})`}>
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-medium">{`1. Areas (max ${maxAreas})`}</div>
+            {onManageGrid && <Button type="button" size="sm" variant="outline" onClick={onManageGrid}><MapPin className="h-4 w-4 mr-1" />Manage areas &amp; categories</Button>}
+          </div>
           <ChipPicker items={grid.localities.filter((l) => l.active)} value={localityIds} onChange={setLocalityIds} max={maxAreas}
             label={(l) => `${l.name}${l.city ? `, ${l.city}` : ''}`} />
-        </Field>
+          <div className="text-xs text-muted-foreground">Area not listed? Add it, set its radius or pincodes, or change category weights under Manage areas &amp; categories.</div>
+        </div>
 
         <Field label="2. Sources (tick one or more; they run one after another)">
           <div className="space-y-1.5">

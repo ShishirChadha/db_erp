@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { apiFetch } from '@/lib/api-client'
 import { cn } from '@/lib/utils'
 import { Input } from '@/components/ui/input'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Info } from 'lucide-react'
 
 export interface Locality { id: string; name: string; city: string | null; state: string | null; pincodes: string[]; lat: number | null; lng: number | null; radius_m: number; active: boolean; last_fetched: Record<string, string> }
 export interface Category { id: string; key: string; name: string; osm_tags: [string, string][]; nic_prefixes: string[]; search_terms: string[]; weight: number; active: boolean; last_fetched: Record<string, string> }
@@ -71,10 +73,27 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
   )
 }
 
-export function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: ReactNode }) {
+/** A small (i) that opens an explanation on tap (works on phones, unlike a hover title). */
+export function InfoTip({ title, children, className }: { title?: string; children: ReactNode; className?: string }) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button type="button" aria-label={title ? `What is ${title}?` : 'What is this?'} className={cn('inline-flex h-4 w-4 items-center justify-center rounded-full text-muted-foreground hover:text-foreground', className)} onClick={(e) => e.stopPropagation()}>
+          <Info className="h-3.5 w-3.5" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="w-80 max-w-[calc(100vw-2rem)] space-y-1.5 text-xs leading-relaxed" onClick={(e) => e.stopPropagation()}>
+        {title && <div className="text-sm font-semibold">{title}</div>}
+        {children}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+export function Stat({ label, value, hint, info }: { label: string; value: ReactNode; hint?: ReactNode; info?: ReactNode }) {
   return (
     <div className="rounded-md border p-3">
-      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className="flex items-center gap-1 text-xs text-muted-foreground">{label}{info && <InfoTip title={label}>{info}</InfoTip>}</div>
       <div className="text-xl font-semibold tabular-nums">{value}</div>
       {hint && <div className="text-xs text-muted-foreground">{hint}</div>}
     </div>

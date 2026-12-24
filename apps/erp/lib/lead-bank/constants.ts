@@ -122,3 +122,16 @@ export interface CampaignFilters {
 export function fillPitch(template: string, vars: { name?: string | null; staff?: string | null }): string {
   return template.replace(/\{name\}/g, vars.name?.trim() || 'there').replace(/\{staff\}/g, vars.staff?.trim() || 'DigitalBluez')
 }
+
+/**
+ * A bank note as a caller may see it: parts that name where the lead came
+ * from ("45 Google reviews", "MSME registered ...") or a link are dropped
+ * (owner, 2026-12-24: callers get the lead, not our sources). Managers and
+ * the owner see the note as stored.
+ */
+export function callerNote(note: string | null | undefined): string | null {
+  const out = String(note || '').split(' · ')
+    .filter((part) => !/google|apify|openstreetmap|\bosm\b|udyam|msme|data\.gov|\bmca\b|https?:\/\/|www\.|^[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?$/i.test(part.trim()))
+    .join(' · ').trim()
+  return out || null
+}

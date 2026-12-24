@@ -37,7 +37,7 @@ export async function ensureCoordinates(loc: LocalityRow): Promise<LocalityRow> 
     hit = hits.find((h) => !numRe || numRe.test(h.display_name)) || null
     if (hit) break
   }
-  if (!hit) throw new Error(`Could not find "${loc.name}" on the map. Set its latitude/longitude in Localities.`)
+  if (!hit) throw new Error(`Could not find "${loc.name}" on the map. Set its latitude/longitude in Fetch leads → Manage areas & categories.`)
   const lat = Number(hit.lat)
   const lng = Number(hit.lon)
   await supabaseAdmin.from('lead_localities').update({ lat, lng }).eq('id', loc.id)

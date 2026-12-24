@@ -28,7 +28,7 @@ export const SOURCE_INFO: Record<FetchSourceKey, SourceInfo> = {
     from: 'The public OpenStreetMap servers (overpass-api.de, with a mail.ru mirror when that one is busy). The area\'s map point is looked up once on OpenStreetMap\'s own search.',
     account: 'None. No login, no key, nothing with DigitalBluez\'s name on it. It is open data anyone may use.',
     cost: 'Free, no monthly limit.',
-    gives: 'Name, address and category for every business on the map within the area\'s circle (radius set in Localities, usually 2.5 km). Only about 1 in 5 has a phone; some have a website or email.',
+    gives: 'Name, address and category for every business on the map within the area\'s circle (radius set under Manage areas & categories, usually 2.5 km). Only about 1 in 5 has a phone; some have a website or email.',
     bestFor: 'A free first pass of a new area. Weak in housing societies and new areas (Techzone 4 gave 18 businesses, 6 with a phone).',
     note: 'Compared with Google Maps: far fewer businesses and phones, but free and fully allowed to use.',
   },
