@@ -11,7 +11,7 @@ sources:
   - apps/erp/components/VendorFormFields.tsx
   - apps/erp/components/AddVendorDialog.tsx
   - apps/erp/app/api/vendors/route.ts
-updated: 2026-09-16
+updated: 2026-12-24
 ---
 
 ## What this is
@@ -39,9 +39,12 @@ from within that flow.
    Phone, Email, Address Line 1/2, City, State, Pincode.
 3. Set **Has GST?** to Yes to reveal **GST Number** — typing 15 characters
    and tabbing out (`onBlur`) auto-calls `/api/gst` and fills
-   **Auto-filled Company Name (from GST)** and mirrors it into Company Name;
-   if the lookup fails you get an inline error asking you to check the
-   number.
+   **Auto-filled Company Name (from GST)** and mirrors it into Company Name,
+   and fills Street 1 with the registered address when it is empty; if the
+   lookup fails you get the reason inline. The lookup runs on the official
+   GST portal through Apify's `themineworks/gst-taxpayer-lookup` (limited
+   permissions, about $0.009 a lookup; the old `mikolabs/gst` stopped working
+   on 2026-12-24 because Apify required full account access for it).
 4. Add any free-text **Remarks**.
 5. Check **Supplies accessories** if employees should be able to pick this
    vendor when receiving accessory stock — this checkbox only appears on the
