@@ -10,7 +10,9 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { StatusBadge } from '@/components/StatusBadge'
-import { Loader2, Play, Square, RotateCw } from 'lucide-react'
+import { Loader2, Play, Square, RotateCw, Info } from 'lucide-react'
+import { SimpleModal } from '@/components/SimpleModal'
+import { SOURCE_INFO } from '@/lib/lead-bank/source-info'
 import { toast } from 'sonner'
 import { FETCH_SOURCES, NCR_UDYAM_DISTRICTS, SOURCE_LABELS, type FetchSourceKey } from '@/lib/lead-bank/constants'
 import { ChipPicker, Field, inr, ago, type useGrid } from './ui'
@@ -72,6 +74,8 @@ export function BankFetch({ grid, preset, onChanged }: {
   const [history, setHistory] = useState<FetchRun[]>([])
   const stopRef = useRef(false)
   const [looping, setLooping] = useState(false)
+  const [showInfo, setShowInfo] = useState(false)
+  const [allInfo, setAllInfo] = useState(false)
 
   useEffect(() => {
     if (!preset) return
@@ -134,15 +138,35 @@ export function BankFetch({ grid, preset, onChanged }: {
 
   return (
     <div className="space-y-4 max-w-3xl">
+      {allInfo && (
+        <SimpleModal isOpen onClose={() => setAllInfo(false)} title="Where leads come from" wide>
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">Nothing here logs in to Google, LinkedIn, Facebook or any other site with a DigitalBluez account. The only accounts used are Apify (Google Maps), the Claude API (the ₹ sources) and a free data.gov.in key (government registers).</p>
+            {FETCH_SOURCES.map((s) => (
+              <div key={s.key} className="space-y-1">
+                <div className="text-sm font-semibold">{s.label} <span className="font-normal text-muted-foreground">· {s.claude ? 'Claude ₹' : 'free'}</span></div>
+                <SourceInfoCard k={s.key} />
+              </div>
+            ))}
+          </div>
+        </SimpleModal>
+      )}
       <div className="rounded-md border p-4 space-y-4">
         <Field label="Source">
-          <Select value={source} onValueChange={(v) => setSource(v as FetchSourceKey)}>
-            <SelectTrigger className="w-full sm:w-[380px]"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {FETCH_SOURCES.map((s) => <SelectItem key={s.key} value={s.key}>{s.label}{s.claude ? ' · Claude ₹' : ' · free'}</SelectItem>)}
-            </SelectContent>
-          </Select>
+          <div className="flex items-center gap-2">
+            <Select value={source} onValueChange={(v) => setSource(v as FetchSourceKey)}>
+              <SelectTrigger className="w-full sm:w-[380px]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {FETCH_SOURCES.map((s) => <SelectItem key={s.key} value={s.key}>{s.label}{s.claude ? ' · Claude ₹' : ' · free'}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <Button type="button" size="icon" variant={showInfo ? 'secondary' : 'outline'} className="h-8 w-8 shrink-0" aria-label="What is this source?" title="What is this source?" onClick={() => setShowInfo((v) => !v)}>
+              <Info className="h-4 w-4" />
+            </Button>
+          </div>
+          <button type="button" className="text-xs text-primary hover:underline" onClick={() => setAllInfo(true)}>All sources explained</button>
         </Field>
+        {showInfo && <SourceInfoCard k={source} />}
 
         {source === 'gmaps' && <p className="text-xs text-muted-foreground">Uses only Apify&apos;s free monthly credit (refuses to start if the run could be billed, and keeps a reserve for GST lookups). The Apify tool reads Google Maps pages, which Google&apos;s terms don&apos;t allow; these are numbers businesses publish themselves.</p>}
         {(source === 'mca' || source === 'udyam') && <p className="text-xs text-muted-foreground">Government registers: names and addresses of businesses registered on those days. No phone numbers: run &quot;Find phone for companies with none&quot; afterwards (Claude), or they wait in the bank.</p>}
@@ -239,6 +263,25 @@ export function BankFetch({ grid, preset, onChanged }: {
         {history.length === 0 && <p className="text-sm text-muted-foreground">Nothing fetched yet.</p>}
         <p className="text-xs text-muted-foreground">Last fetch {ago(history[0]?.started_at)}.</p>
       </div>
+    </div>
+  )
+}
+
+function SourceInfoCard({ k }: { k: FetchSourceKey }) {
+  const i = SOURCE_INFO[k]
+  const rows: [string, string][] = [['Data comes from', i.from], ['Account used', i.account], ['Cost', i.cost], ['You get', i.gives], ['Best for', i.bestFor]]
+  return (
+    <div className="rounded-md border bg-muted/30 p-3 space-y-2 text-sm">
+      <p>{i.what}</p>
+      <dl className="space-y-1.5">
+        {rows.map(([label, text]) => (
+          <div key={label} className="sm:flex sm:gap-3">
+            <dt className="text-xs font-medium text-muted-foreground sm:w-32 sm:shrink-0 sm:pt-0.5">{label}</dt>
+            <dd>{text}</dd>
+          </div>
+        ))}
+      </dl>
+      {i.note && <p className="text-xs text-muted-foreground">{i.note}</p>}
     </div>
   )
 }

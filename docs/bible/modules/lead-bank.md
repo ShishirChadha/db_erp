@@ -73,6 +73,8 @@ There is no pg_cron job here (owner, 2026-12-23).
 
 ## Sources
 
+Each source has an (i) button on the Fetch panel, plus an "All sources explained" view: what it is, where the data comes from, which account it uses, cost, what it gives. The text lives in `lib/lead-bank/source-info.ts`; keep it true when a source changes.
+
 | Source | Cost | What comes in |
 |---|---|---|
 | OpenStreetMap (`sources/osm.ts`) | free | Businesses in a locality circle by category tags (no category picked = all active ones). About 1 in 5 has a phone and a third have a website. A locality's map point is looked up once (Nominatim); the answer must carry the locality's number or its Roman form ("Techzone IV"), and a range ("Sector 125-127") is retried as its first sector. If it still can't be found, set lat/lng in Localities. |
