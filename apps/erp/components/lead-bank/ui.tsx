@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { apiFetch } from '@/lib/api-client'
 import { cn } from '@/lib/utils'
+import { Input } from '@/components/ui/input'
 
 export interface Locality { id: string; name: string; city: string | null; state: string | null; pincodes: string[]; lat: number | null; lng: number | null; radius_m: number; active: boolean; last_fetched: Record<string, string> }
 export interface Category { id: string; key: string; name: string; osm_tags: [string, string][]; nic_prefixes: string[]; search_terms: string[]; weight: number; active: boolean; last_fetched: Record<string, string> }
@@ -30,13 +31,22 @@ export function ChipPicker<T extends { id: string }>({ items, value, onChange, l
   /** Shown faded (still clickable), e.g. an area with no contacts yet. */
   dim?: (t: T) => boolean
 }) {
+  const [q, setQ] = useState('')
   const toggle = (id: string) => {
     if (value.includes(id)) onChange(value.filter((v) => v !== id))
     else if (!max || value.length < max) onChange([...value, id])
   }
+  // Long lists (30 areas) get a filter box; picked tags always stay visible.
+  const searchable = items.length > 12
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+  const textOf = (t: T) => { const l = label(t); return (typeof l === 'string' ? l : t.id).toLowerCase() }
+  const shown = words.length ? items.filter((t) => value.includes(t.id) || words.every((w) => textOf(t).includes(w))) : items
   return (
+    <div className="space-y-1.5">
+    {searchable && <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter…" className="h-7 max-w-xs text-xs" />}
     <div className="flex flex-wrap gap-1.5">
-      {items.map((t) => (
+      {words.length > 0 && shown.length === 0 && <span className="text-xs text-muted-foreground">Nothing matches &quot;{q}&quot;.</span>}
+      {shown.map((t) => (
         <button
           key={t.id}
           type="button"
@@ -46,6 +56,7 @@ export function ChipPicker<T extends { id: string }>({ items, value, onChange, l
           {label(t)}{render?.(t)}
         </button>
       ))}
+    </div>
     </div>
   )
 }
