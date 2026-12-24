@@ -31,7 +31,7 @@ sources:
   - apps/erp/lib/qc-agent/usb/config-files.ts
   - apps/erp/app/q/usb-files/[name]/route.ts
   - apps/erp/lib/qc-agent/intents.ts
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 ## What this is
@@ -217,7 +217,15 @@ would be saved nowhere.
 
 **When it can't finish by itself:**
 - **No internal disk found:** set storage to AHCI in the BIOS, or put the Intel
-  RST/VMD driver files in `db\drivers` on the pen drive.
+  RST/VMD driver files in `db\drivers` on the pen drive. On Dell Precision
+  workstations (e.g. a 7920) this is **System Configuration → SATA Operation →
+  AHCI**, with **Boot List Option → UEFI**. The drivers in `db\drivers` are
+  also added to the installed Windows (2026-12-24). Before that, a disk seen only
+  through them installed fine and then crashed at the first start with
+  INACCESSIBLE_BOOT_DEVICE.
+- **INACCESSIBLE_BOOT_DEVICE right after changing Legacy/RAID in the BIOS** is
+  the laptop's *old* Windows, which was installed for the old setting. Ignore it:
+  start from the pen drive (F12 → UEFI Boot → the stick) and install over it.
 - **No internet at first sign-in:** the Wi-Fi chip may need a driver Windows
   doesn't have. Plug in LAN or turn on USB tethering from a phone; Auto Check
   then installs the Wi-Fi driver.

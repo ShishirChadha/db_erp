@@ -85,7 +85,7 @@ for /f "tokens=2,4,5" %%a in ('diskpart /s "%TEMP%\dl.txt" ^| find "  Disk "') d
 if !NDISK! EQU 0 (
   echo.
   echo   No internal disk found.
-  echo   Newer Intel laptops: in the BIOS set storage to AHCI ^(not RAID / RST / VMD^),
+  echo   Newer Intel laptops, Dell Precision workstations: in the BIOS set storage / SATA Operation to AHCI ^(not RAID / RST / VMD^),
   echo   or put the Intel RST driver ^(.inf files^) in db\drivers on the pen drive.
   echo.
   set "A="
@@ -218,6 +218,12 @@ mkdir "!S!\office" >nul 2>&1
 for %%f in ("%DB%\images\!IMG!*.swm") do copy /y "%%f" "!S!\images\" >nul
 for %%f in (chrome.msi firstlogon.ps1 unattend.xml chrome-assoc.xml wifi.xml key.txt) do if exist "%DB%\%%f" copy /y "%DB%\%%f" "!S!\" >nul
 for %%f in (setup.exe office.xml) do if exist "%DB%\office\%%f" copy /y "%DB%\office\%%f" "!S!\office\" >nul
+rem Storage drivers from db\drivers: if Setup's boot system needed them to see this
+rem disk, the installed Windows needs them too, or its first start ends in
+rem INACCESSIBLE_BOOT_DEVICE (2026-12-24, RAID / RST / VMD machines).
+set "HAVEDRV="
+if exist "%DB%\drivers\" for /r "%DB%\drivers" %%f in (*.inf) do set "HAVEDRV=1"
+if defined HAVEDRV xcopy /e /i /q /y "%DB%\drivers" "!S!\drivers" >nul
 if not exist "!S!\images\!IMG!.swm" ( set "MSG=Copying from the pen drive failed. Try another USB port, or make the pen drive again." & goto :fail )
 
 rem ---- this model's drivers from the pen drive's driver library (same model keys
@@ -248,6 +254,11 @@ echo.
 echo   Installing Windows ^(5-10 minutes^)...
 dism /Apply-Image /ImageFile:"!S!\images\!IMG!.swm" /SWMFile:"!S!\images\!IMG!*.swm" /Index:1 /ApplyDir:!WL!:\ >nul
 if errorlevel 1 ( set "MSG=Installing Windows failed (DISM)." & goto :fail )
+if defined HAVEDRV (
+  echo   Adding the storage drivers from the pen drive...
+  dism /Image:!WL!:\ /Add-Driver /Driver:"!S!\drivers" /Recurse >nul
+  rd /s /q "!S!\drivers" >nul 2>&1
+)
 mkdir !WL!:\Windows\Panther >nul 2>&1
 copy /y "!S!\unattend.xml" !WL!:\Windows\Panther\unattend.xml >nul
 bcdboot !WL!:\Windows /s !SL!: /f !FW! >nul

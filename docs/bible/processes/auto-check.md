@@ -15,7 +15,7 @@ sources:
   - apps/erp/app/api/qc-agent/**
   - apps/erp/lib/qc-agent/**
   - apps/erp/components/qc-agent/**
-updated: 2026-12-22
+updated: 2026-12-24
 ---
 
 ## What this is
@@ -550,6 +550,10 @@ plugged-in DB pen drive its partition, format, cluster size and the size and
 SHA-256 of its boot files. It is only read and stored, for diagnosing a laptop
 that won't start from the stick; see "A laptop that won't start from the pen
 drive" in the pen drive chapter.
+
+Storage drivers placed in the pen drive's `db\drivers` (Intel RST/VMD, RAID)
+are also added to the Windows it installs (2026-12-24). Without them, a machine
+whose disk needed one would crash at its first start.
 **Check again** tries again if it didn't finish. Mark it **N/A** when a laptop
 is sold without Microsoft 365.
 On Save, the cleanup also removes Windows' saved setup answers and automatic
