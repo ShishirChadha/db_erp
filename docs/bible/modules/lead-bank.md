@@ -73,6 +73,17 @@ There is no pg_cron job here (owner, 2026-12-23).
 
 ## Sources
 
+**Fetch is by area; campaigns narrow** (owner, 2026-12-24). The Fetch panel's
+"Fetch an area" box takes areas plus one or more ticked area sources
+(OpenStreetMap, Google Maps, and the Claude hiring/startups/associations/LinkedIn
+searches), which run one after another as separate `lead_fetches` rows. Every
+category is fetched and every detail kept; category, size, source and type are
+chosen later in a campaign. The one exception is Google Maps, which searches by
+words: it searches every category unless "Save credit: search only some
+categories" is used, and shows the estimated free Apify credit before it starts.
+Registers by date, win-back, website reading, "Find phone" and expo lists sit in
+"Other sources", one at a time.
+
 Each source has an (i) button on the Fetch panel, plus an "All sources explained" view: what it is, where the data comes from, which account it uses, cost, what it gives. The text lives in `lib/lead-bank/source-info.ts`; keep it true when a source changes.
 
 | Source | Cost | What comes in |

@@ -9,6 +9,7 @@ import { apiFetch } from '@/lib/api-client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Checkbox } from '@/components/ui/checkbox'
 import { StatusBadge } from '@/components/StatusBadge'
 import { Loader2, Play, Square, RotateCw, Info, CheckCircle2, XCircle, PauseCircle } from 'lucide-react'
 import { SimpleModal } from '@/components/SimpleModal'
@@ -52,16 +53,37 @@ export function FetchCard({ run }: { run: FetchRun }) {
   )
 }
 
+/** Sources that search an area. One Fetch can run several of them, one after another. */
+const AREA_SOURCES = ['osm', 'gmaps', 'hiring', 'startups', 'associations', 'linkedin'] as const satisfies readonly FetchSourceKey[]
+/** Sources that don't work by area: registers by date, win-back, filling in contacts already in the bank. */
+const OTHER_SOURCES = ['mca', 'udyam', 'customer', 'website', 'claude_enrich', 'exhibitors'] as const satisfies readonly FetchSourceKey[]
+type AreaSource = (typeof AREA_SOURCES)[number]
+type OtherSource = (typeof OTHER_SOURCES)[number]
+const isArea = (k: string): k is AreaSource => (AREA_SOURCES as readonly string[]).includes(k)
+
+/** compass/crawler-google-places: about $0.0045 a place plus a small start fee (same numbers as apify-maps.ts). */
+const GMAPS_USD_PER_PLACE = 0.0045
+const GMAPS_USD_PER_RUN = 0.01
+
+interface Job { source: FetchSourceKey; params: Record<string, unknown> }
+/** Read in click handlers only. */
+const clockNow = () => Date.now()
+
 export function BankFetch({ grid, preset, onChanged }: {
   grid: ReturnType<typeof useGrid>
   preset?: { source: FetchSourceKey; locality_ids?: string[]; date_from?: string } | null
   onChanged?: () => void
 }) {
-  const [source, setSource] = useState<FetchSourceKey>('osm')
+  // --- By area ---
   const [localityIds, setLocalityIds] = useState<string[]>([])
-  const [categoryIds, setCategoryIds] = useState<string[]>([])
-  const [keyword, setKeyword] = useState('')
+  const [areaSources, setAreaSources] = useState<AreaSource[]>(['osm'])
   const [perSearch, setPerSearch] = useState('20')
+  const [gmapsCats, setGmapsCats] = useState<string[]>([])
+  const [gmapsLimitOpen, setGmapsLimitOpen] = useState(false)
+  const [infoOpen, setInfoOpen] = useState<string | null>(null)
+  // --- Other sources ---
+  const [other, setOther] = useState<OtherSource>('mca')
+  const [keyword, setKeyword] = useState('')
   const [dateFrom, setDateFrom] = useState(daysAgo(7))
   const [dateTo, setDateTo] = useState(today())
   const [states, setStates] = useState<string[]>(['delhi', 'uttar pradesh'])
@@ -74,15 +96,17 @@ export function BankFetch({ grid, preset, onChanged }: {
   const [history, setHistory] = useState<FetchRun[]>([])
   const stopRef = useRef(false)
   const [looping, setLooping] = useState(false)
-  const [showInfo, setShowInfo] = useState(false)
   const [starting, setStarting] = useState(false)
   const [startedAt, setStartedAt] = useState<number | null>(null)
+  const [step, setStep] = useState<{ n: number; of: number } | null>(null)
   const resultRef = useRef<HTMLDivElement>(null)
   const [allInfo, setAllInfo] = useState(false)
+  const [apifyLeft, setApifyLeft] = useState<number | null>(null)
 
   useEffect(() => {
     if (!preset) return
-    setSource(preset.source)
+    if (isArea(preset.source)) setAreaSources([preset.source])
+    else setOther(preset.source as OtherSource)
     if (preset.locality_ids) setLocalityIds(preset.locality_ids)
     if (preset.date_from) { setDateFrom(preset.date_from); setDateTo(today()) }
   }, [preset])
@@ -93,10 +117,27 @@ export function BankFetch({ grid, preset, onChanged }: {
   }, [])
   useEffect(() => { loadHistory() }, [loadHistory])
 
-  const spec = FETCH_SOURCES.find((s) => s.key === source)!
+  // Free Apify credit left this month, for the Google Maps estimate (read only when it's ticked).
+  const wantsGmaps = areaSources.includes('gmaps')
+  useEffect(() => {
+    if (!wantsGmaps || apifyLeft !== null) return
+    Promise.all([apiFetch('/api/lead-bank/overview').then((r) => (r.ok ? r.json() : null)), apiFetch('/api/lead-bank/settings').then((r) => (r.ok ? r.json() : null))])
+      .then(([ov, cfg]) => {
+        const a = ov?.budget?.apify
+        if (!a || !cfg) return
+        setApifyLeft(Math.max(0, Math.min(Number(cfg.apify_monthly_usd_cap), a.limitUsd || 5) - Number(cfg.apify_reserve_usd) - a.usedUsd))
+      })
+      .catch(() => {})
+  }, [wantsGmaps, apifyLeft])
 
-  const loop = useCallback(async (run: FetchRun) => {
-    stopRef.current = false
+  const activeCats = grid.categories.filter((c) => c.active)
+  const gmapsSearches = gmapsCats.length || activeCats.length
+  const gmapsUsd = localityIds.length * (GMAPS_USD_PER_RUN + gmapsSearches * (Number(perSearch) || 20) * GMAPS_USD_PER_PLACE)
+  const claudeTicked = areaSources.filter((s) => FETCH_SOURCES.find((x) => x.key === s)?.claude)
+  const maxAreas = claudeTicked.length ? 5 : 10
+
+  /** Drives one fetch to its end (the server does short steps; this page asks for the next one). */
+  const loop = useCallback(async (run: FetchRun): Promise<FetchRun> => {
     setLooping(true)
     let current = run
     setActive(current)
@@ -110,30 +151,65 @@ export function BankFetch({ grid, preset, onChanged }: {
       if (current.status === 'running' && /still running on Apify/.test(current.message || '')) await new Promise((r) => setTimeout(r, 8000))
     }
     setLooping(false)
-    // Say how it ended, so nobody has to read the cards to know.
-    if (current.status === 'done') toast.success(`Fetch finished: ${current.new_count} new, ${current.already_in_bank} already in bank.`)
-    else if (current.status === 'failed') toast.error(`Fetch failed: ${current.error || current.message || 'unknown error'}`)
-    else if (current.status === 'running' && !stopRef.current) toast.message('Fetch paused. Press Continue under "Unfinished fetches" to carry on.')
+    return current
+  }, [])
+
+  /** Runs the jobs one after another; stops at the first one that fails or pauses. */
+  const runJobs = async (jobs: Job[]) => {
+    stopRef.current = false
+    setStartedAt(clockNow())
+    let added = 0
+    let finished = 0
+    for (let i = 0; i < jobs.length && !stopRef.current; i++) {
+      const job = jobs[i]
+      setStep(jobs.length > 1 ? { n: i + 1, of: jobs.length } : null)
+      setStarting(true)
+      setActive(null)
+      const res = await apiFetch('/api/lead-bank/fetch', { method: 'POST', body: JSON.stringify(job) }).catch(() => null)
+      const json = res ? await res.json().catch(() => ({})) : {}
+      setStarting(false)
+      if (!res?.ok) { toast.error(`${SOURCE_NAME(job.source)}: ${json.error || 'could not start.'}`); break }
+      if (i === 0) setTimeout(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50)
+      const end = await loop(json)
+      if (end.status === 'done') {
+        added += end.new_count
+        finished += 1
+        if (jobs.length > 1) toast.success(`${SOURCE_NAME(job.source)}: ${end.new_count} new, ${end.already_in_bank} already in bank.`)
+        continue
+      }
+      if (end.status === 'failed') toast.error(`${SOURCE_NAME(job.source)} failed: ${end.error || end.message || 'unknown error'}`)
+      else if (end.status === 'running' && !stopRef.current) toast.message(`${SOURCE_NAME(job.source)} paused. Press Continue under "Unfinished fetches" to carry on.`)
+      break
+    }
+    if (finished === jobs.length) toast.success(jobs.length > 1 ? `All ${jobs.length} sources finished: ${added} new contacts in the bank.` : `Fetch finished: ${added} new contacts in the bank.`)
+    setStep(null)
+    setApifyLeft(null)
     loadHistory()
     onChanged?.()
-  }, [loadHistory, onChanged])
+  }
 
-  const start = async () => {
+  const startArea = () => {
+    if (localityIds.length === 0) { toast.error('Pick at least one area.'); return }
+    if (areaSources.length === 0) { toast.error('Tick at least one source.'); return }
+    if (localityIds.length > maxAreas) { toast.error(`Claude sources take at most 5 areas per fetch. Untick some areas.`); return }
+    // Every category is fetched: campaigns do the narrowing later.
+    const jobs: Job[] = AREA_SOURCES.filter((s) => areaSources.includes(s)).map((s) => ({
+      source: s,
+      params: s === 'gmaps'
+        ? { locality_ids: localityIds, category_ids: gmapsCats, keyword: null, per_search: Number(perSearch) }
+        : { locality_ids: localityIds, category_ids: [], keyword: null },
+    }))
+    runJobs(jobs)
+  }
+
+  const startOther = () => {
+    const spec = FETCH_SOURCES.find((s) => s.key === other)!
     const params: Record<string, unknown> = {}
-    if (spec.needs === 'localities') { params.locality_ids = localityIds; params.category_ids = categoryIds }
-    if (source === 'gmaps') { params.keyword = keyword.trim() || null; params.per_search = Number(perSearch) }
-    if (source === 'exhibitors' || source === 'hiring' || source === 'linkedin' || source === 'startups' || source === 'associations') { params.keyword = keyword.trim() || null; params.locality_ids = localityIds; params.category_ids = categoryIds }
-    if (spec.needs === 'dates') { params.date_from = dateFrom; params.date_to = dateTo; if (source === 'mca') params.states = states; else params.districts = districts }
+    if (spec.needs === 'dates') { params.date_from = dateFrom; params.date_to = dateTo; if (other === 'mca') params.states = states; else params.districts = districts }
     if (spec.needs === 'months') { params.months_from = Number(monthsFrom); params.months_to = Number(monthsTo) }
-    if (source === 'website' || source === 'claude_enrich') params.limit = Number(limit)
-    setStarting(true)
-    setStartedAt(Date.now())
-    const res = await apiFetch('/api/lead-bank/fetch', { method: 'POST', body: JSON.stringify({ source, params }) }).catch(() => null)
-    const json = res ? await res.json().catch(() => ({})) : {}
-    setStarting(false)
-    if (!res?.ok) { toast.error(json.error || 'Could not start the fetch.'); return }
-    setTimeout(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50)
-    loop(json)
+    if (other === 'website' || other === 'claude_enrich') params.limit = Number(limit)
+    if (other === 'exhibitors') { params.keyword = keyword.trim() || null; params.locality_ids = []; params.category_ids = [] }
+    runJobs([{ source: other, params }])
   }
 
   const stop = async () => {
@@ -145,7 +221,9 @@ export function BankFetch({ grid, preset, onChanged }: {
     loadHistory()
   }
 
+  const busy = looping || starting || step !== null
   const running = history.filter((h) => h.status === 'running' && h.id !== active?.id)
+  const otherSpec = FETCH_SOURCES.find((s) => s.key === other)!
 
   return (
     <div className="space-y-4 max-w-3xl">
@@ -162,62 +240,115 @@ export function BankFetch({ grid, preset, onChanged }: {
           </div>
         </SimpleModal>
       )}
+
+      {/* ---------- Fetch by area ---------- */}
       <div className="rounded-md border p-4 space-y-4">
+        <div>
+          <div className="font-medium">Fetch an area</div>
+          <p className="text-xs text-muted-foreground">Everything found is kept with all its details: phone, email, website, address, pincode, category and size. Campaigns pick from it later by category, size, source and the rest.</p>
+        </div>
+        <Field label={`1. Areas (max ${maxAreas})`}>
+          <ChipPicker items={grid.localities.filter((l) => l.active)} value={localityIds} onChange={setLocalityIds} max={maxAreas}
+            label={(l) => `${l.name}${l.city ? `, ${l.city}` : ''}`} />
+        </Field>
+
+        <Field label="2. Sources (tick one or more; they run one after another)">
+          <div className="space-y-1.5">
+            {AREA_SOURCES.map((k) => {
+              const s = FETCH_SOURCES.find((x) => x.key === k)!
+              return (
+                <div key={k} className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <label className="flex flex-1 items-center gap-2 text-sm">
+                      <Checkbox checked={areaSources.includes(k)} onCheckedChange={(v) => setAreaSources((p) => (v === true ? [...p, k] : p.filter((x) => x !== k)))} />
+                      <span>{s.label}</span>
+                      <span className="text-xs text-muted-foreground">{s.claude ? 'Claude ₹' : k === 'gmaps' ? 'free credit' : 'free'}</span>
+                    </label>
+                    <Button type="button" size="icon" variant={infoOpen === k ? 'secondary' : 'ghost'} className="h-7 w-7 shrink-0" aria-label={`What is ${s.label}?`} title="What is this source?" onClick={() => setInfoOpen((v) => (v === k ? null : k))}>
+                      <Info className="h-4 w-4" />
+                    </Button>
+                  </div>
+                  {infoOpen === k && <SourceInfoCard k={k} />}
+                </div>
+              )
+            })}
+            <button type="button" className="text-xs text-primary hover:underline" onClick={() => setAllInfo(true)}>All sources explained</button>
+          </div>
+        </Field>
+
+        {wantsGmaps && (
+          <div className="rounded-md border border-dashed p-3 space-y-3">
+            <div className="text-sm font-medium">Google Maps</div>
+            <Field label="Places per search" hint="One search per category; each search brings back up to this many places.">
+              <Input type="number" min={5} max={60} value={perSearch} onChange={(e) => setPerSearch(e.target.value)} className="w-28" />
+            </Field>
+            <div className="text-sm tabular-nums">
+              {localityIds.length === 0 ? 'Pick an area to see the cost.' : <>
+                {gmapsSearches} searches × {Number(perSearch) || 20} places × {localityIds.length} area{localityIds.length > 1 ? 's' : ''} ≈ <b>${gmapsUsd.toFixed(2)}</b> of free Apify credit
+                {apifyLeft !== null && <> · <span className={gmapsUsd > apifyLeft ? 'text-destructive font-medium' : ''}>${apifyLeft.toFixed(2)} left this month</span></>}
+              </>}
+            </div>
+            {apifyLeft !== null && localityIds.length > 0 && gmapsUsd > apifyLeft && (
+              <p className="text-xs text-destructive">That is more than the free credit left, so Google Maps will refuse to start. Lower &quot;places per search&quot;, pick fewer areas, or search fewer categories below.</p>
+            )}
+            <div>
+              <button type="button" className="text-xs text-primary hover:underline" onClick={() => setGmapsLimitOpen((v) => !v)}>
+                {gmapsLimitOpen ? 'Hide' : 'Save credit: search only some categories'}{gmapsCats.length ? ` (${gmapsCats.length} picked)` : ''}
+              </button>
+              {gmapsLimitOpen && (
+                <div className="mt-2 space-y-1.5">
+                  <p className="text-xs text-muted-foreground">None picked = every category. This only changes what Google Maps searches for; OpenStreetMap still brings everything.</p>
+                  <ChipPicker items={activeCats} value={gmapsCats} onChange={setGmapsCats} label={(c) => c.name} />
+                </div>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground">Uses only Apify&apos;s free monthly credit; it refuses to start a run that could be billed, and keeps a reserve for GST lookups.</p>
+          </div>
+        )}
+        {claudeTicked.length > 0 && (
+          <p className="text-xs text-muted-foreground">The Claude sources cost about ₹4–8 per area each, and stop at the daily limit in Settings. They read only public pages from search results and never log in anywhere; phones come from each company&apos;s own website.</p>
+        )}
+
+        <FetchButtons busy={busy} label={starting && !active ? 'Starting…' : busy ? 'Fetching…' : 'Fetch'} onStart={startArea} onStop={stop} />
+      </div>
+
+      <div ref={resultRef}>
+        {(starting || active) && <FetchProgress run={starting ? null : active} looping={looping} startedAt={startedAt} step={step} />}
+      </div>
+
+      {/* ---------- Other sources ---------- */}
+      <div className="rounded-md border p-4 space-y-4">
+        <div>
+          <div className="font-medium">Other sources</div>
+          <p className="text-xs text-muted-foreground">These don&apos;t search an area: government registers by date, your past customers, and filling in phones for contacts already in the bank.</p>
+        </div>
         <Field label="Source">
           <div className="flex items-center gap-2">
-            <Select value={source} onValueChange={(v) => setSource(v as FetchSourceKey)}>
+            <Select value={other} onValueChange={(v) => setOther(v as OtherSource)}>
               <SelectTrigger className="w-full sm:w-[380px]"><SelectValue /></SelectTrigger>
               <SelectContent>
-                {FETCH_SOURCES.map((s) => <SelectItem key={s.key} value={s.key}>{s.label}{s.claude ? ' · Claude ₹' : ' · free'}</SelectItem>)}
+                {OTHER_SOURCES.map((k) => { const s = FETCH_SOURCES.find((x) => x.key === k)!; return <SelectItem key={k} value={k}>{s.label}{s.claude ? ' · Claude ₹' : ' · free'}</SelectItem> })}
               </SelectContent>
             </Select>
-            <Button type="button" size="icon" variant={showInfo ? 'secondary' : 'outline'} className="h-8 w-8 shrink-0" aria-label="What is this source?" title="What is this source?" onClick={() => setShowInfo((v) => !v)}>
+            <Button type="button" size="icon" variant={infoOpen === other ? 'secondary' : 'outline'} className="h-8 w-8 shrink-0" aria-label="What is this source?" title="What is this source?" onClick={() => setInfoOpen((v) => (v === other ? null : other))}>
               <Info className="h-4 w-4" />
             </Button>
           </div>
-          <button type="button" className="text-xs text-primary hover:underline" onClick={() => setAllInfo(true)}>All sources explained</button>
         </Field>
-        {showInfo && <SourceInfoCard k={source} />}
+        {infoOpen === other && <SourceInfoCard k={other} />}
 
-        {source === 'gmaps' && <p className="text-xs text-muted-foreground">Uses only Apify&apos;s free monthly credit (refuses to start if the run could be billed, and keeps a reserve for GST lookups). The Apify tool reads Google Maps pages, which Google&apos;s terms don&apos;t allow; these are numbers businesses publish themselves.</p>}
-        {(source === 'mca' || source === 'udyam') && <p className="text-xs text-muted-foreground">Government registers: names and addresses of businesses registered on those days. No phone numbers: run &quot;Find phone for companies with none&quot; afterwards (Claude), or they wait in the bank.</p>}
-        {spec.claude && <p className="text-xs text-muted-foreground">Costs Claude API money per step (about ₹4-8), stopped at the daily limit in Settings. Reads only public pages from search results; never logs in to LinkedIn or any other site. Phones come from each company&apos;s own website.</p>}
-
-        {(spec.needs === 'localities' || ['hiring', 'startups', 'associations', 'exhibitors', 'linkedin'].includes(source)) && (
-          <Field label={spec.claude ? 'Localities (none = all of Delhi NCR, max 5)' : 'Localities (max 10)'}>
-            <ChipPicker items={grid.localities.filter((l) => l.active)} value={localityIds} onChange={setLocalityIds} max={spec.claude ? 5 : 10}
-              label={(l) => `${l.name}${l.city ? `, ${l.city}` : ''}`} />
+        {other === 'exhibitors' && (
+          <Field label="Kind of expo" hint='e.g. "IT expo", "education fair", "pharma expo"'>
+            <Input value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="e.g. IT expo" />
           </Field>
         )}
-        {(['osm', 'gmaps', 'hiring', 'startups', 'associations', 'linkedin', 'exhibitors'] as string[]).includes(source) && (
-          <Field
-            label={source === 'osm' || source === 'gmaps' ? 'Categories (none = all)' : 'Categories (optional)'}
-            hint={source === 'gmaps' && categoryIds.length === 0 && !keyword.trim() ? 'All categories means one Google Maps search per category: uses more free credit. Pick a few, or type a keyword.' : undefined}
-          >
-            <div className="flex gap-3 text-xs">
-              <button type="button" className="text-primary hover:underline" onClick={() => setCategoryIds(grid.categories.filter((c) => c.active).map((c) => c.id))}>Select all</button>
-              <button type="button" className="text-primary hover:underline" onClick={() => setCategoryIds([])}>Clear</button>
-            </div>
-            <ChipPicker items={grid.categories.filter((c) => c.active)} value={categoryIds} onChange={setCategoryIds} label={(c) => c.name} />
-          </Field>
-        )}
-        {(['gmaps', 'hiring', 'startups', 'associations', 'exhibitors', 'linkedin'] as string[]).includes(source) && (
-          <Field label="Keyword (optional)" hint={source === 'exhibitors' ? 'e.g. "IT expo", "education fair", "pharma expo"' : 'Replaces the categories\' own search words.'}>
-            <Input value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder="e.g. coaching institute" />
-          </Field>
-        )}
-        {source === 'gmaps' && (
-          <Field label="Places per search" hint="20 places ≈ $0.09 of free credit per search word.">
-            <Input type="number" min={5} max={60} value={perSearch} onChange={(e) => setPerSearch(e.target.value)} className="w-28" />
-          </Field>
-        )}
-        {spec.needs === 'dates' && (
+        {otherSpec.needs === 'dates' && (
           <>
             <div className="flex flex-wrap gap-3">
               <Field label="Registered from"><Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="w-44" /></Field>
               <Field label="to"><Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="w-44" /></Field>
             </div>
-            {source === 'mca' ? (
+            {other === 'mca' ? (
               <Field label="States">
                 <ChipPicker items={['delhi', 'uttar pradesh', 'haryana'].map((s) => ({ id: s }))} value={states} onChange={setStates} label={(s) => s.id.replace(/\b\w/g, (c) => c.toUpperCase())} />
               </Field>
@@ -228,28 +359,18 @@ export function BankFetch({ grid, preset, onChanged }: {
             )}
           </>
         )}
-        {spec.needs === 'months' && (
+        {otherSpec.needs === 'months' && (
           <div className="flex flex-wrap items-end gap-3">
             <Field label="Last bought between (months ago)"><Input type="number" value={monthsFrom} onChange={(e) => setMonthsFrom(e.target.value)} className="w-24" /></Field>
             <Field label="and"><Input type="number" value={monthsTo} onChange={(e) => setMonthsTo(e.target.value)} className="w-24" /></Field>
           </div>
         )}
-        {(source === 'website' || source === 'claude_enrich') && (
-          <Field label="How many" hint={source === 'claude_enrich' ? 'Five companies per Claude call.' : 'Business websites to read (free).'}>
-            <Input type="number" min={1} max={source === 'website' ? 200 : 40} value={limit} onChange={(e) => setLimit(e.target.value)} className="w-28" />
+        {(other === 'website' || other === 'claude_enrich') && (
+          <Field label="How many" hint={other === 'claude_enrich' ? 'Five companies per Claude call.' : 'Business websites to read (free).'}>
+            <Input type="number" min={1} max={other === 'website' ? 200 : 40} value={limit} onChange={(e) => setLimit(e.target.value)} className="w-28" />
           </Field>
         )}
-
-        <div className="flex gap-2">
-          <Button onClick={start} disabled={looping || starting}>
-            {starting || looping ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Play className="h-4 w-4 mr-1" />}
-            {starting ? 'Starting…' : looping ? 'Fetching…' : 'Fetch'}
-          </Button>
-          {looping && <Button variant="outline" onClick={stop}><Square className="h-4 w-4 mr-1" />Stop</Button>}
-        </div>
-        <div ref={resultRef}>
-          {(starting || active) && <FetchProgress run={starting ? null : active} looping={looping} startedAt={startedAt} />}
-        </div>
+        <FetchButtons busy={busy} label={starting && !active ? 'Starting…' : busy ? 'Fetching…' : 'Fetch'} onStart={startOther} onStop={stop} />
       </div>
 
       {running.length > 0 && (
@@ -259,7 +380,7 @@ export function BankFetch({ grid, preset, onChanged }: {
             <div key={r.id} className="space-y-1">
               <FetchCard run={r} />
               <div className="flex gap-2">
-                <Button size="sm" variant="outline" disabled={looping} onClick={() => loop(r)}><RotateCw className="h-4 w-4 mr-1" />Continue</Button>
+                <Button size="sm" variant="outline" disabled={busy} onClick={async () => { stopRef.current = false; setStartedAt(null); const end = await loop(r); if (end.status === 'done') toast.success(`Fetch finished: ${end.new_count} new.`); loadHistory(); onChanged?.() }}><RotateCw className="h-4 w-4 mr-1" />Continue</Button>
                 <Button size="sm" variant="ghost" onClick={async () => { await apiFetch(`/api/lead-bank/fetch/${r.id}`, { method: 'POST', body: JSON.stringify({ action: 'stop' }) }); loadHistory() }}>Stop</Button>
               </div>
             </div>
@@ -273,6 +394,18 @@ export function BankFetch({ grid, preset, onChanged }: {
         {history.length === 0 && <p className="text-sm text-muted-foreground">Nothing fetched yet.</p>}
         <p className="text-xs text-muted-foreground">Last fetch {ago(history[0]?.started_at)}.</p>
       </div>
+    </div>
+  )
+}
+
+function FetchButtons({ busy, label, onStart, onStop }: { busy: boolean; label: string; onStart: () => void; onStop: () => void }) {
+  return (
+    <div className="flex gap-2">
+      <Button onClick={onStart} disabled={busy}>
+        {busy ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Play className="h-4 w-4 mr-1" />}
+        {label}
+      </Button>
+      {busy && <Button variant="outline" onClick={onStop}><Square className="h-4 w-4 mr-1" />Stop</Button>}
     </div>
   )
 }
@@ -297,7 +430,7 @@ function SourceInfoCard({ k }: { k: FetchSourceKey }) {
 }
 
 /** The big "is it working?" box under the Fetch button. */
-function FetchProgress({ run, looping, startedAt }: { run: FetchRun | null; looping: boolean; startedAt: number | null }) {
+function FetchProgress({ run, looping, startedAt, step }: { run: FetchRun | null; looping: boolean; startedAt: number | null; step?: { n: number; of: number } | null }) {
   const [now, setNow] = useState(() => Date.now())
   const live = !run || (run.status === 'running' && looping)
   useEffect(() => {
@@ -325,7 +458,7 @@ function FetchProgress({ run, looping, startedAt }: { run: FetchRun | null; loop
     <div className={`rounded-md border p-3 space-y-1.5 ${tone}`} role="status" aria-live="polite">
       <div className="flex items-center gap-2 font-medium">
         {status === 'done' ? <CheckCircle2 className="h-4 w-4" /> : status === 'failed' ? <XCircle className="h-4 w-4" /> : status === 'stopped' || !looping && run ? <PauseCircle className="h-4 w-4" /> : <Loader2 className="h-4 w-4 animate-spin" />}
-        <span>{title}</span>
+        <span>{step ? `Source ${step.n} of ${step.of}${run ? `: ${SOURCE_NAME(run.source)}` : ''} · ` : run ? `${SOURCE_NAME(run.source)} · ` : ''}{title}</span>
         {from && <span className="ml-auto text-xs font-normal tabular-nums opacity-75">{elapsed}</span>}
       </div>
       {run && (
