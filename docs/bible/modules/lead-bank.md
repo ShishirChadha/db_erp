@@ -75,7 +75,7 @@ There is no pg_cron job here (owner, 2026-12-23).
 
 | Source | Cost | What comes in |
 |---|---|---|
-| OpenStreetMap (`sources/osm.ts`) | free | Businesses in a locality circle by category tags. About 1 in 5 has a phone and a third have a website. |
+| OpenStreetMap (`sources/osm.ts`) | free | Businesses in a locality circle by category tags (no category picked = all active ones). About 1 in 5 has a phone and a third have a website. A locality's map point is looked up once (Nominatim); the answer must carry the locality's number or its Roman form ("Techzone IV"), and a range ("Sector 125-127") is retried as its first sector. If it still can't be found, set lat/lng in Localities. |
 | Business websites (`sources/website.ts`) | free | The phone/email/WhatsApp a business publishes on its own site (tel:, mailto:, wa.me, JSON-LD, text). Respects robots.txt and uses `guardedFetch`. Runs automatically after any fetch for new contacts with a website. |
 | Google Maps via Apify (`sources/apify-maps.ts`) | Apify free credit only | Refuses to start unless the account is on the FREE plan and the run fits under `apify_monthly_usd_cap − apify_reserve_usd` (the reserve keeps credit for GST lookups). |
 | MCA company register (`sources/datagov.ts`) | free | New companies by state and registration day: name, CIN, class, paid-up capital (gives the size estimate), address. **No phone.** |

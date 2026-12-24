@@ -155,7 +155,14 @@ export function BankFetch({ grid, preset, onChanged }: {
           </Field>
         )}
         {(['osm', 'gmaps', 'hiring', 'startups', 'associations', 'linkedin', 'exhibitors'] as string[]).includes(source) && (
-          <Field label={source === 'osm' ? 'Categories' : 'Categories (optional)'}>
+          <Field
+            label={source === 'osm' || source === 'gmaps' ? 'Categories (none = all)' : 'Categories (optional)'}
+            hint={source === 'gmaps' && categoryIds.length === 0 && !keyword.trim() ? 'All categories means one Google Maps search per category: uses more free credit. Pick a few, or type a keyword.' : undefined}
+          >
+            <div className="flex gap-3 text-xs">
+              <button type="button" className="text-primary hover:underline" onClick={() => setCategoryIds(grid.categories.filter((c) => c.active).map((c) => c.id))}>Select all</button>
+              <button type="button" className="text-primary hover:underline" onClick={() => setCategoryIds([])}>Clear</button>
+            </div>
             <ChipPicker items={grid.categories.filter((c) => c.active)} value={categoryIds} onChange={setCategoryIds} label={(c) => c.name} />
           </Field>
         )}

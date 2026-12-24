@@ -14,21 +14,27 @@ import { pincodeIn } from '../server'
 const OVERPASS_SERVERS = ['https://overpass-api.de/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter']
 const BUSY = new Set([429, 502, 503, 504])
 const NOMINATIM = 'https://nominatim.openstreetmap.org/search'
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII']
 
 export async function ensureCoordinates(loc: LocalityRow): Promise<LocalityRow> {
   if (loc.lat != null && loc.lng != null) return loc
   // A sector range ("Sector 125-127") makes Nominatim guess, and on
   // 2026-12-23 it answered with Sector 18. So the place it returns must carry
   // the locality's first number, and a range is retried as its first sector.
+  // OSM also writes some areas in Roman numerals ("Techzone IV", not
+  // "Techzone 4", 2026-12-24), so a small number is tried that way too.
   const num = loc.name.match(/\d+/)?.[0] || null
-  const names = [...new Set([loc.name, loc.name.replace(/(\d+)(\s*[-–/&]\s*\d+)+/, '$1')])]
+  const roman = num && Number(num) >= 1 && Number(num) <= 12 ? ROMAN[Number(num) - 1] : null
+  const first = loc.name.replace(/(\d+)(\s*[-–/&]\s*\d+)+/, '$1')
+  const names = [...new Set([loc.name, first, ...(roman ? [first.replace(/\b\d+\b/, roman)] : [])])]
+  const numRe = num ? new RegExp(`(^|\\D)${num}(\\D|$)${roman ? `|\\b${roman}\\b` : ''}`) : null
   let hit: { lat: string; lon: string } | null = null
   for (const name of names) {
     const q = [name, loc.city, loc.state, 'India'].filter(Boolean).join(', ')
     const res = await guardedFetch(`${NOMINATIM}?format=json&limit=3&countrycodes=in&q=${encodeURIComponent(q)}`, { timeoutMs: 15000, maxBytes: 200_000 })
     if (res.status !== 200) throw new Error(`Could not find "${q}" on the map (HTTP ${res.status}).`)
     const hits = JSON.parse(res.body) as { lat: string; lon: string; display_name: string }[]
-    hit = hits.find((h) => !num || new RegExp(`(^|\\D)${num}(\\D|$)`).test(h.display_name)) || null
+    hit = hits.find((h) => !numRe || numRe.test(h.display_name)) || null
     if (hit) break
   }
   if (!hit) throw new Error(`Could not find "${loc.name}" on the map. Set its latitude/longitude in Localities.`)

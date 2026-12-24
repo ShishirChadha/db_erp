@@ -44,7 +44,7 @@ export async function initialCursor(source: FetchSourceKey, params: any): Promis
     case 'gmaps': {
       if (localityIds.length === 0) throw new Error('Pick at least one locality.')
       if (localityIds.length > 10) throw new Error('Pick at most 10 localities per fetch.')
-      if (source === 'osm' && categoryIds.length === 0) throw new Error('Pick at least one category.')
+      // No categories picked = every active category (loadCategories() below).
       return { i: 0, enrich: [], runs: [] }
     }
     case 'mca':
