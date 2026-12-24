@@ -162,6 +162,8 @@ looks fine but can't start a laptop. See **pen-drive**.
 runs online, it replaces the stick's small files (the installer and the scripts)
 with the ERP's current ones. It never touches the key, the Wi-Fi, the Office
 edition or the Windows files. See **pen-drive**.
+Each run started from the stick records what was refreshed (file names only),
+and its run page shows it.
 
 **Driver library (2026-12-04):** maker drivers a laptop installed OK are kept
 per model on the office server and carried by pen drives. Only the makers' own

@@ -51,6 +51,21 @@ export function usableSerial(raw: unknown): string | null {
 }
 
 /** The options a pen-drive run is created with, per purpose. */
+/** The stick's own files, as the pen drive's menu refreshed them before
+ * starting the run (lib/qc-agent/launcher.ts STICK_FILES): kept on the run as
+ * options.stick_refresh and shown on its page. */
+export const STICK_FILE_NAMES = ['deploy.cmd', 'go.ps1', 'firstlogon.ps1', 'unattend.xml', 'chrome-assoc.xml', 'line.txt'] as const
+export interface StickRefresh { state: 'updated' | 'current' | 'offline'; updated: string[]; failed: string[]; at: string }
+export function parseStickRefresh(raw: unknown): StickRefresh | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  const state = r.state === 'updated' || r.state === 'current' || r.state === 'offline' ? r.state : null
+  if (!state) return null
+  const names = (v: unknown) => [...new Set(String(v ?? '').split(',').map((x) => x.trim()))]
+    .filter((x): x is (typeof STICK_FILE_NAMES)[number] => (STICK_FILE_NAMES as readonly string[]).includes(x))
+  return { state, updated: names(r.updated), failed: names(r.failed), at: new Date().toISOString() }
+}
+
 export function usbRunOptions(purpose: UsbPurpose, keyId: string, serial: string | null, complaints: string[], officeKind?: string | null, macs?: string): Record<string, unknown> {
   const base = { source: 'usb', usb_key_id: keyId, usb_purpose: purpose, ...(serial ? { usb_serial: serial } : {}), ...(macs ? { usb_mac: macs } : {}), ...(officeKind === 'business' || officeKind === 'home' ? { office_kind: officeKind } : {}) }
   if (purpose === 'troubleshoot') {

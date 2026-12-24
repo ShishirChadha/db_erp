@@ -6,6 +6,7 @@
 // changes until the technician presses Fix. Start from a repair job
 // (?job=<id>) or standalone and attach the run to a job later.
 
+import { StickRefreshNote, type StickRefreshInfo } from '@/components/qc-agent/StickRefreshNote'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
@@ -25,6 +26,7 @@ import { INTENT_BY_ID, parseRequest } from '@/lib/qc-agent/intents'
 interface Job { id: string; job_number: string; problem_description?: string | null; customer_device_description?: string | null; customer_device_serial?: string | null; customers?: { customer_name?: string | null; phone?: string | null } | null }
 interface TView {
   id: string; code: string; command: string; status: string; expired: boolean
+  options?: { stick_refresh?: StickRefreshInfo }
   script_connected: boolean; reported_at: string | null
   background: { stage: string | null; stage_progress: number | null }
   windows_update?: WindowsUpdateBox | null
@@ -254,6 +256,7 @@ function RunView({ view, onRefresh, canEditJobs }: { view: TView; onRefresh: () 
   const counts = t.cards.reduce((m, c) => ({ ...m, [c.state]: (m[c.state] || 0) + 1 }), {} as Record<string, number>)
   return (
     <div className="space-y-4">
+      <StickRefreshNote info={view.options?.stick_refresh} />
       {/* code + connection */}
       <div className="rounded-md border bg-card p-4 space-y-3">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">

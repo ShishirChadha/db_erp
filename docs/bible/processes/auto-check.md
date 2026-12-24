@@ -559,6 +559,8 @@ pen drive chapter).
 Whenever the pen drive's menu runs online, it also refreshes the stick's own
 small files from the ERP, the installer included, so an old stick installs with
 the current steps (2026-12-24, "Pen drives update themselves").
+The run page then shows a note at the top: pen drive updated (with which files),
+already up to date, or not checked.
 **Check again** tries again if it didn't finish. Mark it **N/A** when a laptop
 is sold without Microsoft 365.
 On Save, the cleanup also removes Windows' saved setup answers and automatic

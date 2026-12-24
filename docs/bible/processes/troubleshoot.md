@@ -24,7 +24,7 @@ sources:
   - apps/erp/app/api/qc-agent/[code]/recheck/route.ts
   - supabase/migrations/20261215_troubleshoot_assistant.sql
   - supabase/migrations/20261215b_troubleshoot_follow_up.sql
-updated: 2026-12-15
+updated: 2026-12-24
 ---
 
 ## What this is
@@ -150,6 +150,10 @@ A troubleshoot run can also start from the laptop itself, with a shop pen drive
 the safe fixes run by themselves, and the result shows on the laptop's screen.
 Network reset and Windows updates still need the Fix button here. See
 **pen-drive**.
+
+A run started this way shows, at the top of its page, whether the menu brought
+the pen drive's own files up to date first (2026-12-24, see "Pen drives update
+themselves" in **pen-drive**).
 
 The same diagnosis and fixes are also available **inside Auto Check** (Try to fix on the laptop's test page and on the review screen). See **auto-check**.
 

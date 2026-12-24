@@ -65,13 +65,15 @@ if ($usbKey) {
   # its marker (never an error page). Never the key, Wi-Fi, office.xml or the
   # Windows files, and never "DB Auto Check.cmd": cmd.exe is running it now and
   # reads it as it goes. Stops at the first failure (offline).
-  $fresh = 0
+  # What happened is sent with the run (/q/usb/start) and shown on its page.
+  $fresh = 0; $stickState = 'offline'; $stickUpd = @(); $stickBad = @()
   foreach ($sf in @(__STICKFILES__)) {
     $sfp = $sf.Split('|')
     $new = $null
     try { $new = (Invoke-WebRequest -Uri ($Base + '/q/usb-files/' + $sfp[0]) -UseBasicParsing -TimeoutSec 8).RawContentStream.ToArray() } catch { break }
+    if ($stickState -eq 'offline') { $stickState = 'current' }
     try {
-      if ($new.Length -lt 50 -or -not [Text.Encoding]::ASCII.GetString($new).Contains($sfp[2])) { continue }
+      if ($new.Length -lt 50 -or -not [Text.Encoding]::ASCII.GetString($new).Contains($sfp[2])) { $stickBad += $sfp[0]; continue }
       $dest = Join-Path $usbRoot $sfp[1]
       if (Test-Path -LiteralPath $dest) {
         $old = [IO.File]::ReadAllBytes($dest)
@@ -81,9 +83,11 @@ if ($usbKey) {
       [IO.File]::WriteAllBytes($tmp, $new)
       if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Force }
       [IO.File]::Move($tmp, $dest)
-      $fresh++
-    } catch {}
+      $fresh++; $stickUpd += $sfp[0]
+    } catch { $stickBad += $sfp[0] }
   }
+  if ($fresh) { $stickState = 'updated' }
+  if ($stickBad.Count) { Write-Host ('  Could not update on the pen drive: ' + ($stickBad -join ', ')) -ForegroundColor Yellow }
   if ($fresh) { Write-Host ('  Pen drive brought up to date (' + $fresh + ' file(s)).') -ForegroundColor DarkGray }
   $features = @(__FEATURES__)
   Write-Host '  Shop pen drive found - no code needed.' -ForegroundColor Green
@@ -298,7 +302,7 @@ if ($usbKey) {
     try { $macs = (@(Get-NetAdapter -Physical -ErrorAction Stop | Where-Object { "$($_.InterfaceDescription)" -notmatch 'USB|Bluetooth|Virtual' } | ForEach-Object { $m = "$($_.PermanentAddress)"; if (-not $m) { $m = "$($_.MacAddress)" }; $m }) -join ',') } catch {}
     try { $sn = '' + (Get-CimInstance Win32_BIOS -ErrorAction Stop).SerialNumber } catch { try { $sn = '' + (Get-WmiObject Win32_BIOS).SerialNumber } catch {} }
     try { $cs = Get-CimInstance Win32_ComputerSystem -ErrorAction Stop; $mf = '' + $cs.Manufacturer; $md = '' + $cs.Model } catch { try { $cs = Get-WmiObject Win32_ComputerSystem; $mf = '' + $cs.Manufacturer; $md = '' + $cs.Model } catch {} }
-    $body = @{ key = $usbKey; purpose = $purpose; serial = $sn.Trim(); manufacturer = $mf.Trim(); model = $md.Trim(); complaints = ($complaints -join ','); macs = $macs; ask = $askText; all = $tsAll; allow_script = $allowScript } | ConvertTo-Json -Compress
+    $body = @{ key = $usbKey; purpose = $purpose; serial = $sn.Trim(); manufacturer = $mf.Trim(); model = $md.Trim(); complaints = ($complaints -join ','); macs = $macs; ask = $askText; all = $tsAll; allow_script = $allowScript; stick = @{ state = $stickState; updated = ($stickUpd -join ','); failed = ($stickBad -join ',') } } | ConvertTo-Json -Compress
     while (-not $c) {
       try {
         $r = Invoke-RestMethod -Method Post -Uri ($Base + '/q/usb/start') -ContentType 'application/json' -Body $body -UseBasicParsing -TimeoutSec 30

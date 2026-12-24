@@ -379,6 +379,17 @@ files with the ERP's and replaces any that differ. The files are `deploy.cmd`,
 instructions file (`STICK_FILES` in `lib/qc-agent/launcher.ts`). It prints "Pen
 drive brought up to date (n file(s))" when something changed.
 
+The result also goes into the ERP with the run (`options.stick_refresh`, file
+names only). The top of the run page, on Auto Check or Troubleshoot, shows one
+of:
+- **"Pen drive updated"**, with the files that changed;
+- **"Pen drive checked: already up to date"**;
+- **"Pen drive not checked"** (the ERP couldn't be reached);
+- plus any file that couldn't be written, e.g. on a write-protected stick.
+
+Runs started by the first sign-in after a Windows install show nothing, because
+the stick was already pulled out.
+
 - A file is replaced only when the ERP's copy has that file's marker, never with
   an error page, and it goes through a `.new` file and a rename.
 - It stops at the first failed download, so offline costs nothing.

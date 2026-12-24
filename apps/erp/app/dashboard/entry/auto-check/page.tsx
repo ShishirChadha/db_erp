@@ -1,5 +1,6 @@
 'use client'
 
+import { StickRefreshNote, type StickRefreshInfo } from '@/components/qc-agent/StickRefreshNote'
 import { macCommand, publicOrigin, windowsCommand } from '@/lib/qc-agent/origin'
 
 // Auto Check -- stock in + strict QC for a laptop/desktop, driven by a script
@@ -44,7 +45,7 @@ interface SessionView {
   status: 'waiting' | 'running' | 'completed'
   expired: boolean
   expires_at: string
-  options: { heat_test?: boolean; install_drivers?: boolean; asset_id?: string; picked_unit?: boolean; check_only?: boolean; source?: string; review?: { decisions?: Record<string, Decision>; sticker_serial?: string; different_unit?: boolean | null; saved_at?: string } }
+  options: { heat_test?: boolean; install_drivers?: boolean; asset_id?: string; picked_unit?: boolean; check_only?: boolean; source?: string; stick_refresh?: StickRefreshInfo; review?: { decisions?: Record<string, Decision>; sticker_serial?: string; different_unit?: boolean | null; saved_at?: string } }
   qc_fix?: { cards: Card[]; fix_run: FixRunBox | null } | null
   reported_at: string | null
   windows_update?: WindowsUpdateBox | null
@@ -202,6 +203,7 @@ function AutoCheckPage() {
   if (view.status === 'completed') {
     return (
       <Shell>
+        <StickRefreshNote info={view.options.stick_refresh} />
         <div className="rounded-md border border-success bg-success/10 p-4 space-y-2">
           <div className="font-semibold">{view.asset_id ? 'Saved.' : view.options.check_only ? 'Check closed — nothing was stocked in.' : 'Saved.'}</div>
           <div className="flex flex-wrap gap-4 text-sm">
@@ -234,10 +236,11 @@ function AutoCheckPage() {
     )
   }
 
-  if (!view.evaluation) return <Shell another><WaitingForLaptop view={view} /></Shell>
+  if (!view.evaluation) return <Shell another><StickRefreshNote info={view.options.stick_refresh} /><WaitingForLaptop view={view} /></Shell>
 
   return (
     <Shell another>
+      <StickRefreshNote info={view.options.stick_refresh} />
       <Review
         key={`${view.id}:${view.options.asset_id || ''}:${view.retest?.at || ''}`}
         view={view}
