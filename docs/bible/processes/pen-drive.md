@@ -5,7 +5,7 @@ kind: process
 audience: [owner, manager, employee]
 module: live-stock-qc
 routes: [/q/go, /q/usb/start, '/q/pendrive/[ticket]/[os]', '/q/usb-files/[name]', /dashboard/entry/pen-drive, '/qc-test/[code]', /dashboard/entry/auto-check, /dashboard/troubleshoot, /dashboard/settings]
-keywords: [pen drive, usb, key, auto check, check only, troubleshoot, brightness, fix by itself, no code, type what you want, option 6, update a pen drive, self-updating]
+keywords: [pen drive, usb, key, auto check, check only, troubleshoot, brightness, fix by itself, no code, type what you want, option 6, update a pen drive, self-updating, stick refresh]
 sources:
   - apps/erp/lib/qc-agent/usb-keys.ts
   - apps/erp/app/q/usb/start/route.ts
@@ -370,8 +370,28 @@ newest version (the first sign-in joins the shop Wi-Fi to do so) and run that.
 With no internet they carry on with the stick's copy. So a change to them
 reaches every stick without re-making it.
 
+**The stick's own files are kept current too (2026-12-24).** Running the newest
+script in memory doesn't help the Windows installer (`db\deploy.cmd`), which
+runs before Windows exists, with no internet, from the stick's copy. So every
+time **DB Auto Check.cmd** runs online, the menu also compares the stick's small
+files with the ERP's and replaces any that differ. The files are `deploy.cmd`,
+`go.ps1`, `firstlogon.ps1`, `unattend.xml`, `chrome-assoc.xml` and the
+instructions file (`STICK_FILES` in `lib/qc-agent/launcher.ts`). It prints "Pen
+drive brought up to date (n file(s))" when something changed.
+
+- A file is replaced only when the ERP's copy has that file's marker, never with
+  an error page, and it goes through a `.new` file and a rename.
+- It stops at the first failed download, so offline costs nothing.
+- It never touches the key, the Wi-Fi, `office.xml` (the edition picked when the
+  stick was made), the Windows files, or **DB Auto Check.cmd** itself: cmd.exe
+  is running that file and reads it as it goes.
+- It doesn't happen during a Windows install, because the stick is pulled out
+  before Windows starts. Using the stick once for a check or troubleshoot is
+  enough.
+
 **Sticks made before 15 Dec 2026 need one last Update a pen drive** to get this.
-After that, updating is needed only for the big Windows files or the key.
+After that, updating is needed only for the big Windows files, the key, or a
+change to `office.xml`.
 
 ## Starting from the pen drive without typing (2026-12-05)
 

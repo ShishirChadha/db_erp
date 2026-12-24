@@ -556,6 +556,9 @@ are also added to the Windows it installs (2026-12-24). Without them, a machine
 whose disk needed one would crash at its first start. A Dell Precision whose
 NVMe sits behind Intel VMD needs VMD turned off in the BIOS instead (see the
 pen drive chapter).
+Whenever the pen drive's menu runs online, it also refreshes the stick's own
+small files from the ERP, the installer included, so an old stick installs with
+the current steps (2026-12-24, "Pen drives update themselves").
 **Check again** tries again if it didn't finish. Mark it **N/A** when a laptop
 is sold without Microsoft 365.
 On Save, the cleanup also removes Windows' saved setup answers and automatic

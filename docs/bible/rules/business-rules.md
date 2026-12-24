@@ -158,6 +158,11 @@ writer reads every big file back from the stick and compares it with the office
 server's checksums. A stick that loses data is refused: a fake "128 GB" stick
 looks fine but can't start a laptop. See **pen-drive**.
 
+**A pen drive keeps itself current (2026-12-24):** whenever the pen drive's menu
+runs online, it replaces the stick's small files (the installer and the scripts)
+with the ERP's current ones. It never touches the key, the Wi-Fi, the Office
+edition or the Windows files. See **pen-drive**.
+
 **Driver library (2026-12-04):** maker drivers a laptop installed OK are kept
 per model on the office server and carried by pen drives. Only the makers' own
 download hosts are accepted, the server re-downloads and verifies each file

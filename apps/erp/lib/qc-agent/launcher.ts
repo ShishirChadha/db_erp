@@ -14,8 +14,9 @@ import { usefulCommandsText } from './commands'
 // 2 just check (no entry), 3 troubleshoot (pick the problems here), 4 restart
 // into the pen drive, 5 set up without Auto Check (Office / Chrome / Windows
 // updates / drivers, nothing goes into the ERP), and the key starts the run itself via POST /q/usb/start. The key is only READ from the
-// stick -- nothing on the stick is ever executed, and it is never copied to
-// the laptop. See lib/qc-agent/usb-keys.ts.
+// stick and never copied to the laptop. See lib/qc-agent/usb-keys.ts. Since
+// 2026-12-24 the menu also refreshes the stick's own small files from the ERP
+// (STICK_FILES below), so an old stick's installer stays current.
 //
 // (A double-click .cmd launcher on a pen drive was tried and removed
 // 2026-11-30: Windows Defender blocks a file that elevates itself and runs
@@ -58,6 +59,32 @@ try {
 } catch {}
 
 if ($usbKey) {
+  # Keep the stick's own small files current (2026-12-24). The Windows installer
+  # (db\deploy.cmd) runs before Windows, offline, so it only ever has the copy on
+  # the stick. A file is replaced only when the ERP's copy is different AND has
+  # its marker (never an error page). Never the key, Wi-Fi, office.xml or the
+  # Windows files, and never "DB Auto Check.cmd": cmd.exe is running it now and
+  # reads it as it goes. Stops at the first failure (offline).
+  $fresh = 0
+  foreach ($sf in @(__STICKFILES__)) {
+    $sfp = $sf.Split('|')
+    $new = $null
+    try { $new = (Invoke-WebRequest -Uri ($Base + '/q/usb-files/' + $sfp[0]) -UseBasicParsing -TimeoutSec 8).RawContentStream.ToArray() } catch { break }
+    try {
+      if ($new.Length -lt 50 -or -not [Text.Encoding]::ASCII.GetString($new).Contains($sfp[2])) { continue }
+      $dest = Join-Path $usbRoot $sfp[1]
+      if (Test-Path -LiteralPath $dest) {
+        $old = [IO.File]::ReadAllBytes($dest)
+        if ([Convert]::ToBase64String($old) -eq [Convert]::ToBase64String($new)) { continue }
+      }
+      $tmp = $dest + '.new'
+      [IO.File]::WriteAllBytes($tmp, $new)
+      if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Force }
+      [IO.File]::Move($tmp, $dest)
+      $fresh++
+    } catch {}
+  }
+  if ($fresh) { Write-Host ('  Pen drive brought up to date (' + $fresh + ' file(s)).') -ForegroundColor DarkGray }
   $features = @(__FEATURES__)
   Write-Host '  Shop pen drive found - no code needed.' -ForegroundColor Green
   Write-Host ''
@@ -319,8 +346,22 @@ const ascii = (x: string) => x.replace(/[^\x20-\x7E]/g, '').replace(/['~]/g, '')
 const intentList = () => INTENTS.map((i) => `'${[i.id, i.kind, ascii(i.text), i.words.replace(/'/g, ''), (i.officeApps || []).join(','), i.feature || ''].join('~')}'`).join(',')
 const fillerList = () => [...FILLER_WORDS].map((w) => `'${w}'`).join(',')
 
+// The stick files the menu refreshes: /q/usb-files name | path on the stick |
+// a text every good copy contains. Matches the writer's SMALL_FILES
+// (lib/qc-agent/usb/writer.ts) plus the instructions file; office.xml (the
+// edition picked at make time) and "DB Auto Check.cmd" (running) are left alone.
+const STICK_FILES: [string, string, string][] = [
+  ['deploy.cmd', 'db\\deploy.cmd', 'DB pen drive - install Windows'],
+  ['go.ps1', 'db\\go.ps1', '# DB-GO-V1'],
+  ['firstlogon.ps1', 'db\\firstlogon.ps1', '# DB-FIRSTLOGON-V1'],
+  ['unattend.xml', 'db\\unattend.xml', '<unattend'],
+  ['chrome-assoc.xml', 'db\\chrome-assoc.xml', 'DefaultAssociations'],
+  ['line.txt', 'DB Auto Check - copy this line.txt', 'DB Auto Check - how to start'],
+]
+const stickFileList = () => STICK_FILES.map((f) => `'${f.join('|')}'`).join(',')
+
 export function buildGoScript(base: string): string {
-  return crlf(GO_SCRIPT.replace('__BASE__', safe(base)).replace('__FEATURES__', featureList()).replace('__INTENTS__', intentList()).replace('__FILLER__', fillerList()))
+  return crlf(GO_SCRIPT.replace('__BASE__', safe(base)).replace('__STICKFILES__', stickFileList()).replace('__FEATURES__', featureList()).replace('__INTENTS__', intentList()).replace('__FILLER__', fillerList()))
 }
 
 /**
