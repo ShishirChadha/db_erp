@@ -7,7 +7,7 @@ routes: []
 keywords: [rules, policy, invariant, must not, redaction, cost price, vendor, margin, approval, employee entry, immediately real, numbering, appointment number generation]
 sources:
   - CLAUDE.md
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 ## Entries are immediately real — there is no owner-approval gate
@@ -201,7 +201,9 @@ row, and a trigger moves the lead's status and its rest period; app code never
 writes those. A do-not-contact or wrong number is kept as a sha256 hash that
 outlives an erase, and every import and draw checks it. Every fetch is started
 by a person (no scheduled jobs). Logged-in platforms are never scraped, and
-Justdial/IndiaMART are never a source. See **lead-bank**.
+Justdial/IndiaMART are never a source. Callers never see where a lead came from
+(source, found-on page, website link); only managers and the owner do. See
+**lead-bank**.
 
 ## API-layer role enforcement, not RLS, not middleware
 
