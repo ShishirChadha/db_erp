@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef, Suspense } from 'react'
 import dynamic from 'next/dynamic'
 import { createClient } from '@/lib/supabase/client'
+import { apiFetch } from '@/lib/api-client'
 import { useIsDesktopViewport } from '@/lib/useIsDesktopViewport'
 import { useResizablePaneWidth } from '@/lib/useResizablePaneWidth'
 import { useUrlState } from '@/lib/useUrlState'
@@ -272,16 +273,18 @@ function VendorsPage() {
     if (!form.gst_number || form.gst_number.length !== 15) return
     setFetchingGst(true)
     try {
-      const res = await fetch(`/api/gst?gst=${form.gst_number}`)
+      // apiFetch: the lookup needs the login (plain fetch got 401, so nothing ever filled in).
+      const res = await apiFetch(`/api/gst?gst=${encodeURIComponent(form.gst_number)}`)
       const data = await res.json()
       if (data.company_name) {
         setForm((prev: VendorFormState) => ({
           ...prev,
           gst_company_name: data.company_name,
           company_name: data.company_name,
+          address_line1: prev.address_line1 || data.address || '',
         }))
       } else {
-        setError('GST number not found. Please check.')
+        setError(data.error || 'GST number not found. Please check.')
       }
     } catch (err) {
       setError('Failed to verify GST. Try again.')

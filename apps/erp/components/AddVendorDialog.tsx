@@ -39,12 +39,13 @@ export function AddVendorDialog({
     if (!form.gst_number || form.gst_number.length !== 15) return
     setFetchingGst(true)
     try {
-      const res = await fetch(`/api/gst?gst=${form.gst_number}`)
+      // apiFetch: the lookup needs the login (plain fetch got 401, so nothing ever filled in).
+      const res = await apiFetch(`/api/gst?gst=${encodeURIComponent(form.gst_number)}`)
       const data = await res.json()
       if (data.company_name) {
-        setForm((prev) => ({ ...prev, gst_company_name: data.company_name, company_name: data.company_name }))
+        setForm((prev) => ({ ...prev, gst_company_name: data.company_name, company_name: data.company_name, address_line1: prev.address_line1 || data.address || '' }))
       } else {
-        setErr('GST number not found. Please check.')
+        setErr(data.error || 'GST number not found. Please check.')
       }
     } catch {
       setErr('Failed to verify GST. Try again.')

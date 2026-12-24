@@ -1,21 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { ApifyClient } from 'apify-client';
 import { getSessionUser } from '@/lib/auth/session';
 import { stateCodeFromGstin, stateNameFromCode } from '@/lib/gstStateCodes';
 
-// Define the expected shape of the GST API response
+// GST portal lookup through Apify's themineworks/gst-taxpayer-lookup
+// (2026-12-24). It replaced mikolabs/gst, which Apify now blocks until the
+// account grants it FULL access to the whole Apify account (403
+// full-permission-actor-not-approved), so every lookup was failing. This one
+// runs with limited permissions, reads the official GST portal, and costs
+// about $0.009 a lookup (vs $0.02). Repeat lookups within 7 days are free.
+const GST_ACTOR = 'themineworks~gst-taxpayer-lookup';
 interface GSTResponseItem {
-  status?: string;
-  taxpayerDetails?: {
-    tradeName?: string;
-    legalName?: string;
-    status?: string;
-    gstin?: string;
-  };
-  address?: {
-    fullAddress?: string;
-  };
-  results?: GSTResponseItem[];
+  _type?: string;
+  found?: boolean;
+  legalName?: string | null;
+  tradeName?: string | null;
+  status?: string | null;
+  principalAddress?: string | null;
+  error?: string | null;
 }
 
 // Very small in-process cache -- a GSTIN's registered details rarely change,
@@ -23,6 +24,9 @@ interface GSTResponseItem {
 // same customer's edit dialog) within a single server process's lifetime.
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const cache = new Map<string, { data: any; expiresAt: number }>();
+
+// The Apify run takes 10-30 s.
+export const maxDuration = 60;
 
 export async function GET(request: NextRequest) {
   // Any authenticated, active user may look up a GSTIN -- customer creation
@@ -61,34 +65,35 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const client = new ApifyClient({ token });
-
-    // Run the actor and wait for it to finish
-    const run = await client.actor('mikolabs/gst').call({ GSTIN: gst });
-
-    // Fetch the results from the run's default dataset
-    const dataset = await client.dataset(run.defaultDatasetId);
-    const { items } = await dataset.listItems();
+    // Apify's REST API directly (run, wait, return the dataset in one call):
+    // the apify-client package can't be bundled by Turbopack ("Cannot find
+    // module as expression is too dynamic", 2026-12-24), which broke every lookup.
+    const res = await fetch(`https://api.apify.com/v2/acts/${GST_ACTOR}/run-sync-get-dataset-items?timeout=90`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ gstins: [gst], maxAttempts: 6, concurrency: 1, describeBusiness: false }),
+      signal: AbortSignal.timeout(100_000),
+    });
+    if (!res.ok) throw new Error(`Apify answered HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    // The dataset ends with a "_type: summary" row; the lookup is the other one.
+    const items = ((await res.json()) as GSTResponseItem[]).filter((it) => it && it._type !== 'summary');
 
     if (!items || items.length === 0) {
       return NextResponse.json({ error: 'No data found for this GST number', state, state_code: stateCode }, { status: 404 });
     }
 
-    // Type assertion to tell TypeScript the shape of the items
-    const firstItem = items[0] as GSTResponseItem;
-    const data = firstItem?.results?.[0] || firstItem;
-
-    if (data?.status === 'success' && data?.taxpayerDetails) {
+    const data = items[0];
+    if (data?.found && (data.tradeName || data.legalName)) {
       const result = {
-        company_name: data.taxpayerDetails.tradeName || data.taxpayerDetails.legalName,
-        status: data.taxpayerDetails.status,
-        address: data.address?.fullAddress,
+        company_name: data.tradeName || data.legalName,
+        status: data.status,
+        address: data.principalAddress,
       };
       cache.set(gst, { data: result, expiresAt: Date.now() + CACHE_TTL_MS });
       return NextResponse.json({ ...result, state, state_code: stateCode });
     } else {
-      console.error('Unexpected response structure:', data);
-      return NextResponse.json({ error: 'Could not extract company name from GST data', state, state_code: stateCode }, { status: 404 });
+      console.error('GST lookup returned no taxpayer:', data?.error || data);
+      return NextResponse.json({ error: data?.error ? `GST portal lookup failed: ${data.error}` : 'No taxpayer found for this GST number', state, state_code: stateCode }, { status: 404 });
     }
   } catch (error: any) {
     console.error('GST verification error:', error.message || error);
