@@ -240,7 +240,7 @@ Live schema snapshot -- 163 tables. Regenerate with `npm run bible:generate`.
 
 ## activities
 
-~449 rows (estimate)
+~542 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -270,7 +270,7 @@ Live schema snapshot -- 163 tables. Regenerate with `npm run bible:generate`.
 
 ## activity_assignees
 
-~471 rows (estimate)
+~567 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -430,7 +430,7 @@ Live schema snapshot -- 163 tables. Regenerate with `npm run bible:generate`.
 
 ## asset_qc_checks
 
-~7,039 rows (estimate)
+~7,353 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -525,7 +525,7 @@ Live schema snapshot -- 163 tables. Regenerate with `npm run bible:generate`.
 
 One derived row per staff per IST calendar day. status_source gates whether recompute_attendance_day() may rewrite status, so a manual override, approved leave, holiday or week-off is never silently undone by a later punch or the nightly scan.
 
-~184 rows (estimate)
+~223 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -576,7 +576,7 @@ Owner-managed office-IP allowlist for self-service punching. Enforcement is gate
 
 Append-only punch-event log. A correction is a new row plus a void on the old one; rows are never edited or deleted. attendance_days is derived from this by recompute_attendance_day() -- the sale_payments/sync_sale_payment_totals pattern.
 
-~254 rows (estimate)
+~330 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -889,7 +889,7 @@ Row-per-action audit trail across every module -- distinct from the unrelated ac
 
 ## custom_options
 
-~295 rows (estimate)
+~364 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1486,7 +1486,7 @@ Acknowledges a doc_series_gap number as one that was genuinely raised and cancel
 
 Heading-level chunks of a kb_chapters row, for search-hit highlighting/deep-linking within a chapter.
 
-~700 rows (estimate)
+~715 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1501,7 +1501,7 @@ Heading-level chunks of a kb_chapters row, for search-hit highlighting/deep-link
 
 DB advisor Bible chapters -- synced from docs/bible/**/*.md via scripts/bible/sync.ts. Never write here directly; edit the markdown and re-sync.
 
-~91 rows (estimate)
+~92 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1576,7 +1576,7 @@ DigitalBluez'::text` |  |  |
 
 ## lead_categories
 
-~0 rows (estimate)
+~18 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1594,7 +1594,7 @@ DigitalBluez'::text` |  |  |
 
 ## lead_contact_sources
 
-~0 rows (estimate)
+~708 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1608,7 +1608,7 @@ DigitalBluez'::text` |  |  |
 
 ## lead_contacts
 
-~888 rows (estimate)
+~1,368 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1655,7 +1655,7 @@ DigitalBluez'::text` |  |  |
 
 ## lead_fetches
 
-~0 rows (estimate)
+~14 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1680,7 +1680,7 @@ DigitalBluez'::text` |  |  |
 
 ## lead_localities
 
-~0 rows (estimate)
+~30 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1790,7 +1790,7 @@ DigitalBluez'::text` |  |  |
 
 ## leads
 
-~2,296 rows (estimate)
+~2,402 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1942,7 +1942,7 @@ Singleton config for the marketing content generator (brand voice, default CTA/c
 
 Findings from ops_health_reports. Owner approves/rejects on System Health; the "Apply approved health fixes" routine turns approved code findings into GitHub PRs.
 
-~92 rows (estimate)
+~97 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2308,7 +2308,7 @@ Blocks writes dated on or before locked_through_date for a module. Enforced in t
 
 ## qc_agent_sessions
 
-~132 rows (estimate)
+~140 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -3379,7 +3379,7 @@ Shift timings, grace, half/full-day worked-minute thresholds and weekly offs. A 
 
 ## user_sessions
 
-~203 rows (estimate)
+~204 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -3496,7 +3496,7 @@ Shift timings, grace, half/full-day worked-minute thresholds and weekly offs. A 
 
 Anonymous real-visitor Core Web Vitals from both apps (POST /api/vitals). Summarised by ops_web_vitals_summary() for the daily health report. 30-day retention.
 
-~5,936 rows (estimate)
+~5,774 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -3512,7 +3512,7 @@ Anonymous real-visitor Core Web Vitals from both apps (POST /api/vitals). Summar
 
 ## website_health_checks
 
-~4,346 rows (estimate)
+~4,373 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|

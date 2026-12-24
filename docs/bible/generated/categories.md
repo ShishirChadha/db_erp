@@ -202,6 +202,11 @@ Defines the spec schema captured per `sku_master.category`. Source of truth for 
       "label": "CPU"
     },
     {
+      "name": "generation",
+      "type": "text",
+      "label": "Generation"
+    },
+    {
       "name": "ram",
       "type": "text",
       "label": "RAM (GB)"

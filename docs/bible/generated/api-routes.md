@@ -151,8 +151,8 @@
 | `/api/leads/[id]/convert-to-customer` | POST | session | page-access, service-role |
 | `/api/leads/[id]/notes` | GET, POST | session | page-access, service-role |
 | `/api/leads/[id]` | PATCH, DELETE | session | manager+, page-access, service-role |
-| `/api/leads/[id]/touches` | GET, POST | none found | service-role |
-| `/api/leads` | GET, POST | session | page-access, service-role |
+| `/api/leads/[id]/touches` | GET, POST | none found | manager+, service-role |
+| `/api/leads` | GET, POST | session | manager+, page-access, service-role |
 | `/api/leave-requests/[id]/decide` | POST | session | manager+, edit-grant, service-role |
 | `/api/leave-requests/[id]` | GET, PATCH, DELETE | session | owner-only, manager+, service-role |
 | `/api/leave-requests` | GET, POST | session | page-access, edit-grant, service-role |
