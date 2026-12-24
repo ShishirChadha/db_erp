@@ -14,7 +14,7 @@ sources:
   - apps/erp/components/lead-bank/**
   - packages/shared/src/phone.ts
   - supabase/migrations/20261224_lead_bank.sql
-updated: 2026-12-23
+updated: 2026-12-24
 ---
 
 ## What this covers
@@ -118,6 +118,10 @@ Justdial won Delhi High Court relief against copying its listings.
   filters are localities, categories, sources, estimated size, business or
   individual, must-have phone/mobile/email, minimum score, and past customers
   only or included.
+- In the campaign editor each area tag shows how many contacts that area
+  would add with the other filters (`POST /api/lead-bank/campaigns/preview`
+  with `by_locality`, one `lead_campaign_available_count` call per locality).
+  Areas with none yet are faded: fetch them first.
 - `draw_lead_batch()` locks contacts with `FOR UPDATE SKIP LOCKED`, so two
   callers never get the same number. It tops up the caller's single
   running Set for that campaign (`lead_sets.source_type = 'bank'`,
