@@ -25,8 +25,10 @@ export function useGrid() {
 }
 
 /** Wrapping tick-chips (no sideways scrolling). */
-export function ChipPicker<T extends { id: string }>({ items, value, onChange, label, max, render }: {
+export function ChipPicker<T extends { id: string }>({ items, value, onChange, label, max, render, dim }: {
   items: T[]; value: string[]; onChange: (v: string[]) => void; label: (t: T) => ReactNode; max?: number; render?: (t: T) => ReactNode
+  /** Shown faded (still clickable), e.g. an area with no contacts yet. */
+  dim?: (t: T) => boolean
 }) {
   const toggle = (id: string) => {
     if (value.includes(id)) onChange(value.filter((v) => v !== id))
@@ -39,7 +41,7 @@ export function ChipPicker<T extends { id: string }>({ items, value, onChange, l
           key={t.id}
           type="button"
           onClick={() => toggle(t.id)}
-          className={cn('rounded-full border px-2.5 py-1 text-xs transition-colors', value.includes(t.id) ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted')}
+          className={cn('rounded-full border px-2.5 py-1 text-xs transition-colors', value.includes(t.id) ? 'border-primary bg-primary text-primary-foreground' : 'hover:bg-muted', !value.includes(t.id) && dim?.(t) && 'text-muted-foreground/60 border-dashed')}
         >
           {label(t)}{render?.(t)}
         </button>

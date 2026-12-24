@@ -101,13 +101,14 @@ function CampaignEditor({ grid, staff, campaign, onClose, onSaved }: { grid: Ret
   const [release, setRelease] = useState(String(campaign?.release_after_days || 7))
   const [active, setActive] = useState(campaign?.active ?? true)
   const [available, setAvailable] = useState<number | null>(null)
+  const [byLocality, setByLocality] = useState<Record<string, number> | null>(null)
   const [busy, setBusy] = useState(false)
   const set = <K extends keyof CampaignFilters>(k: K, v: CampaignFilters[K]) => setF((p) => ({ ...p, [k]: v }))
 
   useEffect(() => {
     const t = setTimeout(async () => {
-      const res = await apiFetch('/api/lead-bank/campaigns/preview', { method: 'POST', body: JSON.stringify({ filters: f }) })
-      if (res.ok) setAvailable((await res.json()).available)
+      const res = await apiFetch('/api/lead-bank/campaigns/preview', { method: 'POST', body: JSON.stringify({ filters: f, by_locality: true }) })
+      if (res.ok) { const d = await res.json(); setAvailable(d.available); setByLocality(d.by_locality || null) }
     }, 300)
     return () => clearTimeout(t)
   }, [f])
@@ -125,8 +126,15 @@ function CampaignEditor({ grid, staff, campaign, onClose, onSaved }: { grid: Ret
       <div className="space-y-4">
         <Field label="Name *"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Noida schools & coaching" /></Field>
         <Field label="Description"><Input value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
-        <Field label="Localities (none = anywhere)">
-          <ChipPicker items={grid.localities} value={f.locality_ids || []} onChange={(v) => set('locality_ids', v)} label={(l) => `${l.name}${l.city ? `, ${l.city}` : ''}`} />
+        <Field label="Localities (none = anywhere)" hint="The number is how many contacts that area would add with the filters below. Greyed-out areas have none yet: fetch them first.">
+          <ChipPicker
+            items={grid.localities}
+            value={f.locality_ids || []}
+            onChange={(v) => set('locality_ids', v)}
+            label={(l) => `${l.name}${l.city ? `, ${l.city}` : ''}`}
+            dim={(l) => byLocality != null && !byLocality[l.id] && !(f.locality_ids || []).includes(l.id)}
+            render={(l) => byLocality && <span className="ml-1 tabular-nums opacity-70">· {(byLocality[l.id] || 0).toLocaleString('en-IN')}</span>}
+          />
         </Field>
         <Field label="Categories (none = any)">
           <ChipPicker items={grid.categories} value={f.category_ids || []} onChange={(v) => set('category_ids', v)} label={(c) => c.name} />
