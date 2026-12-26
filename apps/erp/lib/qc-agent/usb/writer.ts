@@ -38,7 +38,7 @@ export interface WriterInput {
 const b64 = (s: string) => Buffer.from(s, 'utf8').toString('base64')
 const q = (s: string) => s.replace(/'/g, '')
 
-export const SMALL_FILES = ['deploy.cmd', 'firstlogon.ps1', 'unattend.xml', 'chrome-assoc.xml', 'go.ps1']
+export const SMALL_FILES = ['deploy.cmd', 'firstlogon.ps1', 'unattend.xml', 'chrome-assoc.xml', 'go.ps1', 'fix.cmd']
 
 const MAC = String.raw`#!/bin/bash
 # DB pen drive writer (Mac)

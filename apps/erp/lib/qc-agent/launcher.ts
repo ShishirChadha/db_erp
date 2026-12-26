@@ -361,6 +361,7 @@ const STICK_FILES: [string, string, string][] = [
   ['unattend.xml', 'db\\unattend.xml', '<unattend'],
   ['chrome-assoc.xml', 'db\\chrome-assoc.xml', 'DefaultAssociations'],
   ['line.txt', 'DB Auto Check - copy this line.txt', 'DB Auto Check - how to start'],
+  ['fix.cmd', 'db\\fix.cmd', 'DB-FIX-V1'],
 ]
 const stickFileList = () => STICK_FILES.map((f) => `'${f.join('|')}'`).join(',')
 
@@ -401,6 +402,12 @@ export function buildLineTxt(base: string): string {
     '  5  Set up without Auto Check: pick Microsoft 365, Chrome, Windows updates, drivers',
     '  6  Type what you want, e.g. "camera not working" or "install chrome and excel only"',
     '  0  Type a 6-letter code from the ERP instead',
+    '',
+    'LAPTOP WON\'T START (Automatic Repair loop, INACCESSIBLE_BOOT_DEVICE ...)?',
+    '  On the blue recovery screen: Troubleshoot > Advanced options > Command Prompt,',
+    '  then type the pen drive letter followed by \\db\\fix, e.g.  D:\\db\\fix',
+    '  (or start from this pen drive and press R on the install screen).',
+    '  It erases nothing; it writes db\\fix-log.txt here to bring back to the shop.',
     '',
   ].join('\r\n') + usefulCommandsText()
 }

@@ -54,7 +54,7 @@ export function usableSerial(raw: unknown): string | null {
 /** The stick's own files, as the pen drive's menu refreshed them before
  * starting the run (lib/qc-agent/launcher.ts STICK_FILES): kept on the run as
  * options.stick_refresh and shown on its page. */
-export const STICK_FILE_NAMES = ['deploy.cmd', 'go.ps1', 'firstlogon.ps1', 'unattend.xml', 'chrome-assoc.xml', 'line.txt'] as const
+export const STICK_FILE_NAMES = ['deploy.cmd', 'go.ps1', 'firstlogon.ps1', 'unattend.xml', 'chrome-assoc.xml', 'line.txt', 'fix.cmd'] as const
 export interface StickRefresh { state: 'updated' | 'current' | 'offline'; updated: string[]; failed: string[]; at: string }
 export function parseStickRefresh(raw: unknown): StickRefresh | null {
   if (!raw || typeof raw !== 'object') return null

@@ -5,7 +5,8 @@
 // \db\deploy.cmd from it -- this file.
 //
 // deploy.cmd shows the laptop and its disk, waits for ONE keypress
-// (1 = Windows 11 Pro, 2 = Windows 10 Pro, N = cancel), erases the internal
+// (1 = Windows 11 Pro, 2 = Windows 10 Pro, N = cancel, R = the repair menu
+// db\fix.cmd from fix-cmd.ts, which erases nothing), erases the internal
 // disk, copies what it needs onto it, says "remove the pen drive", and installs
 // from the laptop's own copy with DISM + bcdboot -- the same tools a technician
 // uses to install Windows by hand from Setup's command prompt.
@@ -119,6 +120,7 @@ echo.
 if defined HAVE11 echo     1 = Windows 11 Pro   ^(8th-gen Intel / Ryzen 2000 or newer, TPM 2.0^)
 if defined HAVE10 echo     2 = Windows 10 Pro   ^(older laptops^)
 echo     N = cancel
+if exist "%DB%\fix.cmd" echo     R = repair a Windows that won't start ^(nothing is erased^)
 :ask
 set "A="
 set /p "A=  Your choice: "
@@ -126,6 +128,7 @@ set "IMG="
 if "!A!"=="1" if defined HAVE11 set "IMG=win11pro"
 if "!A!"=="2" if defined HAVE10 set "IMG=win10pro"
 if /i "!A!"=="N" ( echo   Cancelled - nothing was changed. Restarting. & ping -n 4 127.0.0.1 >nul & wpeutil reboot & exit /b )
+if /i "!A!"=="R" if exist "%DB%\fix.cmd" ( call "%DB%\fix.cmd" & cls & goto :showinfo )
 if not defined IMG goto :ask
 
 rem ---- letters for the new partitions: free ones (not in diskpart's volume list,

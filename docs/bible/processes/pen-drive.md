@@ -5,7 +5,7 @@ kind: process
 audience: [owner, manager, employee]
 module: live-stock-qc
 routes: [/q/go, /q/usb/start, '/q/pendrive/[ticket]/[os]', '/q/usb-files/[name]', /dashboard/entry/pen-drive, '/qc-test/[code]', /dashboard/entry/auto-check, /dashboard/troubleshoot, /dashboard/settings]
-keywords: [pen drive, usb, key, auto check, check only, troubleshoot, brightness, fix by itself, no code, type what you want, option 6, update a pen drive, self-updating, stick refresh]
+keywords: [pen drive, usb, key, repair, won't start, automatic repair, inaccessible boot device, ahci, raid, fix.cmd, auto check, check only, troubleshoot, brightness, fix by itself, no code, type what you want, option 6, update a pen drive, self-updating, stick refresh]
 sources:
   - apps/erp/lib/qc-agent/usb-keys.ts
   - apps/erp/app/q/usb/start/route.ts
@@ -31,7 +31,8 @@ sources:
   - apps/erp/lib/qc-agent/usb/config-files.ts
   - apps/erp/app/q/usb-files/[name]/route.ts
   - apps/erp/lib/qc-agent/intents.ts
-updated: 2026-12-24
+  - apps/erp/lib/qc-agent/usb/fix-cmd.ts
+updated: 2026-12-26
 ---
 
 ## What this is
@@ -297,6 +298,41 @@ Steps for a laptop that still won't start:
    and the size and SHA-256 of its boot files (`hardware_report.boot`). Running
    **DB Auto Check.cmd → check** from the old Windows is enough to collect it.
 
+## A customer's Windows that won't start: the repair menu (2026-12-26)
+
+Every DB pen drive carries `db\fix.cmd` (`lib/qc-agent/usb/fix-cmd.ts`), a
+small repair menu for a laptop stuck in **Automatic Repair** ("couldn't be
+repaired", `SrtTrail.txt`) or on a blue screen at start-up. Two ways in:
+- **Windows' own recovery screen:** Troubleshoot → Advanced options → Command
+  Prompt, then type the pen drive's letter followed by `\db\fix`, e.g.
+  `D:\db\fix`.
+- **Starting from the pen drive:** the install screen offers **R = repair a
+  Windows that won't start**, next to 1/2/N. It opens the same menu, and coming
+  back from it returns to the install screen.
+
+The menu:
+1. **Collect info only.** Changes nothing.
+2. **INACCESSIBLE_BOOT_DEVICE after switching the BIOS from RAID On to AHCI.**
+   Turns on Windows' own AHCI/NVMe drivers at start-up (`storahci`/`stornvme`
+   Start = 0, StartOverride removed) in every ControlSet. This is the fix when
+   Windows was installed in RAID (Intel RST) mode and the RST driver stops
+   loading. Asks for Y first.
+3. **Undo 2.** Puts the registry backup back; then set the BIOS back to RAID On.
+
+**It never erases anything.** Before option 2 changes anything it copies the
+registry file to `Windows\System32\config\SYSTEM.dbbak` (made once, never
+overwritten). It finds the Windows drive by itself, since recovery often gives
+it a different letter. Everything it sees and does goes into `db\fix-log.txt`
+on the pen drive: the laptop model, the storage driver settings before and
+after, the disks, the boot setup, the Intel driver files, any stuck update and
+the full `SrtTrail.txt`. Bring the stick back to read it. New fixes are added as
+more menu numbers. Recovery's Command Prompt has `find` but not `findstr`, and
+has no PowerShell, so the menu is plain batch.
+
+The first case was a Dell Latitude 5400 on Windows 11 24H2: Startup Repair found
+"0 root causes", chkdsk and sfc were clean, and the stop code was
+`INACCESSIBLE_BOOT_DEVICE` with the BIOS on RAID On.
+
 ## After Windows installs: one choice, and nothing left behind (2026-12-21)
 
 At the first sign-in a small **DB setup** window opens. **Google Chrome goes on
@@ -374,8 +410,8 @@ reaches every stick without re-making it.
 script in memory doesn't help the Windows installer (`db\deploy.cmd`), which
 runs before Windows exists, with no internet, from the stick's copy. So every
 time **DB Auto Check.cmd** runs online, the menu also compares the stick's small
-files with the ERP's and replaces any that differ. The files are `deploy.cmd`,
-`go.ps1`, `firstlogon.ps1`, `unattend.xml`, `chrome-assoc.xml` and the
+files with the ERP's and replaces any that differ (or adds one that is missing). The files are `deploy.cmd`,
+`go.ps1`, `firstlogon.ps1`, `unattend.xml`, `chrome-assoc.xml`, the repair menu `fix.cmd` and the
 instructions file (`STICK_FILES` in `lib/qc-agent/launcher.ts`). It prints "Pen
 drive brought up to date (n file(s))" when something changed.
 
