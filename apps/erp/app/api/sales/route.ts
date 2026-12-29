@@ -57,14 +57,59 @@ export async function GET(req: NextRequest) {
   // matching customer_ids up front and OR-ing them in makes search resilient to
   // that drift -- a search still finds every sale for a matching customer even if
   // that particular sale's own snapshot text doesn't contain the search term.
-  const searchCustomerIds = search && !customerId
-    ? (await withRetry(() =>
+  //
+  // The three lookups below (matching customers, SKUs -> their units, repair jobs)
+  // don't depend on each other, so they run side by side. Each is a round trip
+  // through the tunnel to the office database (~60 ms from Vercel, the query itself
+  // takes <5 ms), and run one after another they were most of a search's wait.
+  const [searchCustomerIds, { searchAccessoryIds, searchAssetLedgerIds }, searchRepairJobIds] = await Promise.all([
+    (async (): Promise<string[]> => {
+      if (!search || customerId) return []
+      const { data } = await withRetry(() =>
         supabaseAdmin
           .from('customers')
           .select('id')
           .or(`customer_name.ilike.%${search}%,contact_person.ilike.%${search}%`)
-      )).data?.map((c: any) => c.id) || []
-    : []
+      )
+      return (data || []).map((c: any) => c.id)
+    })(),
+    // Item name/SKU search: sales has no item/SKU column of its own (it's resolved via
+    // accessory_id or asset_ledger_id -> sku_master, same as the enrichment below) --
+    // find matching sku_master rows up front, then OR in every sale that points at one
+    // directly (accessory_id) or indirectly via its unit's current/as-purchased SKU.
+    (async (): Promise<{ searchAccessoryIds: string[]; searchAssetLedgerIds: string[] }> => {
+      if (!search) return { searchAccessoryIds: [], searchAssetLedgerIds: [] }
+      const { data: matchingSkus } = await withRetry(() =>
+        supabaseAdmin
+          .from('sku_master')
+          .select('id')
+          .or(`full_sku_code.ilike.%${search}%,sku_description.ilike.%${search}%`)
+      )
+      const matchingSkuIds = (matchingSkus || []).map((s: any) => s.id)
+      if (!matchingSkuIds.length) return { searchAccessoryIds: [], searchAssetLedgerIds: [] }
+      const { data: matchingAssets } = await withRetry(() =>
+        supabaseAdmin
+          .from('asset_ledger')
+          .select('id')
+          .or(`sku_id.in.(${matchingSkuIds.join(',')}),current_sku_id.in.(${matchingSkuIds.join(',')})`)
+      )
+      return { searchAccessoryIds: matchingSkuIds, searchAssetLedgerIds: (matchingAssets || []).map((a: any) => a.id) }
+    })(),
+    // A repair-derived sale (parts consumed or the job's own labor charge) has no
+    // job_number column of its own -- resolve matching repair_jobs rows up front so a
+    // search by job number (e.g. "RPR-26-100") finds the sale(s) linked via
+    // sales.repair_job_id, the same way accessory/asset SKU search works above.
+    (async (): Promise<string[]> => {
+      if (!search) return []
+      const { data: matchingJobs } = await withRetry(() =>
+        supabaseAdmin
+          .from('repair_jobs')
+          .select('id')
+          .ilike('job_number', `%${search}%`)
+      )
+      return (matchingJobs || []).map((j: any) => j.id)
+    })(),
+  ])
   // A pure-numeric search term also matches on sale_total -- lets someone find
   // "the ₹45000 sale" the same way they'd find it by customer/asset/serial/invoice.
   // ilike can't partial-match a numeric column, so this is an exact match only
@@ -76,45 +121,6 @@ export async function GET(req: NextRequest) {
   // a specific row be handed off and looked up again later without describing
   // it in words.
   const searchSaleId = search && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(search.trim()) ? search.trim() : null
-  // Item name/SKU search: sales has no item/SKU column of its own (it's resolved via
-  // accessory_id or asset_ledger_id -> sku_master, same as the enrichment below) --
-  // find matching sku_master rows up front, then OR in every sale that points at one
-  // directly (accessory_id) or indirectly via its unit's current/as-purchased SKU.
-  let searchAccessoryIds: string[] = []
-  let searchAssetLedgerIds: string[] = []
-  if (search) {
-    const { data: matchingSkus } = await withRetry(() =>
-      supabaseAdmin
-        .from('sku_master')
-        .select('id')
-        .or(`full_sku_code.ilike.%${search}%,sku_description.ilike.%${search}%`)
-    )
-    const matchingSkuIds = (matchingSkus || []).map((s: any) => s.id)
-    if (matchingSkuIds.length) {
-      searchAccessoryIds = matchingSkuIds
-      const { data: matchingAssets } = await withRetry(() =>
-        supabaseAdmin
-          .from('asset_ledger')
-          .select('id')
-          .or(`sku_id.in.(${matchingSkuIds.join(',')}),current_sku_id.in.(${matchingSkuIds.join(',')})`)
-      )
-      searchAssetLedgerIds = (matchingAssets || []).map((a: any) => a.id)
-    }
-  }
-  // A repair-derived sale (parts consumed or the job's own labor charge) has no
-  // job_number column of its own -- resolve matching repair_jobs rows up front so a
-  // search by job number (e.g. "RPR-26-100") finds the sale(s) linked via
-  // sales.repair_job_id, the same way accessory/asset SKU search already works above.
-  let searchRepairJobIds: string[] = []
-  if (search) {
-    const { data: matchingJobs } = await withRetry(() =>
-      supabaseAdmin
-        .from('repair_jobs')
-        .select('id')
-        .ilike('job_number', `%${search}%`)
-    )
-    searchRepairJobIds = (matchingJobs || []).map((j: any) => j.id)
-  }
   const searchFilter = search
     ? `customer_name.ilike.%${search}%,asset_number.ilike.%${search}%,serial_number.ilike.%${search}%,invoice_number.ilike.%${search}%${searchCustomerIds.length ? `,customer_id.in.(${searchCustomerIds.join(',')})` : ''}${searchAmount ? `,sale_total.eq.${searchAmount}` : ''}${searchAccessoryIds.length ? `,accessory_id.in.(${searchAccessoryIds.join(',')})` : ''}${searchAssetLedgerIds.length ? `,asset_ledger_id.in.(${searchAssetLedgerIds.join(',')})` : ''}${searchRepairJobIds.length ? `,repair_job_id.in.(${searchRepairJobIds.join(',')})` : ''}${searchSaleId ? `,id.eq.${searchSaleId}` : ''}`
     : ''

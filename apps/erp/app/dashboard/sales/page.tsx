@@ -836,7 +836,13 @@ function SalesLedgerPage() {
     return params;
   }, [search, customerFilter, paymentFilter, receivedIntoFilter, monthFilter, awaitingInvoiceOnly]);
 
+  // Guards against an out-of-order response, same as StockView's fetchAssets: typing
+  // "craving" with short pauses fires a request for "cra" and then "craving"; if the
+  // "cra" answer lands last it must not overwrite the "craving" list (or its counts).
+  const salesRequestIdRef = useRef(0);
+  const statsRequestIdRef = useRef(0);
   const fetchSales = useCallback(async () => {
+    const requestId = ++salesRequestIdRef.current;
     setLoading(true);
     const params = buildFilterParams(true);
     if (showVoided) params.set("voided", "true");
@@ -846,8 +852,9 @@ function SalesLedgerPage() {
     params.set("sort", "sale_date");
     params.set("dir", "desc");
     const res = await apiFetch(`/api/sales?${params.toString()}`);
-    if (res.ok) {
-      const json = await res.json();
+    const json = res.ok ? await res.json() : null;
+    if (requestId !== salesRequestIdRef.current) return; // a newer search has superseded this one
+    if (json) {
       const data: Sale[] = json.data || [];
       setSales(data);
       setTotal(json.total || 0);
@@ -870,8 +877,10 @@ function SalesLedgerPage() {
   const fetchStats = useCallback(async () => {
     const params = buildFilterParams(false);
     params.set("counts", "true");
+    const requestId = ++statsRequestIdRef.current;
     const res = await apiFetch(`/api/sales?${params.toString()}`);
-    if (res.ok) setStatCounts(await res.json());
+    const json = res.ok ? await res.json() : null;
+    if (json && requestId === statsRequestIdRef.current) setStatCounts(json);
   }, [buildFilterParams]);
 
   // Any filter change invalidates the current page's meaning -- reset to page 1.
