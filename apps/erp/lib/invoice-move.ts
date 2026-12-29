@@ -50,6 +50,9 @@ export interface MoveOptions {
   current: MoveSaleRow[]
   /** The chosen customer's sales that could go on it: un-invoiced, same entity, not voided. */
   candidates: MoveSaleRow[]
+  /** Voided sales (unit returned or replaced) whose lines are still on the invoice -- a
+   *  move always takes those lines off. */
+  voided: MoveSaleRow[]
   /** Why this invoice can't be moved at all, or null. */
   blocked: string | null
 }
@@ -92,7 +95,7 @@ export async function loadMoveOptions(invoiceId: string, customerId: string | nu
   if (!inv) return null
   const forCustomer = customerId || inv.customer_id
 
-  const [{ data: current }, { data: open }, blocked] = await Promise.all([
+  const [{ data: current }, { data: open }, blocked, voided] = await Promise.all([
     supabaseAdmin.from('sales').select(SALE_COLUMNS).eq('invoice_id', invoiceId).eq('is_deleted', false)
       .order('sale_date', { ascending: false }),
     forCustomer
@@ -101,6 +104,7 @@ export async function loadMoveOptions(invoiceId: string, customerId: string | nu
           .order('sale_date', { ascending: false }).order('created_at', { ascending: false }).limit(200)
       : Promise.resolve({ data: [] as any[] }),
     invoiceBlock(inv),
+    voidedSalesWithLines(invoiceId, SALE_COLUMNS),
   ])
 
   return {
@@ -112,8 +116,26 @@ export async function loadMoveOptions(invoiceId: string, customerId: string | nu
     candidates: (open || [])
       .filter((s: any) => resolveEntityKey(s.payment_account) === inv.entity_key)
       .map((s) => toRow(s, invoiceId)),
+    voided: voided.map((s) => toRow(s, invoiceId)),
     blocked,
   }
+}
+
+// A void (or a customer return / replacement, which voids the old sale -- lib/rma.ts)
+// leaves the sale's line on its invoice: voiding never touches the invoice. That line
+// is a laptop that came back, so it must not stay on the bill. Found on
+// DBI2026/27-00828 (2026-12-30): a replaced unit's line sat next to its replacement's.
+// Only voided sales that still have a line here count; the sale keeps its
+// invoice_id/invoice_number as history (that is how the Sales Ledger's Replacement
+// section sees the invoice was re-billed to the new unit).
+async function voidedSalesWithLines(invoiceId: string, columns: string): Promise<any[]> {
+  const [{ data: sales }, { data: items }] = await Promise.all([
+    supabaseAdmin.from('sales').select(columns).eq('invoice_id', invoiceId).eq('is_deleted', true),
+    supabaseAdmin.from('invoice_items').select('sale_id, ledger_asset_id').eq('invoice_id', invoiceId),
+  ])
+  const lineSales = new Set((items || []).map((it: any) => it.sale_id).filter(Boolean))
+  const lineAssets = new Set((items || []).filter((it: any) => !it.sale_id).map((it: any) => it.ledger_asset_id).filter(Boolean))
+  return ((sales || []) as any[]).filter((s) => lineSales.has(s.id) || (s.asset_ledger_id && lineAssets.has(s.asset_ledger_id)))
 }
 
 // Invoice totals from whatever lines are on it. `subtotal` is the GST return's taxable
@@ -122,7 +144,7 @@ export async function loadMoveOptions(invoiceId: string, customerId: string | nu
 export async function recomputeInvoiceTotals(invoiceId: string): Promise<string | null> {
   const [{ data: items }, { data: linked }] = await Promise.all([
     supabaseAdmin.from('invoice_items').select('rate, quantity, gst_rate, cgst_amount, sgst_amount, igst_amount, amount').eq('invoice_id', invoiceId),
-    supabaseAdmin.from('sales').select('payment_status').eq('invoice_id', invoiceId),
+    supabaseAdmin.from('sales').select('payment_status').eq('invoice_id', invoiceId).eq('is_deleted', false),
   ])
   const rows = items || []
   const subtotal = rows.filter((r) => Number(r.gst_rate) > 0).reduce((a, r) => a + Number(r.rate) * Number(r.quantity), 0)
@@ -177,7 +199,7 @@ export interface MoveInvoiceInput {
 type Fail = { ok: false; status: number; error: string }
 
 export async function moveInvoice(input: MoveInvoiceInput): Promise<
-  { ok: true; invoice_number: string; added: number; released: number; released_to: string | null } | Fail
+  { ok: true; invoice_number: string; added: number; released: number; released_to: string | null; returned_removed: number } | Fail
 > {
   const fail = (status: number, error: string): Fail => ({ ok: false, status, error })
   const { invoiceId, customerId, reason, actor } = input
@@ -194,9 +216,10 @@ export async function moveInvoice(input: MoveInvoiceInput): Promise<
   const { data: customer } = await supabaseAdmin.from('customers').select('id, customer_name, is_deleted').eq('id', customerId).maybeSingle()
   if (!customer || customer.is_deleted) return fail(400, 'That customer was not found.')
 
-  const [{ data: current }, { data: chosen }] = await Promise.all([
+  const [{ data: current }, { data: chosen }, voidedSales] = await Promise.all([
     supabaseAdmin.from('sales').select('*').eq('invoice_id', invoiceId).eq('is_deleted', false),
     supabaseAdmin.from('sales').select('*').in('id', saleIds),
+    voidedSalesWithLines(invoiceId, '*'),
   ])
   if ((chosen || []).length !== saleIds.length) return fail(404, 'One or more of the chosen sales were not found.')
   for (const s of chosen || []) {
@@ -212,9 +235,9 @@ export async function moveInvoice(input: MoveInvoiceInput): Promise<
   const added = (chosen || []).filter((s) => s.invoice_id !== invoiceId)
   const released = currentSales.filter((s) => !chosenIds.has(s.id))
   const customerChanging = inv.customer_id !== customerId
-  if (!customerChanging && !added.length && !released.length) return fail(400, 'Nothing would change.')
+  if (!customerChanging && !added.length && !released.length && !voidedSales.length) return fail(400, 'Nothing would change.')
 
-  const mapped = await linesBySale(invoiceId, currentSales)
+  const mapped = await linesBySale(invoiceId, [...currentSales, ...voidedSales])
   if ('error' in mapped) return fail(409, mapped.error)
   const extra = mapped.unlinked
   if (customerChanging && extra) {
@@ -255,6 +278,16 @@ export async function moveInvoice(input: MoveInvoiceInput): Promise<
       placeOfSupplyOverride: posRow?.place_of_supply ?? null,
     })
     if (!res.ok) return fail(res.status, `Could not add the sales: ${res.error}`)
+  }
+
+  // 3a. Lines of voided sales (units that came back) always come off. The sale
+  // itself is left as it is -- voided, still naming this invoice as history.
+  if (voidedSales.length) {
+    const lineIds = voidedSales.flatMap((s) => mapped.lines.get(s.id) || [])
+    if (lineIds.length) {
+      const { error } = await supabaseAdmin.from('invoice_items').delete().in('id', lineIds)
+      if (error) return fail(500, `Taking the returned units' lines off failed: ${error.message}`)
+    }
   }
 
   // 3. Take off the sales that weren't chosen.
@@ -308,9 +341,10 @@ export async function moveInvoice(input: MoveInvoiceInput): Promise<
       ...(customerMove?.placeOfSupply ? { place_of_supply: customerMove.placeOfSupply } : {}),
       added_sale_ids: added.map((s) => s.id),
       released_sale_ids: released.map((s) => s.id),
+      ...(voidedSales.length ? { voided_lines_removed_for_sale_ids: voidedSales.map((s) => s.id) } : {}),
       released_to: target?.invoice_number ?? null,
     },
   })
 
-  return { ok: true, invoice_number: inv.invoice_number, added: added.length, released: released.length, released_to: target?.invoice_number ?? null }
+  return { ok: true, invoice_number: inv.invoice_number, added: added.length, released: released.length, released_to: target?.invoice_number ?? null, returned_removed: voidedSales.length }
 }

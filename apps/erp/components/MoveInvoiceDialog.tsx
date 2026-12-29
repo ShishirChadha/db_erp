@@ -101,7 +101,8 @@ export default function MoveInvoiceDialog({
   const takenOff = useMemo(() => (options?.current || []).filter((s) => !selected.has(s.id)), [options, selected]);
   const newTotal = choices.filter((s) => selected.has(s.id)).reduce((a, s) => a + s.sale_total, 0);
   const customerChanging = !!options && chosenCustomer !== options.invoice.customer_id;
-  const nothingChanges = !!options && !customerChanging && !takenOff.length && !choices.some((s) => selected.has(s.id) && !s.on_this_invoice);
+  const returned = options?.voided || [];
+  const nothingChanges = !!options && !customerChanging && !takenOff.length && !returned.length && !choices.some((s) => selected.has(s.id) && !s.on_this_invoice);
 
   const toggle = (id: string, on: boolean) => setSelected((prev) => {
     const next = new Set(prev);
@@ -125,7 +126,8 @@ export default function MoveInvoiceDialog({
     if (!res.ok) { setSaveError(json.error || "Could not move the invoice."); return; }
     toast.success(
       `Invoice ${json.invoice_number} moved` +
-      (json.released ? ` -- ${json.released} sale${json.released === 1 ? "" : "s"} ${json.released_to ? `put on ${json.released_to}` : "back in Awaiting Invoice"}` : "")
+      (json.released ? ` -- ${json.released} sale${json.released === 1 ? "" : "s"} ${json.released_to ? `put on ${json.released_to}` : "back in Awaiting Invoice"}` : "") +
+      (json.returned_removed ? ` -- ${json.returned_removed} returned unit${json.returned_removed === 1 ? "" : "s"} taken off` : "")
     );
     onOpenChange(false);
     onMoved();
@@ -177,6 +179,22 @@ export default function MoveInvoiceDialog({
               </div>
               <p className="text-xs text-muted-foreground text-right tabular-nums">New total {money(newTotal)}</p>
             </div>
+
+            {returned.length > 0 && (
+              <div className="space-y-1.5">
+                <Label>Returned or replaced -- comes off this invoice</Label>
+                <div className="rounded-md border divide-y bg-muted/40">
+                  {returned.map((s) => (
+                    <div key={s.id} className="p-2.5 flex gap-2.5">
+                      <SaleLine sale={{ ...s, on_this_invoice: false }} />
+                    </div>
+                  ))}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {returned.length === 1 ? "This sale was" : "These sales were"} voided when the laptop came back, but the line stayed on the invoice. Moving takes it off.
+                </p>
+              </div>
+            )}
 
             {takenOff.length > 0 && (
               <div className="space-y-1.5">

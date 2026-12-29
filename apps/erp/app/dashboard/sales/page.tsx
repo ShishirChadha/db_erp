@@ -35,6 +35,7 @@ const AttachInvoiceFileDialog = dynamic(() => import("@/components/AttachInvoice
 const EditSaleDialog = dynamic(() => import("@/components/EditSaleDialog").then(m => m.EditSaleDialog), { ssr: false });
 const CustomerDetailDialog = dynamic(() => import("@/components/CustomerDetailDialog").then(m => m.CustomerDetailDialog), { ssr: false });
 const ReasonConfirmDialog = dynamic(() => import("@/components/ReasonConfirmDialog").then(m => m.ReasonConfirmDialog), { ssr: false });
+const MoveInvoiceDialog = dynamic(() => import("@/components/MoveInvoiceDialog"), { ssr: false });
 
 const PAYMENT_ACCOUNTS = ["Digitalbluez", "Techtenth", "Cash"];
 
@@ -451,6 +452,209 @@ function SaleTradeIns({ sale, onDone }: { sale: Sale; onDone: () => void }) {
   );
 }
 
+// The Replacement Job this sale belongs to (GET /api/sales/[id]/replacement): on
+// the new laptop's sale, which laptop went back, what it was sold for, how much
+// was carried over and how much the customer topped up; on the old laptop's
+// voided sale, what replaced it. Plus what the old invoice still needs for GST --
+// a replacement voids the old sale but never touches its invoice.
+type ReplacementInfo = {
+  role: "new" | "old";
+  job: { id: string; job_number: string; job_date: string | null; problem_description: string | null };
+  old_unit: { own_stock: boolean; serial_number: string | null; description: string | null };
+  new_unit: { serial_number: string | null; description: string | null };
+  old_sale: ReplacementSale | null;
+  new_sale: ReplacementSale | null;
+  old_paid_on: string | null;
+  carried_over: number;
+  top_ups: { amount: number; date: string; payment_account: string | null }[];
+  top_up_total: number;
+  balance_due: number;
+  price_difference: number | null;
+  gst_difference: number | null;
+  old_invoice_filed: boolean;
+  old_line_on_invoice: boolean;
+  credit_notes: { id: string; number: string; date: string; total: number }[];
+  gst_action: "credit_note_needed" | "credited" | "same_invoice" | "free_swap" | "old_not_invoiced" | "not_gst" | "no_old_sale";
+};
+type ReplacementSale = {
+  id: string; sale_date: string | null; original_sold_date: string | null;
+  base: number; gst: number; total: number; amount_paid: number; is_deleted: boolean;
+  invoice: { id: string | null; number: string; date: string | null } | null;
+};
+
+const inr = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const unitLabel = (u: { description: string | null; serial_number: string | null }) =>
+  [u.description || "Laptop", u.serial_number ? `(SN ${u.serial_number})` : null].filter(Boolean).join(" ");
+
+function SaleReplacement({ sale, isOwner, onDone }: { sale: Sale; isOwner: boolean; onDone: () => void }) {
+  const [info, setInfo] = useState<ReplacementInfo | null>(null);
+  const [moveOpen, setMoveOpen] = useState(false);
+  const load = useCallback(async () => {
+    setInfo(null);
+    if (!sale.asset_ledger_id) return;
+    const res = await apiFetch(`/api/sales/${sale.id}/replacement`);
+    if (!res.ok) return;
+    const json = await res.json().catch(() => ({}));
+    setInfo(json.replacement || null);
+  }, [sale.id, sale.asset_ledger_id]);
+  useEffect(() => { load(); }, [load]);
+  if (!info) return null;
+
+  const o = info.old_sale;
+  const n = info.new_sale;
+  const oldInv = o?.invoice;
+  const jobLink = (
+    <Link href="/dashboard/replacement-jobs" className="text-primary underline">
+      {info.job.job_number}
+    </Link>
+  );
+
+  // What the old laptop's invoice still needs -- worded for the owner, who acts on it.
+  let gst: { tone: "warn" | "ok" | "info"; text: React.ReactNode; actions?: React.ReactNode } | null = null;
+  const invNo = oldInv?.number || "the old invoice";
+  if (info.gst_action === "credit_note_needed") {
+    gst = info.old_invoice_filed
+      ? {
+          tone: "warn",
+          text: <>{invNo} still bills the old laptop and its month is already filed. Issue a credit note for it, then invoice the new laptop at its full price.</>,
+        }
+      : {
+          tone: "warn",
+          text: <>{invNo} still bills the old laptop. Its month is not filed yet, so you can re-bill it to the new laptop: change it in Zoho, then use Move invoice here (same number and date). Or issue a credit note and invoice the new laptop on its own.</>,
+        };
+    if (isOwner && oldInv?.id) {
+      gst.actions = (
+        <>
+          {!info.old_invoice_filed && n && !n.invoice && (
+            <Button variant="outline" size="sm" onClick={() => setMoveOpen(true)}>Move {invNo} to the new laptop</Button>
+          )}
+          <Button variant="outline" size="sm" asChild>
+            <Link href={`/dashboard/invoices/credit-note/new?invoice_id=${oldInv.id}`}>Create credit note</Link>
+          </Button>
+        </>
+      );
+    }
+  } else if (info.gst_action === "same_invoice") {
+    gst = info.old_line_on_invoice
+      ? {
+          tone: "warn",
+          text: <>{invNo} now bills the new laptop, but the returned laptop&apos;s line is still on it too, so the invoice is overstated by {inr(o?.total || 0)}. Use Move invoice to take it off{info.old_invoice_filed ? " (its month is filed, so it needs unlocking or a credit note instead)" : ""}.</>,
+          actions: isOwner && oldInv?.id && !info.old_invoice_filed
+            ? <Button variant="outline" size="sm" onClick={() => setMoveOpen(true)}>Fix {invNo}</Button>
+            : undefined,
+        }
+      : { tone: "ok", text: <>{invNo} was re-billed to the new laptop.</> };
+  } else if (info.gst_action === "credited") {
+    gst = {
+      tone: "ok",
+      text: <>Credit note {info.credit_notes.map((c) => `${c.number} (${c.date})`).join(", ")} issued against {invNo}.{n && !n.invoice ? " Invoice the new laptop at its full price." : ""}</>,
+    };
+  } else if (info.gst_action === "free_swap") {
+    gst = { tone: "info", text: <>Free like-for-like swap: {invNo} normally stays as it is, with no new bill. Confirm with your CA.</> };
+  } else if (info.gst_action === "old_not_invoiced") {
+    gst = { tone: "info", text: <>The old sale was never invoiced, so invoice only the new laptop.</> };
+  }
+
+  return (
+    <>
+      {info.role === "new" ? (
+        <Field label="Replaced">
+          <div className="space-y-1">
+            <div>
+              {jobLink}
+              {info.job.job_date && <span className="text-muted-foreground"> · {info.job.job_date}</span>}
+              {info.job.problem_description && <span className="text-muted-foreground"> · {info.job.problem_description}</span>}
+            </div>
+            <div>
+              Old laptop: {info.old_unit.own_stock && info.old_unit.serial_number ? (
+                <Link href={`/dashboard/sales?q=${encodeURIComponent(info.old_unit.serial_number)}&voided=1`} className="text-primary underline">
+                  {unitLabel(info.old_unit)}
+                </Link>
+              ) : unitLabel(info.old_unit)}
+              {!info.old_unit.own_stock && <span className="text-muted-foreground"> · customer&apos;s own device</span>}
+            </div>
+            {o && (
+              <>
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-muted-foreground">
+                    Old price{o.sale_date ? ` · sold ${(o.original_sold_date || o.sale_date).slice(0, 10)}` : ""}{oldInv ? ` · ${oldInv.number}` : ""}
+                  </span>
+                  <span className="tabular-nums whitespace-nowrap">
+                    {o.gst > 0 ? `${inr(o.base)} + ${inr(o.gst)} GST = ` : ""}{inr(o.total)}
+                  </span>
+                </div>
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-muted-foreground">Carried over{info.old_paid_on ? ` · paid ${info.old_paid_on}` : ""}</span>
+                  <span className="tabular-nums">{inr(info.carried_over)}</span>
+                </div>
+              </>
+            )}
+            {info.top_ups.length > 0 ? info.top_ups.map((t, i) => (
+              <div key={i} className="flex items-baseline justify-between gap-2">
+                <span className="text-muted-foreground">Top-up · {t.date}{t.payment_account ? ` · ${t.payment_account}` : ""}</span>
+                <span className="tabular-nums">{inr(t.amount)}</span>
+              </div>
+            )) : (
+              <div className="text-muted-foreground">No top-up paid</div>
+            )}
+            {info.balance_due > 0.5 && (
+              <div className="flex items-baseline justify-between gap-2 text-warning">
+                <span>Still due</span>
+                <span className="tabular-nums">{inr(info.balance_due)}</span>
+              </div>
+            )}
+            {info.price_difference != null && (
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-muted-foreground">Difference (new − old)</span>
+                <span className="tabular-nums">
+                  {inr(info.price_difference)}
+                  {info.gst_difference ? <span className="text-muted-foreground"> · GST {inr(info.gst_difference)}</span> : null}
+                </span>
+              </div>
+            )}
+          </div>
+        </Field>
+      ) : (
+        <Field label="Replaced By">
+          <div className="space-y-1">
+            <div>
+              {jobLink}
+              {info.job.job_date && <span className="text-muted-foreground"> · {info.job.job_date}</span>}
+            </div>
+            <div>
+              {info.new_unit.serial_number ? (
+                <Link href={`/dashboard/sales?q=${encodeURIComponent(info.new_unit.serial_number)}`} className="text-primary underline">
+                  {unitLabel(info.new_unit)}
+                </Link>
+              ) : unitLabel(info.new_unit)}
+              {n && <span className="tabular-nums"> · {inr(n.total)}</span>}
+            </div>
+            {info.top_up_total > 0 && (
+              <div className="text-muted-foreground">Top-up paid: <span className="tabular-nums">{inr(info.top_up_total)}</span></div>
+            )}
+          </div>
+        </Field>
+      )}
+      {gst && (
+        <Field label="GST">
+          <div className="space-y-1.5">
+            <p className={cn(gst.tone === "warn" ? "text-warning" : gst.tone === "ok" ? "text-success" : "text-muted-foreground")}>{gst.text}</p>
+            {gst.actions && <div className="flex flex-wrap gap-2">{gst.actions}</div>}
+          </div>
+        </Field>
+      )}
+      {moveOpen && oldInv?.id && (
+        <MoveInvoiceDialog
+          invoiceId={oldInv.id}
+          open={moveOpen}
+          onOpenChange={setMoveOpen}
+          onMoved={() => { load(); onDone(); }}
+        />
+      )}
+    </>
+  );
+}
+
 // One field in the detail pane's label/value grid -- keeps every row's spacing
 // and label styling consistent without repeating the wrapper markup.
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -629,6 +833,7 @@ function SaleDetailPane({ sale, isOwner, canEditSale, onDone, onBack }: {
             sale.payment_account || "—"
           )}
         </Field>
+        <SaleReplacement sale={sale} isOwner={isOwner} onDone={onDone} />
         {!sale.is_deleted && <Field label="Trade-in"><SaleTradeIns sale={sale} onDone={onDone} /></Field>}
         <Field label="Sold By">{sale.sold_by || "—"}</Field>
         <Field label="Invoice"><InvoiceSection sale={sale} isOwner={isOwner} onDone={onDone} /></Field>

@@ -129,6 +129,19 @@ another customer / another entity / another invoice, the customer changes and
 the invoice has a hand-added line with no sale or an e-way bill, or nothing
 would change. Logic: `lib/invoice-move.ts`; route `POST /api/invoices/[id]/move`.
 
+**Returned or replaced laptops come off too (2026-12-30).** Voiding a sale —
+including the void a customer return or a Replacement Job does to the old
+laptop's sale (`lib/rma.ts`) — never touches its invoice, so that laptop's
+line used to stay on the bill (DBI2026/27-00828 carried a replaced L450 next to
+its T450 replacement, overstating it by ₹16,343). Move lists those lines under
+"Returned or replaced — comes off this invoice" and always deletes them; that
+alone counts as a change. The voided sale keeps its `invoice_id`/
+`invoice_number` as history. This is how a replacement in a month that isn't
+filed yet is re-billed: change the invoice in Zoho to the new laptop, then Move
+it here onto the new laptop's sale (same number and date). Once the month is
+filed, use a credit note for the old invoice and invoice the new laptop on its
+own instead.
+
 ## What stays locked
 
 - `payment_status` / `amount_paid` are never directly editable here — both

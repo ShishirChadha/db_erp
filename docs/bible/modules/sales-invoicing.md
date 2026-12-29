@@ -11,7 +11,7 @@ sources:
   - apps/erp/app/api/invoices/**
   - apps/erp/lib/sales-entry.ts
   - apps/erp/lib/invoice-finalize.ts
-updated: 2026-12-29
+updated: 2026-12-30
 ---
 
 ## What this covers
@@ -114,6 +114,29 @@ a search's wait, and a broad term like "lenovo" used to fail outright. Stock, Li
 Stock and Sold Stock work the same way (`stock_page`). These functions only gather
 rows; the API route still decides what is shown (current customer name for
 unfinalized sales, effective SKU, invoice mode, what employees may see).
+
+## Replacements in the Sales Ledger (2026-12-30)
+
+A Replacement Job voids the old laptop's sale and carries what was paid on it
+into one payment row on the new laptop's sale, so the ledger on its own could
+not say which laptop went back, what it was sold for, or how much was new
+money. `GET /api/sales/[id]/replacement` reads the job from either side, and
+the detail pane shows it:
+
+- On the new laptop's sale, **Replaced**: job number and date, the old laptop
+  (model, SN, link to its voided sale), its price (base + GST), its invoice,
+  the amount carried over (with the date it was first paid), each top-up with
+  its date and account (the new sale's payments beyond the carry-over), any
+  balance still due, and the difference in price and GST.
+- On the old laptop's voided sale, **Replaced By**: the job, the new laptop and
+  its price, and the top-up.
+- **GST** on both: what the old invoice still needs. It is still live after
+  the void, so unless it was credited or re-billed both bills land in GSTR-1.
+  Month not filed: re-bill it (Zoho, then **Move** from right here, owner) or
+  credit it. Month filed: a credit note for the old invoice, then invoice the
+  new laptop at full price. It also flags an invoice that was re-billed but
+  still carries the returned laptop's line, and a free like-for-like swap
+  (₹0 new sale), where the original invoice normally stands.
 
 ## Related
 

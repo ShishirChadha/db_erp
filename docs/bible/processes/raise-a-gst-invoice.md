@@ -15,7 +15,7 @@ sources:
   - apps/erp/components/LineReorder.tsx
   - apps/erp/app/dashboard/invoices/[id]/edit/page.tsx
   - supabase/migrations/20261213b_invoice_item_order.sql
-updated: 2026-12-13
+updated: 2026-12-30
 ---
 
 ## What this is
