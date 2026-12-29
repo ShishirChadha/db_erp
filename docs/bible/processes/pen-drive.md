@@ -32,7 +32,7 @@ sources:
   - apps/erp/app/q/usb-files/[name]/route.ts
   - apps/erp/lib/qc-agent/intents.ts
   - apps/erp/lib/qc-agent/usb/fix-cmd.ts
-updated: 2026-12-26
+updated: 2026-12-29
 ---
 
 ## What this is
@@ -258,6 +258,17 @@ maker, and every later one of that model gets the drivers from the pen drive.
 Press **Update a pen drive** now and then so it picks up new models. Laptops
 installed from the pen drive rejoin Auto Check by themselves after a restart,
 and clean up their hidden Auto Check files when the run is saved.
+
+## Wrong BIOS clock warning (2026-12-29)
+
+Before installing, `deploy.cmd` reads the year from the BIOS clock. When the
+year is before the year the ERP made the file, or more than 2 years after it,
+the install screen shows a warning. Choosing 1 or 2 then asks for **C** to
+install anyway. Fix the date in the BIOS first: Windows installed with a wrong
+date keeps it on its files, and software like ANSYS then refuses to start (a
+customer's Precision "installed on 9/10/2097"). Only the year is checked, because
+`%date%`'s layout depends on the language. Auto Check's **Date & time correct**
+check catches the rest.
 
 ## A laptop that won't start from the pen drive (2026-12-22)
 

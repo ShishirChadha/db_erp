@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase/service'
 import { liveSessionByCode, readJsonLimited } from '@/lib/qc-agent/session'
+import { stampClock } from '@/lib/qc-agent/parse'
 import { AUTO_FIX_MAX_ROUNDS } from '@/lib/qc-agent/troubleshoot-features'
 
 // POST -- the script's hardware facts (phase 1). Code-authenticated, no login:
@@ -17,7 +18,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ cod
   // Fresh facts: a command left over from the last run must not run again.
   const { command: _oldCommand, ...interactive } = (row.interactive_results || {}) as Record<string, unknown>
   const update: Record<string, unknown> = {
-    hardware_report: parsed.body,
+    hardware_report: stampClock(parsed.body),
     reported_at: new Date().toISOString(),
     status: 'running',
     background_results: null,

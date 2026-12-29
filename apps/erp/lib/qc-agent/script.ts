@@ -100,6 +100,9 @@ function Fix-Wifi {
 # loop passes 1 try: it sends again a few seconds later anyway.
 function Post($path, $obj, $tries) {
   if (-not $tries) { $tries = 8 }
+  # The hardware report carries this machine's clock as it is sent; the ERP
+  # compares it with its own (the 'Date & time correct' check).
+  if ($obj -is [Collections.IDictionary] -and $obj.Contains('clock') -and $obj.clock -is [Collections.IDictionary]) { $obj.clock.utc = [DateTime]::UtcNow.ToString('o') }
   $json = ConvertTo-Json -InputObject $obj -Depth 8 -Compress
   $bytes = [Text.Encoding]::UTF8.GetBytes($json)
   for ($t = 1; $t -le $tries; $t++) {
@@ -364,6 +367,8 @@ $osi   = Q { Get-CimInstance Win32_OperatingSystem }
 $cv    = Q { Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' }
 
 $r = [ordered]@{ v = 1; is_admin = $isAdmin }
+# The clock's own reading is stamped in Post, at the moment it is sent.
+$r.clock = [ordered]@{ utc = $null; tz = "$((Q { Get-TimeZone }).Id)" }
 $r.system = [ordered]@{
   manufacturer = "$($cs.Manufacturer)".Trim(); model = "$($cs.Model)".Trim(); version = "$($csp.Version)".Trim()
   family = "$($cs.SystemFamily)".Trim(); pc_system_type = [int]$cs.PCSystemType

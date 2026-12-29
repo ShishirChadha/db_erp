@@ -124,6 +124,10 @@ export interface HardwareReport {
   display?: { basic_adapter?: boolean | null; brightness_control?: boolean | null }
   /** Microsoft 365 (Click-to-Run). */
   office?: { installed?: boolean; installing?: boolean; version?: string | null; products?: string | null; error?: string | null }
+  /** The machine's own clock when the report was sent (utc, from the script)
+   *  and how far it was from the ERP's clock on arrival (offset_s = ERP - machine,
+   *  stamped by the server, stampClock in parse.ts). */
+  clock?: { utc?: string | null; tz?: string | null; offset_s?: number | null; server_at?: string | null }
   os?: { caption?: string; version?: string; build?: string; display_version?: string; edition?: string; arch?: string; install_date?: string }
   activation?: { licensed?: boolean | null; oem_key_in_bios?: boolean | null }
   join?: {

@@ -10,6 +10,17 @@ import type { HardwareReport, HwDisk } from './types'
 import type { DeviceKind, Platform } from './checklist'
 import { macModel, MACOS_NAMES } from './mac-models'
 
+/** The machine's clock against the ERP's, stamped as a report arrives
+ *  (/report and /recheck): offset_s = ERP time - machine time, in seconds.
+ *  Leaves a report without a readable clock as it is. */
+export function stampClock<T>(report: T, at: Date = new Date()): T {
+  const r = report as any
+  const utc = r && typeof r === 'object' && r.clock && typeof r.clock === 'object' ? r.clock.utc : null
+  const t = typeof utc === 'string' ? Date.parse(utc) : NaN
+  if (!Number.isFinite(t)) return report
+  return { ...r, clock: { ...r.clock, offset_s: Math.round((at.getTime() - t) / 1000), server_at: at.toISOString() } }
+}
+
 export const platformOf = (r: HardwareReport | null | undefined): Platform => (r?.platform === 'mac' ? 'mac' : 'windows')
 
 const clean = (s: string | undefined | null) =>

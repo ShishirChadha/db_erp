@@ -46,6 +46,8 @@ export const THRESHOLDS = {
   hddMinReadMbps: 40,
   ramMinTestedMb: 1024,
   panelNewerYears: 2,    // panel made this many years after the CPU launched -> likely replaced
+  clockWarnMinutes: 10,  // machine clock this far from the ERP's: warn (time zone / sync off)
+  clockFailHours: 24,    // this far: fail (wrong BIOS date / CMOS battery)
 }
 
 // SSD makers that laptop brands actually fit at the factory, plus the big
@@ -352,6 +354,64 @@ function stability(def: CheckDef, r: HardwareReport): Verdict {
   return v(def, 'pass', 'No crashes, unexpected shutdowns or hardware errors since install.')
 }
 
+// The machine's clock against the ERP's (offset stamped on arrival, stampClock),
+// and a Windows installed while the clock was ahead (2026-12-29: a Precision
+// installed "on 9/10/2097" made ANSYS refuse to start, "System clock has been
+// set back": Windows' own files carry the future date, so only a reinstall
+// with the right BIOS date clears it).
+const INDIA_TZ = /^(india standard time|asia\/(kolkata|calcutta))$/i
+
+function span(sec: number): string {
+  const m = Math.round(sec / 60), h = Math.round(sec / 3600), d = Math.round(sec / 86400)
+  if (d >= 730) return `${Math.round(d / 365)} years`
+  if (d >= 2) return `${d} days`
+  if (h >= 2) return `${h} hours`
+  return `${m} minute${m === 1 ? '' : 's'}`
+}
+
+/** Windows' install date as a time. Windows keeps it as 32-bit seconds since
+ *  1970 and the script's reading wraps past 2038: the 2097 Precision read
+ *  "1961-08-04". No Windows we sell was installed before 2000, so an earlier
+ *  date is read as the wrapped-around later one. */
+export function windowsInstallTime(r: HardwareReport): number | null {
+  const inst = r.os?.install_date || ''
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(inst)) return null
+  const t = Date.parse(`${inst}T00:00:00Z`)
+  if (!Number.isFinite(t)) return null
+  return Number(inst.slice(0, 4)) < 2000 ? t + 2 ** 32 * 1000 : t
+}
+
+function clock(def: CheckDef, r: HardwareReport, platform: Platform): Verdict {
+  const c = r.clock
+  const now = c?.server_at ? new Date(c.server_at) : new Date()
+  const installed = platform === 'windows' ? windowsInstallTime(r) : null
+  const dayFmt = { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' } as const
+  if (installed != null && installed - now.getTime() > 36 * 3600_000) {
+    const shown = new Date(installed).toLocaleDateString('en-IN', dayFmt)
+    return v(def, 'fail', `Windows says it was installed on ${shown}, a date still to come: the clock was wrong when Windows was installed, so its own files carry future dates. Licensed software (ANSYS, Autodesk and others using FlexNet) then refuses to start with "System clock has been set back". Set the right date in the BIOS, then reinstall Windows.`, true)
+  }
+  // Windows' own log has entries from the future: the clock was wrong for a
+  // while after Windows went on, and files written then carry those dates.
+  const future = (r.events || []).filter((e) => { const t = Date.parse(`${(e.time || '').slice(0, 19)}Z`); return Number.isFinite(t) && t - now.getTime() > 36 * 3600_000 })
+  if (future.length) {
+    const first = future.map((e) => e.time || '').sort()[0]
+    return v(def, 'warn', `${future.length} entr${future.length === 1 ? 'y' : 'ies'} in Windows' log are dated in the future (from ${new Date(`${first.slice(0, 19)}Z`).toLocaleDateString('en-IN', dayFmt)}): the clock was wrong for a while. Files saved then keep that date, and licensed software (ANSYS and others using FlexNet) may refuse to start. A Windows reinstall with the right BIOS date clears it.`)
+  }
+  if (typeof c?.offset_s !== 'number') return v(def, 'unknown', 'The clock was not read (older script). Press Check again.')
+  const settings = platform === 'mac' ? 'System Settings > General > Date & Time' : 'Settings > Time & language (Set time automatically on)'
+  const off = Math.abs(c.offset_s)
+  const way = c.offset_s > 0 ? 'behind' : 'ahead'
+  if (off > THRESHOLDS.clockFailHours * 3600) {
+    const reads = new Date(now.getTime() - c.offset_s * 1000).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+    return v(def, 'fail', `The clock is ${span(off)} ${way} (it reads ${reads}). Set the right date and time in the BIOS and in ${settings}, then Check again. If it goes wrong again after the power is off, replace the CMOS battery.`)
+  }
+  if (off > THRESHOLDS.clockWarnMinutes * 60) {
+    return v(def, 'warn', `The clock is ${span(off)} ${way}. Usually the wrong time zone or time sync switched off: fix it in ${settings}, then Check again.`)
+  }
+  if (c.tz && !INDIA_TZ.test(c.tz)) return v(def, 'warn', `Clock correct, but the time zone is ${c.tz}, not India. Fix it in ${settings} unless the customer wants it.`)
+  return v(def, 'pass', `Clock correct${c.tz ? `, time zone ${c.tz}` : ''}.`)
+}
+
 function drivers(def: CheckDef, r: HardwareReport, bg: BackgroundResults | null, options: SessionOptions, device: DeviceKind): Verdict {
   // A "Check again" that searched / installed is newer than the background stage.
   const d: NonNullable<BackgroundResults['drivers']> | undefined = (r.rechecked_at && r.windows_update_scan) ? r.windows_update_scan : bg?.drivers
@@ -655,6 +715,7 @@ export function evaluateChecks(input: RuleInput): Verdict[] {
         case 'company_lock': return macCompanyLock(def, r, answers)
         case 'disk_health': return macDiskHealth(def, r)
         case 'stability': return macStability(def, r)
+        case 'clock': return clock(def, r, 'mac')
       }
     }
     switch (def.key) {
@@ -678,6 +739,7 @@ export function evaluateChecks(input: RuleInput): Verdict[] {
       case 'ram_test': return ramTest(def, input.background)
       case 'heat': return heat(def, input.background, input.options, r)
       case 'stability': return stability(def, r)
+      case 'clock': return clock(def, r, 'windows')
       case 'drivers': return drivers(def, r, input.background, input.options, input.device)
       case 'feature_drivers': return featureDrivers(def, input, r)
       case 'windows_updates': return windowsUpdates(def, r, input.background, input.live)

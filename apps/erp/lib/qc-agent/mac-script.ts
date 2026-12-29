@@ -112,6 +112,8 @@ function run(argv) {
   var cpuBrand = rd(T + '/cpu.txt').trim();
   var intel = !chip && /intel/i.test(cpuBrand + ' ' + (hw.cpu_type || ''));
   var r = { v: 1, platform: 'mac', is_admin: admin };
+  var tz = ''; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
+  r.clock = { utc: new Date().toISOString(), tz: tz };
   r.system = { manufacturer: 'Apple Inc.', model: hw.machine_name || 'Mac', family: hw.machine_model || '' };
   r.bios = { serial: hw.serial_number || '', version: hw.boot_rom_version || '', vendor: 'Apple' };
   r.cpu = [{ name: chip || cpuBrand || hw.cpu_type || '', cores: num(rd(T + '/pcpu.txt')), threads: num(rd(T + '/lcpu.txt')) }];

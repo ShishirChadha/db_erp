@@ -52,6 +52,27 @@ for /f "tokens=2,*" %%a in ('reg query HKLM\HARDWARE\DESCRIPTION\System\BIOS /v 
 for /f "tokens=2,*" %%a in ('reg query HKLM\HARDWARE\DESCRIPTION\System\BIOS /v SystemProductName 2^>nul ^| find "REG_SZ"') do set "MODEL=%%b"
 for /f "tokens=2,*" %%a in ('reg query HKLM\HARDWARE\DESCRIPTION\System\BIOS /v SystemVersion 2^>nul ^| find "REG_SZ"') do set "MVER=%%b"
 
+rem ---- the BIOS clock: Windows' files take their dates from it. Installed with
+rem a wrong year (a Precision "installed on 9/10/2097", 2026-12-29), licensed
+rem software like ANSYS refuses to start for good. Only the year is checked:
+rem %date%'s layout depends on the language, but the year is its one 4-digit part.
+rem @@YEAR@@ is the year the ERP made this file (buildDeployCmd). ----
+set "CLKYEAR=" & set "CLOCKBAD="
+set "DT=%date%"
+if defined DT set "DT=!DT:/= !"
+if defined DT set "DT=!DT:-= !"
+if defined DT set "DT=!DT:.= !"
+if defined DT for %%t in (!DT!) do if not defined CLKYEAR (
+  set "TK=%%t"
+  if "!TK:~4!"=="" if not "!TK:~3!"=="" (
+    set /a "TN=0"
+    set /a "TN=%%t" 2>nul
+    if !TN! GEQ 1980 set "CLKYEAR=!TN!"
+  )
+)
+if defined CLKYEAR if !CLKYEAR! LSS @@YEAR@@ set "CLOCKBAD=1"
+if defined CLKYEAR if !CLKYEAR! GTR @@YEARMAX@@ set "CLOCKBAD=1"
+
 rem ---- UEFI or legacy BIOS ----
 wpeutil UpdateBootInfo >nul 2>&1
 set "FW=UEFI"
@@ -114,6 +135,13 @@ echo   Laptop : !MAKER! !MVER! !MODEL!
 echo   Serial : !SERIAL!
 echo   Disk   : !TDESC!
 echo   Boot   : !FW!
+if defined CLOCKBAD (
+  echo.
+  echo   WARNING: the BIOS clock says the year is !CLKYEAR!.
+  echo   Set the right date and time in the BIOS first ^(N, then the BIOS key^).
+  echo   Installed with a wrong date, Windows' files keep it, and licensed
+  echo   software ^(ANSYS and others^) then refuses to start.
+)
 echo.
 echo   THIS ERASES EVERYTHING ON THAT DISK.
 echo.
@@ -130,6 +158,11 @@ if "!A!"=="2" if defined HAVE10 set "IMG=win10pro"
 if /i "!A!"=="N" ( echo   Cancelled - nothing was changed. Restarting. & ping -n 4 127.0.0.1 >nul & wpeutil reboot & exit /b )
 if /i "!A!"=="R" if exist "%DB%\fix.cmd" ( call "%DB%\fix.cmd" & cls & goto :showinfo )
 if not defined IMG goto :ask
+if defined CLOCKBAD (
+  set "B="
+  set /p "B=  The BIOS clock is wrong (!CLKYEAR!). Type C to install anyway, or Enter to choose again: "
+  if /i not "!B!"=="C" goto :ask
+)
 
 rem ---- letters for the new partitions: free ones (not in diskpart's volume list,
 rem not visible to cmd), never the pen drive's own ----
@@ -308,5 +341,9 @@ cmd /k
 export const WINPESHL_INI = '[LaunchApps]\r\n%SYSTEMROOT%\\System32\\cmd.exe, /c %SYSTEMROOT%\\System32\\dbstart.cmd\r\n'
 
 const crlf = (s: string) => s.replace(/\r?\n/g, '\r\n')
-export function buildDeployCmd(): string { return crlf(DEPLOY_CMD) }
+export function buildDeployCmd(): string {
+  // The year only (not the day), so the stick's copy changes once a year, not every day.
+  const year = new Date().getUTCFullYear()
+  return crlf(DEPLOY_CMD.replace(/@@YEAR@@/g, String(year)).replace(/@@YEARMAX@@/g, String(year + 2)))
+}
 export function buildDbstartCmd(): string { return crlf(DBSTART_CMD) }

@@ -15,7 +15,7 @@ sources:
   - apps/erp/app/api/qc-agent/**
   - apps/erp/lib/qc-agent/**
   - apps/erp/components/qc-agent/**
-updated: 2026-12-24
+updated: 2026-12-29
 ---
 
 ## What this is
@@ -283,6 +283,31 @@ reliably fix that for a `.cmd`, so the typed line is the supported way.
   the check never passed. It still warns for a device not working, a missing
   display driver, no brightness control, or devices waiting for a restart
   (Device Manager code 14).
+
+## Date & time correct (2026-12-29)
+
+The script sends the machine's clock with its report (Windows and Mac), and the
+ERP compares it with its own on arrival (`stampClock`, `lib/qc-agent/parse.ts`).
+The check (`clock` in `lib/qc-agent/rules.ts`):
+- **Hard fail:** Windows' install date is in the future. Windows went on while
+  the BIOS clock was wrong, so its own files carry future dates, and licensed
+  software (ANSYS, Autodesk, anything on FlexNet) refuses to start with "System
+  clock has been set back". Only a reinstall with the right BIOS date clears it.
+  Windows stores that date as 32-bit seconds, so a 2097 install reads as 1961.
+  Any install year before 2000 is read as the wrapped-around date
+  (`windowsInstallTime`). Found on a customer's Precision Tower 5810
+  "installed on 9/10/2097".
+- **Warn:** Windows' log has entries dated in the future (the clock was wrong for
+  a while after the install).
+- **Fail:** the clock is more than a day out. Set the BIOS date and time, then
+  Check again. If it goes wrong after a power-off, replace the CMOS battery.
+- **Warn:** the clock is more than 10 minutes out (time zone or time sync off),
+  or the time zone isn't India.
+- **Unknown:** no clock in the report (a run from before this check). Press
+  Check again.
+
+The pen drive's install screen also warns about a wrong BIOS year before
+Windows goes on (see [Pen drive](pen-drive.md)).
 
 ## Windows up to date
 
