@@ -7,29 +7,10 @@ import { logFieldCorrections } from '@/lib/field-corrections'
 import { logAuditEvent } from '@/lib/audit-log'
 import { parsePagination } from '@/lib/pagination'
 import { resolveEntityKey } from '@/lib/invoice-finalize'
-import { latestPaymentDatesBySaleId } from '@/lib/sale-payment-dates'
+import { latestPaymentDatesFromRows } from '@/lib/sale-payment-dates'
 import { buildCustomerSummary } from '@/lib/customer-summary'
-import { getSpecFieldNames } from '@/lib/spec-fields'
 import { withRetry } from '@/lib/db-retry'
-import { chunkedIn } from '@/lib/chunked-in'
 
-// business_profiles.invoicing_mode barely ever changes -- same short-TTL cache pattern
-// as getSpecFieldNames below, so it doesn't become another unconditional query on every
-// single /api/stock request (it's also skipped entirely below when nothing in this
-// response is sold, since invoice_mode is meaningless without a sale to attach it to).
-let invoicingModeCache: Map<string, string> | null = null
-let invoicingModeCacheAt = 0
-const INVOICING_MODE_CACHE_TTL_MS = 60_000
-
-async function getInvoicingModeByKey(): Promise<Map<string, string>> {
-  if (invoicingModeCache && Date.now() - invoicingModeCacheAt < INVOICING_MODE_CACHE_TTL_MS) {
-    return invoicingModeCache
-  }
-  const { data: businessProfiles } = await supabaseAdmin.from('business_profiles').select('key, invoicing_mode')
-  invoicingModeCache = new Map((businessProfiles || []).map((p: any) => [p.key, p.invoicing_mode]))
-  invoicingModeCacheAt = Date.now()
-  return invoicingModeCache
-}
 
 // ---------- GET: list all assets ----------
 // Used by Live Stock, Sell/Service unit search, and the main-ERP Stock page + RMA.
@@ -95,279 +76,80 @@ export async function GET(req: NextRequest) {
   const monthParam = searchParams.get('month')
   const yearParam = searchParams.get('year')
 
-  // purchase_order_items is a LEFT (not inner) join: legacy-door rows (source=
-  // 'legacy_purchase', created directly in asset_ledger with no PO) have no
-  // po_item_id, and must still show up here rather than being silently excluded.
-  let query = supabaseAdmin
-    .from('asset_ledger')
-    .select(`
-      id,
-      asset_number,
-      serial_number,
-      status,
-      qc_grade,
-      qc_status,
-      reserved_at,
-      received_at,
-      sold_at,
-      created_at,
-      updated_at,
-      po_id,
-      po_item_id,
-      sku_id,
-      current_sku_id,
-      source,
-      vendor_id,
-      purchased_by_type,
-      cost_price,
-      gst_percentage,
-      trade_in_value,
-      traded_in_at,
-      from_trade_in,
-      purchase_order_items (
-        quantity,
-        base_price,
-        unit_price,
-        gst_percentage,
-        line_total,
-        purchase_orders (
-          po_number,
-          po_date,
-          vendor_name,
-          purchased_by_type
-        ),
-        sku_master (
-          full_sku_code,
-          sku_description,
-          category,
-          specifications
-        )
-      )
-    `, pagination ? { count: 'exact' } : undefined)
-    // nullsFirst: false -- rows with no value for the sort field (e.g. legacy sold
-    // units with no recorded sold_at) sink to the bottom regardless of direction,
-    // so they never crowd out real dates from "last entry on top". A secondary
-    // .order('id') is required for pagination to be stable at all: without a
-    // deterministic tiebreaker, Postgres can return tied rows (e.g. many null
-    // sold_at) in a different order per request, causing page 1 and page 2 to
-    // silently overlap or skip rows under .range()-based pagination.
-    .order(sortField, { ascending: sortAscending, nullsFirst: false })
-    // sold_at holds the chosen sale DATE at a fixed 12:00Z, so every unit sold
-    // on the same day ties exactly. Without this, "most recently sold first"
-    // fell through to the id tiebreak below -- a random UUID -- and a sale
-    // entered this afternoon could sit below one entered this morning.
-    // sold_recorded_at is the wall-clock moment the sale was entered
-    // (trigger-maintained); it is NULL for current stock and for legacy sold
-    // units with no sales row, which is why nullsFirst is false.
-    .order('sold_recorded_at', { ascending: false, nullsFirst: false })
-    .order('id', { ascending: true })
-
-  if (statusFilter) {
-    const statuses = statusFilter.split(',').map(s => s.trim())
-    query = statuses.length > 1 ? query.in('status', statuses) : query.eq('status', statuses[0])
-  }
-  if (search) {
-    // A search term can match the asset's own tag (asset/serial number), the SKU
-    // it belongs to (code/brand/model/description, e.g. "Lenovo" or "T450"), or a
-    // spec value buried in sku_master.specifications (e.g. "16GB" RAM, "i5" CPU) --
-    // asset_ledger.sku_id is always populated regardless of PO-link status, so
-    // resolving matching SKUs first and OR-ing on sku_id covers all three.
-    // Resolving the SKU-text match (which itself needs the cached spec field names
-    // first) and the customer-name match are independent of each other -- run them
-    // concurrently rather than as 3 sequential round trips, each of which is real
-    // network latency to Supabase, not query cost (these tables are small; the old
-    // sequential chain, not slow SQL, was what made a single search request add up to
-    // multiple seconds and occasionally time out).
-    const [skuIds, customerAssetIds] = await Promise.all([
-      (async () => {
-        const specFieldNames = await getSpecFieldNames()
-        const specClauses = specFieldNames.map((f) => `specifications->>${f}.ilike.%${search}%`)
-        const { data: matchingSkus } = await withRetry(() =>
-          supabaseAdmin
-            .from('sku_master')
-            .select('id')
-            .or([
-              `full_sku_code.ilike.%${search}%`,
-              `sku_description.ilike.%${search}%`,
-              `brand.ilike.%${search}%`,
-              `model_name.ilike.%${search}%`,
-              ...specClauses,
-            ].join(','))
-        )
-        return (matchingSkus || []).map((s) => s.id)
-      })(),
-      // A term can also match the customer a unit was sold to, or the (Zoho, during
-      // the transition, or ERP-generated) invoice number it was billed under -- both
-      // live on `sales`, joined in separately after this query runs (see saleByAssetId
-      // below), so they have to be resolved here the same way SKU matches are: look up
-      // matching sales first, then OR their asset_ledger_id into this query.
-      (async () => {
-        const { data: matchingSales } = await withRetry(() =>
-          supabaseAdmin
-            .from('sales')
-            .select('asset_ledger_id')
-            .or(`customer_name.ilike.%${search}%,invoice_number.ilike.%${search}%`)
-            .not('asset_ledger_id', 'is', null)
-        )
-        return [...new Set((matchingSales || []).map((s: any) => s.asset_ledger_id))]
-      })(),
-    ])
-
-    const orClauses = [`asset_number.ilike.%${search}%`, `serial_number.ilike.%${search}%`]
-    if (skuIds.length > 0) {
-      orClauses.push(`sku_id.in.(${skuIds.join(',')})`)
-    }
-    if (customerAssetIds.length > 0) {
-      orClauses.push(`id.in.(${customerAssetIds.join(',')})`)
-    }
-    query = query.or(orClauses.join(','))
-  }
-  if (paymentStatusFilter) {
-    // payment_status lives on `sales`, joined in separately after this query runs
-    // (see saleByAssetId below) -- same "resolve matching asset_ledger_ids first,
-    // then .in() them into this query" pattern the search filter above uses for
-    // customer-name/invoice-number matches, since it can't be filtered on directly
-    // via a join at this layer.
-    const { data: matchingPaymentSales } = await withRetry(() =>
-      supabaseAdmin
-        .from('sales')
-        .select('asset_ledger_id')
-        .eq('payment_status', paymentStatusFilter)
-        .not('asset_ledger_id', 'is', null)
-    )
-    const paymentAssetIds = [...new Set((matchingPaymentSales || []).map((s: any) => s.asset_ledger_id))]
-    query = paymentAssetIds.length > 0 ? query.in('id', paymentAssetIds) : query.eq('id', '00000000-0000-0000-0000-000000000000')
-  }
-  if (sku_id) {
-    query = query.eq('sku_id', sku_id)
-  }
-  if (id) {
-    query = query.eq('id', id)
-  }
-  if (source) {
-    query = query.eq('source', source)
-  }
-  if (excludeSource) {
-    query = query.neq('source', excludeSource)
-  }
   const year = yearParam ? parseInt(yearParam, 10) : NaN
+  let dateFrom: string | null = null
+  let dateTo: string | null = null
   if (!Number.isNaN(year)) {
     const month = monthParam ? parseInt(monthParam, 10) : null
-    const from = month ? `${year}-${String(month).padStart(2, '0')}-01` : `${year}-01-01`
+    dateFrom = month ? `${year}-${String(month).padStart(2, '0')}-01` : `${year}-01-01`
     const toYear = month ? (month === 12 ? year + 1 : year) : year + 1
     const toMonth = month ? (month === 12 ? 1 : month + 1) : 1
-    const to = `${toYear}-${String(toMonth).padStart(2, '0')}-01`
-    query = query.gte(dateField, from).lt(dateField, to)
+    dateTo = `${toYear}-${String(toMonth).padStart(2, '0')}-01`
   }
-  if (pagination) query = query.range(pagination.from, pagination.to)
 
-  const { data: assets, error, count } = await query
+  // One trip (stock_page, supabase/migrations/20261229_search_page_functions.sql):
+  // the matching units, shaped exactly like the old select with its
+  // purchase_order_items -> purchase_orders / sku_master embed (a LEFT join: legacy-
+  // door rows have no PO item and must still show), sorted (rows with no value for
+  // the sort field sink to the bottom either way; then sold_recorded_at desc, so
+  // units sold the same day show the one entered last on top; then id, so pages
+  // never overlap) and paged -- plus every lookup the flattening below needs. Before,
+  // this was search lookups, the list, then two rounds of enrichment, each a ~60 ms
+  // trip from Vercel to the office database.
+  //
+  // A search term matches the unit's asset/serial number, its SKU (code, brand,
+  // model, description, or any template spec value like "16GB"/"i5"), or the
+  // customer/invoice number of a sale of it. The matching runs in the database, so a
+  // broad term no longer builds an id list too long for the request URL.
+  const statuses = statusFilter ? statusFilter.split(',').map((x) => x.trim()) : null
+  const { data: pageData, error } = await withRetry(() => supabaseAdmin.rpc('stock_page', {
+    p_statuses: statuses,
+    p_search: search || null,
+    p_payment_status: paymentStatusFilter || null,
+    p_sku_id: sku_id || null,
+    p_id: id || null,
+    p_source: source || null,
+    p_exclude_source: excludeSource || null,
+    p_date_field: dateField,
+    p_date_from: dateFrom,
+    p_date_to: dateTo,
+    p_sort: sortField,
+    p_sort_asc: sortAscending,
+    p_offset: pagination ? pagination.from : 0,
+    p_limit: pagination ? pagination.to - pagination.from + 1 : null,
+  }))
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
+  const pg = (pageData || {}) as any
+  const assets: any[] = pg.rows || []
+  const count: number = Number(pg.total) || 0
 
-  // For rows with no purchase_order_items (legacy-door entries), pull SKU and
-  // vendor info via their own direct references on asset_ledger instead. Also
-  // batch-fetch every current_sku_id override regardless of PO-linkage -- an
-  // override (set only by SKU reassignment, see lib/effective-sku.ts) always wins
-  // over both the PO item's sku_master and the plain sku_id fallback.
-  const noPoItemRows = (assets || []).filter((a: any) => !a.purchase_order_items)
-  const fallbackSkuIds = [...new Set([
-    ...noPoItemRows.map((a: any) => a.sku_id).filter(Boolean),
-    ...(assets || []).map((a: any) => a.current_sku_id).filter(Boolean),
-  ])]
-  const fallbackVendorIds = [...new Set(noPoItemRows.map((a: any) => a.vendor_id).filter(Boolean))]
-
+  // Purchased-as SKU for rows with no PO item, every current_sku_id override (which
+  // always wins, see lib/effective-sku.ts), and bundled accessories' names -- the
+  // function returns all of them in one list.
+  const skuById = new Map<string, any>((pg.skus || []).map((s: any) => [s.id, s]))
+  const bundledSkuById = skuById
+  const vendorById = new Map<string, any>((pg.vendors || []).map((v: any) => [v.id, v]))
   // A unit currently out for repair keeps whatever asset_ledger.status it already
   // had (repair-job creation never changes it) -- this is the only place that fact
   // is otherwise visible, so surface it as a badge here rather than a stored status.
-  const assetIds = (assets || []).map((a: any) => a.id)
-
+  const repairJobByAssetId = new Map<string, any>((pg.repair_jobs || []).map((r: any) => [r.asset_id, r.job_number]))
   // Sold units get their sale info merged in (customer, invoice status) -- this is
-  // what makes the Sold Stock view usable as a warranty lookup, and lets the owner see
-  // which sales still need an invoice, without a second page/request.
-  const soldIds = (assets || []).filter((a: any) => a.status === 'sold').map((a: any) => a.id)
-
-  // These five lookups are all independent of each other (each only depends on
-  // `assets`/`assetIds`/`soldIds`, already computed above) -- run them concurrently
-  // instead of one-by-one. Sequential round trips here (each real network latency to
-  // Supabase, not query cost -- these tables are small) is what made a single Stock
-  // request add up to multiple seconds and occasionally time out.
-  const [
-    { data: fallbackSkus },
-    { data: fallbackVendors },
-    { data: openRepairJobs },
-    { data: salesRows },
-    invoicingModeByKey,
-  ] = await Promise.all([
-    chunkedIn<any>(fallbackSkuIds, chunk =>
-      supabaseAdmin.from('sku_master').select('id, full_sku_code, sku_description, category, specifications').in('id', chunk)
-    ),
-    chunkedIn<any>(fallbackVendorIds, chunk =>
-      supabaseAdmin.from('vendors').select('id, company_name').in('id', chunk)
-    ),
-    chunkedIn<any>(assetIds, chunk =>
-      supabaseAdmin.from('repair_jobs').select('asset_id, job_number').in('asset_id', chunk).in('status', ['intake', 'in_progress'])
-    ),
-    chunkedIn<any>(soldIds, chunk =>
-      supabaseAdmin
-        .from('sales')
-        .select('id, asset_ledger_id, customer_id, customer_name, sale_total, finalized, invoice_number, payment_status, amount_paid, sold_by, bundled_accessories, payment_account, original_sold_date')
-        .in('asset_ledger_id', chunk)
-        // Live sales only, oldest first: saleByAssetId below keeps the last one per
-        // unit, i.e. its current sale -- a unit sold, traded back in and sold again
-        // has two live sales, and a returned-then-resold one has a voided one.
-        .eq('is_deleted', false)
-        .order('created_at', { ascending: true })
-    ),
-    // Digitalbluez is currently in Zoho "external" invoicing mode during the
-    // transition (docs/decisions.md, 2026-07-24) -- generating an ERP invoice for it
-    // is blocked server-side regardless, but the Stock/Live Stock Sold tab's
-    // "Generate Invoice" button didn't know that and showed the same label for every
-    // entity, only failing (with a redirect-to-Sales alert) once actually clicked.
-    // Same invoice_mode resolution /api/sales already does, so the button here can
-    // show "Record Zoho Invoice #" upfront instead. Only fetched (and cached) when
-    // there's actually a sold row in this response.
-    soldIds.length ? getInvoicingModeByKey() : Promise.resolve(new Map<string, string>()),
-  ])
-  const skuById = new Map((fallbackSkus || []).map((s: any) => [s.id, s]))
-  const vendorById = new Map((fallbackVendors || []).map((v: any) => [v.id, v]))
-  const repairJobByAssetId = new Map((openRepairJobs || []).map((r: any) => [r.asset_id, r.job_number]))
-
+  // what makes the Sold Stock view usable as a warranty lookup. Live sales only,
+  // oldest first: saleByAssetId below keeps the last one per unit, i.e. its current
+  // sale -- a unit sold, traded back in and sold again has two live sales.
+  const salesRows: any[] = pg.sales || []
+  // Digitalbluez's invoicing mode decides the Sold tab's button: "Generate Invoice"
+  // (ERP) or "Record Zoho Invoice #" (external) -- same resolution /api/sales does.
+  const invoicingModeByKey = new Map<string, string>((pg.profiles || []).map((p: any) => [p.key, p.invoicing_mode]))
   // customer_name is a snapshot frozen at sale creation -- for sales not yet finalized
-  // into a GST invoice, prefer the customer's current name so a correction made on the
-  // Customers tab (e.g. an employee left the company name incomplete) shows up here
-  // immediately. Finalized sales keep their frozen snapshot (legal GST record).
-  const unfinalizedCustomerIds = [...new Set(
-    (salesRows || []).filter((s: any) => !s.finalized && s.customer_id).map((s: any) => s.customer_id)
-  )]
-  // Bundled accessories are stored inline on the unit's own sales row
-  // (sales.bundled_accessories JSONB: [{accessory_id, quantity, unit_price}]) --
-  // resolve each accessory_id to a display name in one batched lookup, same pattern
-  // as /api/sales's own bundled_accessories_display.
-  const bundledAccessoryIds = [...new Set(
-    (salesRows || []).flatMap((s: any) => (Array.isArray(s.bundled_accessories) ? s.bundled_accessories : []).map((b: any) => b.accessory_id).filter(Boolean))
-  )]
-  // Every sold row's customer_id, regardless of finalized state -- unlike
-  // customer_name (a frozen legal snapshot on a finalized GST invoice), this small
-  // identity summary is a pure disambiguation aid (many customers share a first
-  // name -- see docs/decisions.md customer-dedupe note) and should always reflect
-  // the customer's current details.
-  const allCustomerIds = [...new Set((salesRows || []).filter((s: any) => s.customer_id).map((s: any) => s.customer_id))]
-  // All three depend on salesRows above, but not on each other -- concurrent again.
-  const [{ data: liveCustomers }, { data: bundledSkus }, paymentDateBySaleId] = await Promise.all([
-    chunkedIn<any>(allCustomerIds, chunk =>
-      supabaseAdmin.from('customers').select('id, customer_name, type, contact_person, address_line1, address_line2, city, source').in('id', chunk)
-    ),
-    chunkedIn<any>(bundledAccessoryIds, chunk =>
-      supabaseAdmin.from('sku_master').select('id, full_sku_code, sku_description').in('id', chunk)
-    ),
-    latestPaymentDatesBySaleId((salesRows || []).map((s: any) => s.id)),
-  ])
-  const liveCustomerNameById = new Map((liveCustomers || []).map((c: any) => [c.id, c.customer_name]))
-  const liveCustomerById = new Map((liveCustomers || []).map((c: any) => [c.id, c]))
-  const bundledSkuById = new Map((bundledSkus || []).map((s: any) => [s.id, s]))
+  // into a GST invoice, prefer the customer's current name; the small identity
+  // summary is always current.
+  const liveCustomerNameById = new Map<string, any>((pg.customers || []).map((c: any) => [c.id, c.customer_name]))
+  const liveCustomerById = new Map<string, any>((pg.customers || []).map((c: any) => [c.id, c]))
+  const paymentDateBySaleId = latestPaymentDatesFromRows(pg.payments || [])
 
   const saleByAssetId = new Map((salesRows || []).map((s: any) => {
     const liveCustomer = s.customer_id ? liveCustomerById.get(s.customer_id) : null

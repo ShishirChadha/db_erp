@@ -240,7 +240,7 @@ Live schema snapshot -- 163 tables. Regenerate with `npm run bible:generate`.
 
 ## activities
 
-~542 rows (estimate)
+~645 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -270,7 +270,7 @@ Live schema snapshot -- 163 tables. Regenerate with `npm run bible:generate`.
 
 ## activity_assignees
 
-~567 rows (estimate)
+~792 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -310,7 +310,7 @@ Live schema snapshot -- 163 tables. Regenerate with `npm run bible:generate`.
 
 ## activity_comments
 
-~388 rows (estimate)
+~575 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -557,7 +557,7 @@ One derived row per staff per IST calendar day. status_source gates whether reco
 
 Owner-managed office-IP allowlist for self-service punching. Enforcement is gated by the custom_options attendance_settings toggle and fails OPEN when no active row exists, so an empty list can never lock the team out. A deterrent against casual off-site punching, not a tamper-proof boundary -- see docs/bible/processes/configure-office-punch-networks.md.
 
-~7 rows (estimate)
+~8 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1486,7 +1486,7 @@ Acknowledges a doc_series_gap number as one that was genuinely raised and cancel
 
 Heading-level chunks of a kb_chapters row, for search-hit highlighting/deep-linking within a chapter.
 
-~715 rows (estimate)
+~718 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -1790,7 +1790,7 @@ DigitalBluez'::text` |  |  |
 
 ## leads
 
-~2,402 rows (estimate)
+~2,502 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2308,7 +2308,7 @@ Blocks writes dated on or before locked_through_date for a module. Enforced in t
 
 ## qc_agent_sessions
 
-~140 rows (estimate)
+~147 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2488,7 +2488,7 @@ One rental deal: a customer takes N units from ordinary sellable stock for a per
 
 ## repair_job_counter
 
-~0 rows (estimate)
+~1 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2628,7 +2628,7 @@ One rental deal: a customer takes N units from ordinary sellable stock for a per
 
 ## sales
 
-~803 rows (estimate)
+~848 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2737,7 +2737,7 @@ One rental deal: a customer takes N units from ordinary sellable stock for a per
 
 ## seo_404_log
 
-~43 rows (estimate)
+~69 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -2970,7 +2970,7 @@ Owner-requested restart/shutdown of the self-hosted ProDesk, polled and executed
 
 ## server_metrics
 
-~40,683 rows (estimate)
+~40,696 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -3379,7 +3379,7 @@ Shift timings, grace, half/full-day worked-minute thresholds and weekly offs. A 
 
 ## user_sessions
 
-~204 rows (estimate)
+~205 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -3496,7 +3496,7 @@ Shift timings, grace, half/full-day worked-minute thresholds and weekly offs. A 
 
 Anonymous real-visitor Core Web Vitals from both apps (POST /api/vitals). Summarised by ops_web_vitals_summary() for the daily health report. 30-day retention.
 
-~5,774 rows (estimate)
+~5,607 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|
@@ -3512,7 +3512,7 @@ Anonymous real-visitor Core Web Vitals from both apps (POST /api/vitals). Summar
 
 ## website_health_checks
 
-~4,373 rows (estimate)
+~4,381 rows (estimate)
 
 | Column | Type | Null? | Default | Key | Comment |
 |---|---|---|---|---|---|

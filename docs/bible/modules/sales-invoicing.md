@@ -11,7 +11,7 @@ sources:
   - apps/erp/app/api/invoices/**
   - apps/erp/lib/sales-entry.ts
   - apps/erp/lib/invoice-finalize.ts
-updated: 2026-12-03
+updated: 2026-12-29
 ---
 
 ## What this covers
@@ -97,6 +97,23 @@ voided. That payment row is locked (edit/delete refused) and a sale carrying a
 trade-in can't be voided until the owner undoes the trade-in. The Sell form's
 response now also returns each saved sale's total and amount paid, used to
 offer the trade-in straight after the sale. See **take-a-trade-in**.
+
+## Searching the Sales Ledger (2026-12-29)
+
+The search box finds a sale by the customer's name as saved on the sale **or** the
+customer's current name/contact person, the asset, serial or invoice number, an
+exact amount ("45000"), the item's SKU code or description (a unit's purchased or
+current SKU), a repair job number, or a pasted Sale ID. That one rule lives in the
+database (`sales_matches_search`), and the list, the stat cards and the total under
+the table all use it, so a search's total always covers exactly the rows it shows.
+
+Each page of the ledger is one call to the database (`sales_ledger_page`, and
+`sales_ledger_stats` for the cards and total) instead of a chain of lookups. Every
+lookup is a trip through the tunnel to the office server, so the chain was most of
+a search's wait, and a broad term like "lenovo" used to fail outright. Stock, Live
+Stock and Sold Stock work the same way (`stock_page`). These functions only gather
+rows; the API route still decides what is shown (current customer name for
+unfinalized sales, effective SKU, invoice mode, what employees may see).
 
 ## Related
 

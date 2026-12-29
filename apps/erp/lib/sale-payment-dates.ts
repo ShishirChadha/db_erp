@@ -20,8 +20,14 @@ export async function latestPaymentDatesBySaleId(saleIds: string[]): Promise<Map
       .in('sale_id', chunk)
   )
 
+  return latestPaymentDatesFromRows(data || [])
+}
+
+/** The same "latest installment" rule over sale_payments rows already in hand
+ * (e.g. returned by the sales_ledger_page / stock_page functions). */
+export function latestPaymentDatesFromRows(rows: { sale_id: string; recorded_at: string }[]): Map<string, string> {
   const latest = new Map<string, string>()
-  for (const row of data || []) {
+  for (const row of rows) {
     const current = latest.get(row.sale_id)
     if (!current || row.recorded_at > current) latest.set(row.sale_id, row.recorded_at)
   }
@@ -45,8 +51,13 @@ export async function paymentAccountSplitsBySaleId(saleIds: string[]): Promise<M
       .in('sale_id', chunk)
   )
 
+  return paymentAccountSplitsFromRows(data || [])
+}
+
+/** The same per-account split over sale_payments rows already in hand. */
+export function paymentAccountSplitsFromRows(rows: { sale_id: string; payment_account: string | null; amount: number }[]): Map<string, { payment_account: string | null; amount: number }[]> {
   const bySale = new Map<string, Map<string, number>>()
-  for (const row of data || []) {
+  for (const row of rows) {
     const key = row.payment_account || 'Unspecified'
     if (!bySale.has(row.sale_id)) bySale.set(row.sale_id, new Map())
     const perAccount = bySale.get(row.sale_id)!
