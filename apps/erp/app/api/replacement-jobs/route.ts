@@ -201,6 +201,8 @@ export async function POST(req: NextRequest) {
   // failure here leaves nothing committed.
   let carriedOverPaid = 0
   let carriedOverPaymentDate: string | null = null
+  // The old sale whose payments are copied across (see the payment rows below).
+  let carriedFromSaleId: string | null = null
   let resolvedOriginalSoldDate: string | null = null
   if (is_own_stock && asset_id) {
     const returnResult = await processCustomerReturn(asset_id, {
@@ -218,6 +220,7 @@ export async function POST(req: NextRequest) {
     }
     carriedOverPaid = returnResult.saleAmountPaid || 0
     carriedOverPaymentDate = returnResult.earliestPaymentRecordedAt || null
+    carriedFromSaleId = returnResult.saleId || null
     // Propagates the earliest date in the chain -- if the old unit was itself a
     // replacement, its own original_sold_date wins over its (already-a-replacement)
     // sale_date.
@@ -279,8 +282,9 @@ export async function POST(req: NextRequest) {
   }
 
   // amount_paid/payment_status are no longer set directly on the sales insert -- see
-  // lib/sales-cart.ts. The carried-over amount + any top-up is ledgered as one
-  // sale_payments row right after the sale commits, same as the Sell form's cart
+  // lib/sales-cart.ts. The carried-over amount and any top-up are ledgered as
+  // sale_payments rows (carry-over and top-up kept apart, see below) right after the
+  // sale commits, same as the Sell form's cart
   // checkout, so trg_sync_sale_payment_totals derives the summary fields and a later
   // installment never silently wipes this one out.
   const result = await processSingleSaleItem(item, baseSaleFields, gstPct, sessionUser.id)
@@ -290,20 +294,50 @@ export async function POST(req: NextRequest) {
   }
 
   if (amountPaidForItem > 0) {
-    // A pure carry-over (no top-up) is money that was already received on the old
-    // sale, not today -- backdate it to when it actually came in so payment-date
-    // reporting isn't thrown off by the replacement's own date. A carry-over mixed
-    // with a top-up stays dated today, since part of that lump sum genuinely is new
-    // money and one row can't carry two dates.
-    const backdateToOriginalPayment = carriedOverPaid > 0 && topUp === 0 && carriedOverPaymentDate
-    const { error: paymentErr } = await supabaseAdmin.from('sale_payments').insert({
-      sale_id: result.saleRow.id,
-      amount: amountPaidForItem,
-      payment_account: payment_account || 'Digitalbluez',
-      note: carriedOverPaid > 0 ? 'Carried over from replaced sale, plus any top-up' : 'Recorded at replacement job creation',
-      recorded_by: sessionUser.id,
-      ...(backdateToOriginalPayment ? { recorded_at: carriedOverPaymentDate } : {}),
-    })
+    // Carried-over money and the top-up are separate payments (2026-12-30): the old
+    // sale's money was received when it was received, into the account it went to;
+    // only the top-up is new money on the replacement day. One lump row used to be
+    // dated the replacement day whenever a top-up came with it, and the Sales Ledger
+    // couldn't tell how much of it was fresh (see GET /api/sales/[id]/replacement,
+    // which still reads old lump rows by subtracting the carry-over).
+    const paymentRows: Array<Record<string, unknown>> = []
+    if (carriedOverPaid > 0) {
+      const carryNote = `Carried over from replaced sale (${jobNumber})`
+      const { data: oldPayments } = carriedFromSaleId
+        ? await supabaseAdmin.from('sale_payments').select('amount, payment_account, recorded_at')
+            .eq('sale_id', carriedFromSaleId).order('recorded_at', { ascending: true })
+        : { data: null }
+      const oldSum = (oldPayments || []).reduce((a, p) => a + (Number(p.amount) || 0), 0)
+      if (oldPayments?.length && Math.abs(oldSum - carriedOverPaid) < 0.01) {
+        // One row per payment on the old sale, same amount, account and date.
+        for (const p of oldPayments) {
+          paymentRows.push({ amount: p.amount, payment_account: p.payment_account, recorded_at: p.recorded_at, note: carryNote })
+        }
+      } else {
+        // The old sale's ledger doesn't add up to its amount_paid (rows from before
+        // the ledger existed) -- carry it as one row, dated its earliest payment.
+        paymentRows.push({
+          amount: carriedOverPaid,
+          payment_account: payment_account || 'Digitalbluez',
+          note: carryNote,
+          ...(carriedOverPaymentDate ? { recorded_at: carriedOverPaymentDate } : {}),
+        })
+      }
+    }
+    if (topUp > 0) {
+      // A backdated job's top-up was received on the job's date, not today.
+      const backdated = !!job_date && job_date !== new Date().toISOString().slice(0, 10)
+      paymentRows.push({
+        amount: topUp,
+        payment_account: payment_account || 'Digitalbluez',
+        note: carriedOverPaid > 0 ? `Top-up at replacement ${jobNumber}` : 'Recorded at replacement job creation',
+        ...(backdated ? { recorded_at: `${resolvedJobDate}T12:00:00.000Z` } : {}),
+      })
+    }
+    // One insert, so the rows land together or not at all.
+    const { error: paymentErr } = await supabaseAdmin.from('sale_payments').insert(
+      paymentRows.map((r) => ({ ...r, sale_id: result.saleRow.id, recorded_by: sessionUser.id }))
+    )
     if (paymentErr) {
       await reverseSaleInventoryEffects(result.saleRow, {
         reason: 'Replacement job rolled back -- payment ledger insert failed',

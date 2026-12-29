@@ -18,7 +18,7 @@ sources:
   - apps/erp/lib/accessory-replacement-jobs.ts
   - apps/erp/lib/accessory-rma.ts
   - apps/erp/app/dashboard/entry/service/page.tsx
-updated: 2026-11-24
+updated: 2026-12-30
 ---
 
 ## What this is
@@ -110,12 +110,17 @@ that sale, and cancelling the sale would orphan it. The route refuses with 409
    - creates a **real sale** for the replacement unit, exactly like the Sell
      form would, so it shows correctly in Sold Stock, Reports, and everywhere
      else a sale appears;
-   - carries over whatever was already paid on the old sale as the first
-     `sale_payments` entry on the new one, plus any top-up entered at intake
-     — backdated to when that money was actually received when it's a pure
-     carry-over with no top-up (a carry-over mixed with a top-up stays dated
-     today, since one row can't hold two dates and part of it genuinely is
-     new money) (2026-09-29);
+   - carries over whatever was already paid on the old sale, and records
+     the top-up separately (2026-12-30). Each payment on the old sale is
+     copied to the new one with its own amount, account and date (note
+     "Carried over from replaced sale (RPL-…)"). The top-up is its own row,
+     "Top-up at replacement RPL-…", dated the job date. If the old sale's
+     payment rows don't add up to its paid amount (rows from before the
+     ledger existed), the carry-over goes in as one row dated its earliest
+     payment. Replacements made before 2026-12-30 have one lump row
+     (carry-over + top-up, dated the replacement day whenever a top-up came
+     with it). The Sales Ledger's Replacement section reads both kinds by
+     subtracting the carry-over;
    - stamps the new sale's `original_sold_date` with the earliest date in
      the replacement chain (the old unit's own `sale_date`, or its
      `original_sold_date` if it was itself a prior replacement) — purely a
