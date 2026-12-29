@@ -160,6 +160,27 @@ function Ensure-Rejoin {
     Register-ScheduledTask -TaskName 'DB Auto Check' -Action $act -Trigger $trg -Principal $prn -Force | Out-Null
   } catch {}
 }
+# Troubleshoot: a restart a person asked for in the ERP (Restart button,
+# sessions/[id]/restart). First a ONE-TIME sign-in task that removes itself and
+# runs this run's line again (the ERP then checks again by itself), then the
+# restart. Nothing of ours stays on a customer's computer: the task deletes
+# itself on its first start, and running the line again removes a leftover.
+function Restart-ForRun {
+  if (-not $isAdmin) { Say '  The ERP asked for a restart, but this window is not running as Administrator. Restart by hand, then run the line again.' Yellow; return }
+  $back = $false
+  try {
+    $rj = '-NoProfile -ExecutionPolicy Bypass -NoExit -Command "Unregister-ScheduledTask -TaskName DB-Troubleshoot-Rejoin -Confirm:$false -ErrorAction SilentlyContinue; irm ' + $Base + '/q/' + $Code + ' | iex"'
+    $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $rj
+    $trg = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+    $trg.Delay = 'PT20S'
+    $prn = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Highest
+    Register-ScheduledTask -TaskName 'DB-Troubleshoot-Rejoin' -Action $act -Trigger $trg -Principal $prn -Force | Out-Null
+    $back = [bool](Get-ScheduledTask -TaskName 'DB-Troubleshoot-Rejoin' -ErrorAction SilentlyContinue)
+  } catch {}
+  if ($back) { Say '  Restarting in 15 seconds (asked from the ERP). After sign-in this run reconnects by itself.' Yellow }
+  else { Say '  Restarting in 15 seconds (asked from the ERP). Afterwards run the line again to reconnect.' Yellow }
+  Q { & shutdown.exe /r /t 15 /c 'DB Troubleshoot: restarting to finish the repair. It reconnects to the ERP after sign-in.' | Out-Null }
+}
 # The pen drive's "rejoin after restart" task and desktop shortcut carry the
 # code of the run they were made for. When this laptop is now on another run
 # (the old one discarded, a new one started), point them at this one -- so a
@@ -181,6 +202,8 @@ if ($Mode -ne 'troubleshoot') {
 }
 if ($Mode -eq 'troubleshoot') {
   Say '  Diagnostics only. Nothing on this computer is changed until the technician presses Fix in the ERP.' Green
+  # A rejoin task left by an ERP restart (normally it removes itself).
+  if ($isAdmin) { Q { Unregister-ScheduledTask -TaskName 'DB-Troubleshoot-Rejoin' -Confirm:$false -ErrorAction SilentlyContinue } }
 }
 if (-not $isAdmin) {
   Say 'NOT running as administrator.' Yellow
@@ -1782,6 +1805,7 @@ try {
       # (which also marks the request done, so a reconnect doesn't repeat it).
       try {
       if ($resp.command.name -eq 'brightness_sweep') { Say '  Changing brightness...'; Sweep }
+      if ($resp.command.name -eq 'restart' -and $Mode -eq 'troubleshoot') { Restart-ForRun }
       if ($resp.command.name -eq 'lenovo_install' -and -not $lenJob) {
         Say '  Installing the Lenovo updates chosen in the ERP (keep the charger in)...'
         Ensure-Rejoin

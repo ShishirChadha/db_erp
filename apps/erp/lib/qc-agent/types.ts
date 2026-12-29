@@ -254,7 +254,7 @@ export interface InteractiveResults {
   usb_ports_declared?: number | null
   // A request for the script on the laptop (e.g. step the brightness). The
   // script remembers the last `at` it ran, so this is never cleared.
-  command?: { name: 'brightness_sweep' | 'recheck' | 'lenovo_install' | 'fix' | 'ai_script'; at: string; scan_updates?: boolean; install_drivers?: boolean; maker?: boolean; activate?: boolean; decrypt?: boolean; install_office?: 'home' | 'business'; ids?: string[]
+  command?: { name: 'brightness_sweep' | 'recheck' | 'lenovo_install' | 'fix' | 'ai_script' | 'restart'; at: string; scan_updates?: boolean; install_drivers?: boolean; maker?: boolean; activate?: boolean; decrypt?: boolean; install_office?: 'home' | 'business'; ids?: string[]
     /** Typed requests (2026-12-15): Chrome, Office with only these apps, Windows' own updates. */
     install_chrome?: boolean; office_apps?: string[]; install_updates?: boolean
     /** ai_script: the troubleshoot_asks row and the PowerShell a person approved. */
@@ -281,6 +281,9 @@ export interface SessionOptions {
   /** 'troubleshoot' = a customer's computer (repair job), never stocked in or QC'd. */
   mode?: 'qc' | 'troubleshoot'
   repair_job_id?: string
+  /** Troubleshoot: a restart a person asked for from the ERP (sessions/[id]/restart),
+   *  and when the computer came back on this run after it. */
+  restart?: { at: string; by?: string | null; back_at?: string | null }
   complaints?: string[]
   /** Troubleshoot: also run the RAM / heat / disk stress tests. */
   stress?: boolean

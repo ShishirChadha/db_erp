@@ -11,6 +11,8 @@ sources:
   - apps/erp/lib/qc-agent/troubleshoot.ts
   - apps/erp/lib/qc-agent/troubleshoot-features.ts
   - apps/erp/app/api/qc-agent/sessions/[id]/fix/route.ts
+  - apps/erp/app/api/qc-agent/sessions/[id]/restart/route.ts
+  - apps/erp/app/api/qc-agent/[code]/live/route.ts
   - apps/erp/app/api/qc-agent/sessions/[id]/attach/route.ts
   - apps/erp/app/api/qc-agent/sessions/[id]/save-to-job/route.ts
   - apps/erp/app/api/qc-agent/[code]/fix/route.ts
@@ -24,7 +26,7 @@ sources:
   - apps/erp/app/api/qc-agent/[code]/recheck/route.ts
   - supabase/migrations/20261215_troubleshoot_assistant.sql
   - supabase/migrations/20261215b_troubleshoot_follow_up.sql
-updated: 2026-12-24
+updated: 2026-12-29
 ---
 
 ## What this is
@@ -103,6 +105,25 @@ only", "laptop very slow after update".
    can remove a wrong solution (Remove on it).
 
 From a pen drive: option 6 on the menu does the same (see **pen-drive**).
+
+## Restart from the ERP (2026-12-29)
+
+Drivers and some fixes only take effect after a restart. On a Windows run,
+**Restart** (next to Check again) restarts the computer and brings it back to
+the same run, with no need to type the line again:
+1. The script registers a **one-time** sign-in task, `DB-Troubleshoot-Rejoin`,
+   that deletes itself and then runs this run's line again. The computer
+   restarts after 15 seconds.
+2. After someone **signs in** on the computer (a password can't be typed from
+   the ERP), the line runs again by itself and reconnects.
+3. The live link sees the new script session and sends one **Check again**
+   (`[code]/live`), so the page shows the state after the restart. The restart
+   itself is never handed out twice, so a restart can't loop.
+
+It happens only when a person presses Restart, never on its own (Claude-written
+scripts still may not restart the computer). It's refused while fixes or an
+approved script are running. Running the line by hand also removes a leftover
+task, so nothing of ours stays on the customer's computer. Windows only.
 
 ## What it can fix (the whitelist)
 

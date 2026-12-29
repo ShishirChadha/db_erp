@@ -72,9 +72,18 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ cod
   // must not run it again -- a second BIOS flash and restart. That install is
   // closed as interrupted instead; Check again shows what is installed now.
   const runId = typeof parsed.body.run === 'string' ? parsed.body.run.slice(0, 40) : null
-  if (cmd && !cmdDone && runId && (cmd.name === 'lenovo_install' || cmd.name === 'fix' || cmd.name === 'ai_script')) {
+  if (cmd && !cmdDone && runId && (cmd.name === 'lenovo_install' || cmd.name === 'fix' || cmd.name === 'ai_script' || cmd.name === 'restart')) {
     if (!cmd.taken_by) {
       update.interactive_results = { ...(row.interactive_results || {}), command: { ...cmd, taken_by: runId } }
+    } else if (cmd.taken_by !== runId && cmd.name === 'restart') {
+      // Back on this run after the restart a person asked for (a new script
+      // session, started by the one-time rejoin task): re-read the facts once.
+      // The restart itself is never handed out again.
+      const again = { name: 'recheck' as const, at: new Date().toISOString() }
+      update.interactive_results = { ...(row.interactive_results || {}), command: again }
+      const o = (row.options || {}) as NonNullable<typeof row.options>
+      update.options = { ...o, restart: { ...(o.restart || { at: cmd.at }), back_at: again.at } }
+      command = again
     } else if (cmd.taken_by !== runId) {
       command = null
       // An approved script is never run a second time after a restart.

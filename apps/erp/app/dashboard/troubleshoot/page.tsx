@@ -10,7 +10,7 @@ import { StickRefreshNote, type StickRefreshInfo } from '@/components/qc-agent/S
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import { Loader2, RefreshCw, Wifi, WifiOff, Wrench, CheckCircle2, XCircle, AlertTriangle, HelpCircle, Cpu } from 'lucide-react'
+import { Loader2, RefreshCw, Wifi, WifiOff, Wrench, CheckCircle2, XCircle, AlertTriangle, HelpCircle, Cpu, Power } from 'lucide-react'
 import { toast } from 'sonner'
 import { apiFetch } from '@/lib/api-client'
 import { useRole } from '@/lib/auth/useRole'
@@ -26,7 +26,8 @@ import { INTENT_BY_ID, parseRequest } from '@/lib/qc-agent/intents'
 interface Job { id: string; job_number: string; problem_description?: string | null; customer_device_description?: string | null; customer_device_serial?: string | null; customers?: { customer_name?: string | null; phone?: string | null } | null }
 interface TView {
   id: string; code: string; command: string; status: string; expired: boolean
-  options?: { stick_refresh?: StickRefreshInfo }
+  options?: { stick_refresh?: StickRefreshInfo; restart?: { at: string; back_at?: string | null } }
+  platform?: 'windows' | 'mac' | null
   script_connected: boolean; reported_at: string | null
   background: { stage: string | null; stage_progress: number | null }
   windows_update?: WindowsUpdateBox | null
@@ -253,6 +254,22 @@ function RunView({ view, onRefresh, canEditJobs }: { view: TView; onRefresh: () 
     } catch (e: any) { toast.error(e.message) } finally { setBusy(null) }
   }
 
+  // Restart from the ERP (Windows): the computer rejoins this run after sign-in
+  // and checks again by itself (sessions/[id]/restart, live route).
+  const rs = view.options?.restart
+  const restarting = !!rs && !rs.back_at && Date.now() - new Date(rs.at).getTime() < 30 * 60_000
+  const restart = async () => {
+    if (!confirm("Restart the customer's computer now?\n\nAnything unsaved on it is lost. After someone signs in, it reconnects to this run and checks again by itself.")) return
+    setBusy('restart')
+    try {
+      const res = await apiFetch(`/api/qc-agent/sessions/${view.id}/restart`, { method: 'POST' })
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(json.error || 'Could not ask the computer')
+      toast.success('Restarting in 15 seconds. It reconnects after sign-in.')
+      await onRefresh()
+    } catch (e: any) { toast.error(e.message) } finally { setBusy(null) }
+  }
+
   const counts = t.cards.reduce((m, c) => ({ ...m, [c.state]: (m[c.state] || 0) + 1 }), {} as Record<string, number>)
   return (
     <div className="space-y-4">
@@ -267,8 +284,16 @@ function RunView({ view, onRefresh, canEditJobs }: { view: TView; onRefresh: () 
           <button type="button" onClick={() => recheck('troubleshoot')} disabled={!view.script_connected || !!busy || ended} className="ml-auto inline-flex items-center gap-1 rounded border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50">
             <RefreshCw className={`size-4 ${busy === 'recheck:troubleshoot' ? 'animate-spin' : ''}`} /> Check again
           </button>
+          {view.platform === 'windows' && (
+            <button type="button" onClick={restart} disabled={!view.script_connected || !!busy || ended || fixRunning || restarting} className="inline-flex items-center gap-1 rounded border px-3 py-1.5 text-sm hover:bg-muted disabled:opacity-50">
+              <Power className={`size-4 ${busy === 'restart' ? 'animate-pulse' : ''}`} /> Restart
+            </button>
+          )}
         </div>
-        {!view.script_connected && !ended && (
+        {restarting && !ended && (
+          <p className="flex items-center gap-2 text-sm"><Loader2 className="size-4 animate-spin" /> Restarting. After someone signs in on the computer it reconnects here and checks again by itself.</p>
+        )}
+        {!view.script_connected && !ended && !restarting && (
           <div className="grid gap-2 sm:grid-cols-2 text-sm">
             <div><div className="font-medium mb-1">Windows: Admin PowerShell (Win + X), then</div><CopyLine text={windowsCommand(origin)} /></div>
             <div><div className="font-medium mb-1">Mac: Terminal, then</div><CopyLine text={macCommand(publicOrigin(origin))} /></div>
@@ -288,7 +313,7 @@ function RunView({ view, onRefresh, canEditJobs }: { view: TView; onRefresh: () 
         <div className={`rounded-md border p-3 text-sm ${fixRunning ? 'border-primary/40 bg-primary/5' : ''}`}>
           {fixRunning ? <div className="flex items-center gap-2"><Loader2 className="size-4 animate-spin" /> {t.fix_run.progress || 'Fixing on the computer…'}</div> : <div className="font-medium">Last fixes</div>}
           {t.fix_run.results.length > 0 && <ul className="list-disc pl-5 mt-1">{t.fix_run.results.map((r, i) => <li key={i} className={/^(ok|installed)/.test(r.result) ? 'text-success' : 'text-destructive'}>{r.id.replace(/^(\w+):(.{0,40}).*/, '$1 $2').replace(/_/g, ' ')}: {r.result}</li>)}</ul>}
-          {t.fix_run.state === 'done' && t.fix_run.reboot_required && <div className="mt-1 font-medium">Restart the computer, run the line again, then press Check again.</div>}
+          {t.fix_run.state === 'done' && t.fix_run.reboot_required && <div className="mt-1 font-medium">Restart needed: press Restart above. It reconnects and checks again by itself.</div>}
         </div>
       )}
 
