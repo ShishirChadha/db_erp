@@ -9,7 +9,7 @@ sources:
   - apps/erp/app/api/sku-master/**
   - apps/erp/app/api/stock/**
   - apps/erp/lib/sku-categories.ts
-updated: 2026-11-23
+updated: 2026-12-29
 ---
 
 ## What this covers
@@ -47,11 +47,16 @@ employee-facing `/dashboard/live-stock` both read `asset_ledger`, filtered by
 without a reason — they're kept apart on purpose while the owner works through
 a backlog of legacy data. See **live-stock-qc**.
 
-`GET /api/stock`'s search caches the category spec field names (used to build
-the `specifications->>field ILIKE` clauses) for 60s rather than re-querying
-`sku_category_templates` on every keystroke — a short-TTL in-memory cache,
-same pattern as `lib/auth/redact.ts`'s redaction-rules cache. `StockView`'s
-own search box debounces input by 300ms before it drives that fetch at all.
+`GET /api/stock` is one call to the database function `stock_page` (2026-12-29):
+it filters, searches, sorts and pages the units and returns every related row
+the page shows (purchase order, SKUs, vendor, open repair job, current sale,
+customer, payment date) in one trip through the tunnel to the office server, in
+place of a chain of lookups. The search matches the asset or serial number, the
+unit's SKU (code, brand, model, description, or any template spec value such as
+"16GB" or "i5"), or the customer/invoice number of a sale of it, all inside the
+database, so a broad term like "a" no longer fails. The route still flattens the
+rows, picks the current sale and redacts for employees. `StockView`'s search box
+debounces input by 300ms and ignores an answer for text already typed past.
 
 ## Units out on rent
 
