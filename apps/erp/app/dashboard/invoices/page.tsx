@@ -19,10 +19,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { Plus, Trash2, ArrowLeft } from "lucide-react";
+import { Plus, Trash2, ArrowLeft, ArrowRightLeft } from "lucide-react";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import DeleteInvoiceDialog from "@/components/DeleteInvoiceDialog";
+import MoveInvoiceDialog from "@/components/MoveInvoiceDialog";
+import { useRole } from "@/lib/auth/useRole";
 import RequirePageAccess from "@/components/RequirePageAccess";
 import { withRetry } from "@/lib/db-retry";
 import { Pagination } from "@/components/Pagination";
@@ -77,20 +79,31 @@ function InvoiceListItem({ inv, active, onOpen }: { inv: any; active: boolean; o
 // toolbar) embedded inline via its own `embedded` mode instead of behind a
 // link-out. Delete lives here rather than in that toolbar since it's a list-
 // page-level action (soft-delete dialog owned by this page, not the document
-// view). `key={inv.id}` forces a clean remount per selection.
-function InvoiceDetailPane({ inv, onDelete, onBack }: {
+// view). `key={inv.id}` forces a clean remount per selection. Move (owner) re-bills
+// the invoice to another customer / set of sales -- see components/MoveInvoiceDialog.tsx.
+function InvoiceDetailPane({ inv, onDelete, onBack, onChanged }: {
   inv: any;
   onDelete: (inv: any) => void;
   onBack: () => void;
+  onChanged: () => void;
 }) {
+  const { isOwner } = useRole();
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [version, setVersion] = useState(0);
+  const canMove = isOwner && !inv.is_deleted && inv.invoice_type !== "credit_note";
   return (
     <div className={cn("flex flex-col h-full", inv.is_deleted && "opacity-60")}>
       <div className="flex items-center justify-between gap-2 p-4 pb-0">
         <button type="button" onClick={onBack} className="md:hidden inline-flex items-center gap-1 text-sm text-muted-foreground">
           <ArrowLeft className="size-4" /> Back to list
         </button>
+        {canMove && (
+          <Button variant="outline" size="sm" className="ml-auto" onClick={() => setMoveOpen(true)}>
+            <ArrowRightLeft className="mr-1.5 h-4 w-4" /> Move
+          </Button>
+        )}
         {!inv.is_deleted && (
-          <Button variant="outline" size="sm" className="ml-auto" onClick={() => onDelete(inv)}>
+          <Button variant="outline" size="sm" className={canMove ? "" : "ml-auto"} onClick={() => onDelete(inv)}>
             <Trash2 className="mr-1.5 h-4 w-4 text-destructive" /> Delete
           </Button>
         )}
@@ -101,8 +114,16 @@ function InvoiceDetailPane({ inv, onDelete, onBack }: {
         )}
       </div>
       <div className="flex-1 overflow-y-auto p-4 pt-2">
-        <ViewInvoicePage key={inv.id} invoiceId={inv.id} embedded />
+        <ViewInvoicePage key={`${inv.id}-${version}`} invoiceId={inv.id} embedded />
       </div>
+      {canMove && (
+        <MoveInvoiceDialog
+          invoiceId={inv.id}
+          open={moveOpen}
+          onOpenChange={setMoveOpen}
+          onMoved={() => { setVersion((v) => v + 1); onChanged(); }}
+        />
+      )}
     </div>
   );
 }
@@ -348,6 +369,7 @@ function InvoicesPage() {
                 inv={activeInvoice}
                 onDelete={(inv) => { setInvoiceToDelete(inv); setDeleteDialogOpen(true); }}
                 onBack={() => setActiveInvoiceId(null)}
+                onChanged={fetchInvoices}
               />
             ) : (
               <p className="text-sm text-muted-foreground">Select an invoice to view details.</p>

@@ -5,14 +5,18 @@ kind: process
 module: sales-invoicing
 audience: [owner, manager, employee]
 routes: [/dashboard/sales, '/dashboard/stock/[id]', /dashboard/repair-jobs]
-keywords: [edit sale, correct sale, sale correction, void sale, cancel sale, galti sudharna, sale delete karna, invoice file attach, sale history, bundled accessories, change SKU]
+keywords: [edit sale, correct sale, move invoice, wrong customer on invoice, invoice number swap, re-bill invoice, sale correction, void sale, cancel sale, galti sudharna, sale delete karna, invoice file attach, sale history, bundled accessories, change SKU]
 sources:
   - apps/erp/components/EditSaleDialog.tsx
   - apps/erp/components/AttachInvoiceFileDialog.tsx
   - apps/erp/app/api/sales/[id]/route.ts
   - apps/erp/app/api/sales/[id]/void/route.ts
   - apps/erp/app/api/invoices/[id]/attachments/route.ts
-updated: 2026-11-23
+  - apps/erp/lib/invoice-customer.ts
+  - apps/erp/lib/invoice-move.ts
+  - apps/erp/components/MoveInvoiceDialog.tsx
+  - apps/erp/app/api/invoices/[id]/move/route.ts
+updated: 2026-12-30
 ---
 
 ## What this is
@@ -96,6 +100,34 @@ When the move isn't allowed, the prompt says why (other sales still on the
 old customer, not the owner, month filed, or month locked — unlock a window
 first). Logic: `lib/invoice-customer.ts`. Moving a B2C invoice to a customer
 with a GSTIN makes it B2B in GSTR-1 for that month.
+
+## Moving a whole invoice (Invoices → Move)
+
+When an invoice number was recorded against the wrong sales — e.g. two Zoho
+numbers swapped between customers (DBI2026/27-00820/00822, 2026-12-30) — the
+per-sale route above can't fix it: Remove-from-invoice refuses an invoice's
+**last** item, and Record Zoho Invoice only appends to an invoice of the same
+customer. **Move** on the Invoices page (owner only; not on deleted invoices
+or credit notes) re-bills the invoice in one step, keeping its number and date:
+
+1. Pick the customer (default: the current one).
+2. Tick the sales the invoice really covers — its own sales for that customer
+   plus that customer's un-invoiced sales paid into the same entity.
+3. Sales left off are listed as "taken off". Leave the box blank to send them
+   back to Awaiting Invoice, or type another invoice number of **their**
+   customer to put them there.
+4. A reason is required.
+
+Order of work, so the invoice is never empty: customer block + place of supply
+(`moveInvoiceToCustomer`), add new sales (`appendSalesToInvoice`, taxed at the
+invoice's place of supply), take off the rest (lines deleted, sales
+un-finalized, `field_corrections` logged), recompute totals, then append the
+taken-off sales to the other invoice. Price, payments and stock never change.
+Refused when: the month is GSTR-1-filed or period-locked (either invoice), the
+invoice is a credit note or has one against it, a chosen sale belongs to
+another customer / another entity / another invoice, the customer changes and
+the invoice has a hand-added line with no sale or an e-way bill, or nothing
+would change. Logic: `lib/invoice-move.ts`; route `POST /api/invoices/[id]/move`.
 
 ## What stays locked
 

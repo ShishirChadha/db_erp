@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase/service'
 import { getSessionUser, isOwner } from '@/lib/auth/session'
 import { logAuditEvent } from '@/lib/audit-log'
 import { logFieldCorrections } from '@/lib/field-corrections'
+import { recomputeInvoiceTotals } from '@/lib/invoice-move'
 
 // ---------- DELETE: un-invoice one sale that was wrongly included (e.g. a mis-click in
 // the finalize checkbox list) without touching anything else on the invoice ----------
@@ -71,38 +72,15 @@ export async function DELETE(
   const { error: deleteErr } = await supabaseAdmin.from('invoice_items').delete().eq('id', item.id)
   if (deleteErr) return NextResponse.json({ error: deleteErr.message }, { status: 500 })
 
-  const { data: remainingItems } = await supabaseAdmin
-    .from('invoice_items')
-    .select('rate, quantity, gst_rate, cgst_amount, sgst_amount, igst_amount, amount')
-    .eq('invoice_id', invoiceId)
-  // `subtotal` is the GST return's "taxable value" -- a 0%-GST line is
-  // excluded from it even though it's included in grand_total. See the
-  // matching comment in the sibling POST .../items route for why.
-  const newSubtotal = (remainingItems || []).filter((r) => Number(r.gst_rate) > 0).reduce((a, r) => a + Number(r.rate) * Number(r.quantity), 0)
-  const newTotalGst = (remainingItems || []).reduce((a, r) => a + Number(r.cgst_amount || 0) + Number(r.sgst_amount || 0) + Number(r.igst_amount || 0), 0)
-  const newGrandTotal = (remainingItems || []).reduce((a, r) => a + Number(r.amount), 0)
-
-  const { data: remainingSales } = await supabaseAdmin.from('sales').select('payment_status').eq('invoice_id', invoiceId)
-  const allPaid = (remainingSales || []).length > 0 && (remainingSales || []).every((s: any) => s.payment_status === 'paid')
-
-  const { error: invUpdateErr } = await supabaseAdmin
-    .from('invoices')
-    .update({
-      subtotal: newSubtotal,
-      total_gst: newTotalGst,
-      grand_total: newGrandTotal,
-      total_amount: newSubtotal,
-      gst_total: newTotalGst,
-      payment_status: allPaid ? 'paid' : 'pending',
-    })
-    .eq('id', invoiceId)
-  if (invUpdateErr) return NextResponse.json({ error: `Item removed, but updating invoice totals failed: ${invUpdateErr.message}` }, { status: 500 })
-
   const { error: saleUpdateErr } = await supabaseAdmin
     .from('sales')
     .update({ finalized: false, finalized_by: null, finalized_at: null, invoice_id: null, invoice_number: null })
     .eq('id', saleId)
   if (saleUpdateErr) return NextResponse.json({ error: `Item removed from invoice, but resetting the sale failed: ${saleUpdateErr.message}` }, { status: 500 })
+
+  // After the sale is unlinked, so paid/pending reflects only the sales still on it.
+  const totalsErr = await recomputeInvoiceTotals(invoiceId)
+  if (totalsErr) return NextResponse.json({ error: `Item removed, but updating invoice totals failed: ${totalsErr}` }, { status: 500 })
 
   const fieldCorrectionIds = await logFieldCorrections(
     'sales',
@@ -129,5 +107,6 @@ export async function DELETE(
     reason,
   })
 
-  return NextResponse.json({ success: true, invoice: { subtotal: newSubtotal, total_gst: newTotalGst, grand_total: newGrandTotal } })
+  const { data: totals } = await supabaseAdmin.from('invoices').select('subtotal, total_gst, grand_total').eq('id', invoiceId).single()
+  return NextResponse.json({ success: true, invoice: totals })
 }

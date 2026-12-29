@@ -52,29 +52,31 @@ export async function checkInvoiceCustomerMove(
   if (stillOld > 0) {
     return {
       ...base, already_matches: false, can_move: false,
-      reason: `${stillOld} other sale${stillOld === 1 ? '' : 's'} on this invoice still belong${stillOld === 1 ? 's' : ''} to ${inv.customer_name || 'the old customer'}. Change ${stillOld === 1 ? 'it' : 'them'} too, and the last one will offer to move the invoice.`,
+      reason: `${stillOld} other sale${stillOld === 1 ? '' : 's'} on this invoice still belong${stillOld === 1 ? 's' : ''} to ${inv.customer_name || 'the old customer'}. Change ${stillOld === 1 ? 'it' : 'them'} too, and the last one will offer to move the invoice -- or use Move Invoice on the Invoices page to re-bill it in one step.`,
     }
   }
   if (!ownerUser) {
     return { ...base, already_matches: false, can_move: false, reason: "Only the owner can change an invoice's customer." }
   }
 
-  const month = String(inv.invoice_date).slice(0, 7) + '-01'
+  const blocked = await invoicePeriodBlock(inv.entity_key, inv.invoice_date)
+  if (blocked) return { ...base, already_matches: false, can_move: false, reason: blocked }
+  return { ...base, already_matches: false, can_move: true, reason: null }
+}
+
+// Why an invoice dated `invoiceDate` can't be changed any more, or null when it can:
+// its GSTR-1 month is filed (frozen for good) or the sales period is locked.
+// Shared by the sale-customer move above and the Move Invoice flow (lib/invoice-move.ts).
+export async function invoicePeriodBlock(entityKey: string, invoiceDate: string): Promise<string | null> {
+  const month = String(invoiceDate).slice(0, 7) + '-01'
   const [{ data: locked }, { data: filed }] = await Promise.all([
-    supabaseAdmin.rpc('is_period_locked', { p_entity_key: inv.entity_key, p_module: 'sales', p_txn_date: inv.invoice_date }),
-    supabaseAdmin.from('gst_filings').select('id').eq('entity_key', inv.entity_key).eq('return_type', 'gstr1')
+    supabaseAdmin.rpc('is_period_locked', { p_entity_key: entityKey, p_module: 'sales', p_txn_date: invoiceDate }),
+    supabaseAdmin.from('gst_filings').select('id').eq('entity_key', entityKey).eq('return_type', 'gstr1')
       .eq('status', 'filed').eq('period_start', month).limit(1),
   ])
-  if (filed && filed.length) {
-    return { ...base, already_matches: false, can_move: false, reason: "The invoice's month is already filed, so the invoice is frozen." }
-  }
-  if (locked) {
-    return {
-      ...base, already_matches: false, can_move: false,
-      reason: "The invoice's month is locked. Unlock a window for it in GST settings first, then save again.",
-    }
-  }
-  return { ...base, already_matches: false, can_move: true, reason: null }
+  if (filed && filed.length) return "The invoice's month is already filed, so the invoice is frozen."
+  if (locked) return "The invoice's month is locked. Unlock a window for it in GST settings first, then save again."
+  return null
 }
 
 // Re-snapshots the invoice's customer block from the customer record (the same
